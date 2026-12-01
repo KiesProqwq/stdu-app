@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 石家庄铁道大学 webproxy 重定向到 http://cas.stdu.edu.cn，需允许校内域名的明文跳转 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">stdu.edu.cn</domain>
+    </domain-config>
+</network-security-config>

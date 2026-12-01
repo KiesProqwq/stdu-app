@@ -1,0 +1,717 @@
+package top.kiespro.stdu.ui.water
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.SystemClock
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import top.kiespro.stdu.data.water.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.util.UUID
+
+data class WaterUiState(
+    val provider: WaterProvider = WaterProvider.TMALL,
+    // 天猫校园
+    val tmallLoggedIn: Boolean = false,
+    val tmallAccount: String = "",
+    val tmallDevices: List<WaterDevice> = emptyList(),
+    val tmallSelectedId: String = "",
+    // 慧生活798
+    val life798LoggedIn: Boolean = false,
+    val life798Configured: Boolean = false,
+    val phone: String = "",
+    val graphCode: String = "",
+    val smsCode: String = "",
+    val captcha: Bitmap? = null,
+    val smsSeconds: Int = 0,
+    val life798Devices: List<WaterDevice> = emptyList(),
+    val life798SelectedId: String = "",
+    // 公共状态
+    val busy: Boolean = false,
+    val processingDeviceId: String? = null,
+    val lastQuickDevice: WaterDevice? = null,
+    val message: String? = null,
+    val error: Boolean = false,
+    val startSeconds: Int = 0,
+    val refreshFailed: Boolean = false,
+) {
+    val loggedIn: Boolean
+        get() = if (provider == WaterProvider.TMALL) tmallLoggedIn else life798LoggedIn
+
+    val anyLoggedIn: Boolean
+        get() = tmallLoggedIn || life798LoggedIn
+
+    val account: String
+        get() = if (provider == WaterProvider.TMALL) tmallAccount else phone
+
+    val accountSummary: String
+        get() = when {
+            tmallLoggedIn && life798LoggedIn -> "天猫校园 · 慧生活798"
+            tmallLoggedIn -> "天猫校园 (${WaterSessionImport.maskAccount(tmallAccount)})"
+            life798LoggedIn -> "慧生活798 (${WaterSessionImport.maskAccount(phone)})"
+            else -> ""
+        }
+
+    val devices: List<WaterDevice>
+        get() = if (provider == WaterProvider.TMALL) tmallDevices else life798Devices
+
+    val selectedId: String
+        get() = if (provider == WaterProvider.TMALL) tmallSelectedId else life798SelectedId
+
+    val device: WaterDevice?
+        get() = devices.firstOrNull { it.id == selectedId }
+
+    val validPhone: Boolean
+        get() = phone.matches(Regex("^1\\d{10}$"))
+}
+
+class WaterViewModel(application: Application) : AndroidViewModel(application) {
+    private val api798 = Life798WaterApi()
+    private val store = WaterStore(application)
+
+    private var tmallCookies: MutableMap<String, String> = LinkedHashMap(store.tmallCookies())
+    private var token798: String = store.token798()
+    private var captchaKey = ""
+    private var smsPhone = ""
+
+    private val _state = MutableStateFlow(
+        WaterUiState(
+            provider = store.activeProvider(),
+            tmallLoggedIn = !tmallCookies["cookie2"].isNullOrBlank(),
+            tmallAccount = store.tmallAccountId(),
+            tmallDevices = store.devicesTmall(),
+            tmallSelectedId = store.selectedIdTmall(),
+            life798LoggedIn = token798.isNotBlank(),
+            life798Configured = api798.configured,
+            phone = store.phone798(),
+            life798Devices = store.devices798(),
+            life798SelectedId = store.selectedId798(),
+        ),
+    )
+    val state = _state.asStateFlow()
+
+    private companion object {
+        val PAYMENT_FALLBACK_CODES = setOf(-82, -88, -20)
+    }
+
+    fun switchProvider(provider: WaterProvider) {
+        if (_state.value.busy || _state.value.provider == provider) return
+        store.setActiveProvider(provider)
+        _state.update {
+            it.copy(provider = provider, message = null, error = false, refreshFailed = false, lastQuickDevice = null)
+        }
+    }
+
+    fun enter() {
+        if (_state.value.busy) return
+        // Silently sync from patched Tmall Campus if running in background.
+        viewModelScope.launch {
+            val pulled = withContext(Dispatchers.IO) { CookiePuller.pull() }
+            if (pulled != null && !_state.value.busy && (!_state.value.tmallLoggedIn || pulled != tmallCookies)) {
+                val ok = withContext(Dispatchers.IO) { TmallWaterApi(MtopClient(LinkedHashMap(pulled))).campusProbeOk() }
+                if (ok && !_state.value.busy) {
+                    adoptTmallCookies(pulled, "已自动同步天猫校园登录态")
+                }
+            }
+        }
+        if (_state.value.provider == WaterProvider.LIFE798 && token798.isNotBlank()) {
+            refresh()
+        }
+    }
+
+    fun message(text: String) {
+        _state.update { it.copy(message = text, error = true, lastQuickDevice = null) }
+    }
+
+    fun logout(target: WaterProvider = _state.value.provider) {
+        if (_state.value.busy) return
+        runAction {
+            when (target) {
+                WaterProvider.TMALL -> {
+                    withContext(Dispatchers.IO) { store.clearTmallSession() }
+                    tmallCookies.clear()
+                    _state.update {
+                        it.copy(
+                            tmallLoggedIn = false,
+                            tmallAccount = "",
+                            refreshFailed = false,
+                            lastQuickDevice = null,
+                            message = "已清除天猫校园登录态",
+                        )
+                    }
+                }
+                WaterProvider.LIFE798 -> {
+                    withContext(Dispatchers.IO) { store.expire798() }
+                    token798 = ""
+                    captchaKey = ""
+                    smsPhone = ""
+                    _state.update {
+                        it.copy(
+                            life798LoggedIn = false,
+                            captcha = null,
+                            graphCode = "",
+                            smsCode = "",
+                            refreshFailed = false,
+                            lastQuickDevice = null,
+                            message = "已退出慧生活798账户",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------- 天猫校园登录态获取 ----------------
+
+    fun syncFromTmall() {
+        runAction {
+            val pulled = withContext(Dispatchers.IO) { CookiePuller.pull() }
+                ?: throw IOException("未检测到天猫校园同步服务，请先打开并登录天猫校园后再试")
+            verifyAndAdoptTmall(pulled, "已同步天猫校园登录态")
+        }
+    }
+
+    fun importManual(raw: String) {
+        val jar = WaterSessionImport.parseManualCookies(raw)
+            ?: return message("未识别到有效的 cookie2 或 Cookie JSON")
+        runAction {
+            verifyAndAdoptTmall(jar, "已导入天猫校园登录态")
+        }
+    }
+
+    private suspend fun verifyAndAdoptTmall(jar: Map<String, String>, successMessage: String) {
+        val client = MtopClient(LinkedHashMap(jar))
+        val ok = withContext(Dispatchers.IO) { TmallWaterApi(client).campusProbeOk() }
+        if (!ok) {
+            throw IOException("该登录态未通过校园身份校验（缺少 .confong.cn 的有效 cookie2），请重新登录后再试")
+        }
+        adoptTmallCookies(client.export(), successMessage)
+    }
+
+    private suspend fun adoptTmallCookies(jar: Map<String, String>, notice: String) {
+        withContext(Dispatchers.IO) { store.saveTmallCookies(jar) }
+        tmallCookies = LinkedHashMap(jar)
+        val account = WaterSessionImport.accountId(jar)
+        _state.update {
+            it.copy(
+                tmallLoggedIn = true,
+                tmallAccount = account,
+                refreshFailed = false,
+                message = notice,
+                error = false,
+            )
+        }
+    }
+
+    // ---------------- 慧生活798 登录 ----------------
+
+    fun phone(value: String) {
+        captchaKey = ""
+        smsPhone = ""
+        _state.update {
+            it.copy(
+                phone = value.filter(Char::isDigit).take(11),
+                captcha = null,
+                graphCode = "",
+                smsCode = "",
+                message = null,
+            )
+        }
+    }
+
+    fun graph(value: String) {
+        _state.update { it.copy(graphCode = value.trim().take(12)) }
+    }
+
+    fun sms(value: String) {
+        _state.update { it.copy(smsCode = value.filter(Char::isDigit).take(8)) }
+    }
+
+    fun loadCaptcha() {
+        if (!_state.value.validPhone) return message("请输入正确的手机号")
+        runAction {
+            captchaKey = ""
+            _state.update { it.copy(captcha = null, graphCode = "") }
+            val key = UUID.randomUUID().toString().replace("-", "").take(10)
+            val bitmap = withContext(Dispatchers.IO) {
+                val bytes = api798.captcha(key)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("图形验证码解析失败")
+            }
+            captchaKey = key
+            _state.update { it.copy(captcha = bitmap) }
+        }
+    }
+
+    fun sendSms() {
+        val s = _state.value
+        if (!s.validPhone || captchaKey.isBlank() || s.graphCode.isBlank() || s.smsSeconds > 0) return
+        val key = captchaKey
+        runAction {
+            withContext(Dispatchers.IO) { api798.sendSms(s.phone, s.graphCode, key) }
+            smsPhone = s.phone
+            _state.update { it.copy(message = "短信已发送，请查收", error = false) }
+            countdown(60, sms = true)
+        }
+    }
+
+    fun login798() {
+        val s = _state.value
+        if (!s.validPhone || s.smsCode.isBlank() || smsPhone != s.phone) return message("请先获取短信验证码")
+        runAction {
+            val newToken = withContext(Dispatchers.IO) { api798.login(s.phone, s.smsCode) }
+            withContext(Dispatchers.IO) { store.saveLogin798(newToken, s.phone) }
+            token798 = newToken
+            _state.update {
+                it.copy(
+                    life798LoggedIn = true,
+                    captcha = null,
+                    graphCode = "",
+                    smsCode = "",
+                    life798Devices = store.devices798(),
+                    life798SelectedId = store.selectedId798(),
+                )
+            }
+            refreshDevices798()
+        }
+    }
+
+    // ---------------- 常用饮水机管理 ----------------
+
+    private suspend fun syncDevices798() {
+        val remote = withContext(Dispatchers.IO) { api798.devices(token798) }
+        val devices = (remote + _state.value.life798Devices).distinctBy { it.id }
+        val selected = _state.value.life798SelectedId.takeIf { id -> devices.any { it.id == id } }
+            ?: devices.firstOrNull()?.id.orEmpty()
+        store.saveDevices798(devices, selected)
+        _state.update { it.copy(life798Devices = devices, life798SelectedId = selected) }
+    }
+
+    private suspend fun refreshDevices798() {
+        _state.update { it.copy(refreshFailed = false) }
+        try {
+            syncDevices798()
+        } catch (e: Exception) {
+            _state.update { it.copy(refreshFailed = true) }
+            throw e
+        }
+    }
+
+    fun refresh() {
+        when (_state.value.provider) {
+            WaterProvider.TMALL -> {
+                if (tmallCookies["cookie2"].isNullOrBlank()) return
+                runAction {
+                    _state.update { it.copy(refreshFailed = false) }
+                    try {
+                        refreshTmallSessionIfAvailable()
+                        val client = MtopClient(LinkedHashMap(tmallCookies))
+                        val api = TmallWaterApi(client)
+                        if (!withContext(Dispatchers.IO) { api.campusProbeOk() }) {
+                            handleTmallExpired()
+                            throw IOException("天猫校园登录态已过期，请重新同步或导入")
+                        }
+                        val current = _state.value.device
+                        if (current != null) {
+                            val info = withContext(Dispatchers.IO) { api.deviceInfo(current.id) }
+                            val updated = _state.value.tmallDevices.map { if (it.id == current.id) info.toSaved() else it }
+                            store.saveDevicesTmall(updated, info.resNo)
+                            _state.update { it.copy(tmallDevices = updated, tmallSelectedId = info.resNo) }
+                        }
+                        persistUpdatedTmallCookies(client)
+                        _state.update { it.copy(message = "天猫校园状态正常", error = false) }
+                    } catch (e: Exception) {
+                        _state.update { it.copy(refreshFailed = true) }
+                        throw e
+                    }
+                }
+            }
+            WaterProvider.LIFE798 -> {
+                if (token798.isNotBlank()) runAction { refreshDevices798() }
+            }
+        }
+    }
+
+    fun select(id: String) {
+        if (_state.value.busy) return
+        when (_state.value.provider) {
+            WaterProvider.TMALL -> {
+                if (_state.value.tmallDevices.none { it.id == id }) return
+                store.saveDevicesTmall(_state.value.tmallDevices, id)
+                _state.update { it.copy(tmallSelectedId = id, message = null) }
+            }
+            WaterProvider.LIFE798 -> {
+                if (_state.value.life798Devices.none { it.id == id }) return
+                store.saveDevices798(_state.value.life798Devices, id)
+                _state.update { it.copy(life798SelectedId = id, message = null) }
+            }
+        }
+        top.kiespro.stdu.widget.ServiceWidgetUpdater.updateAll(getApplication())
+    }
+
+    fun removeDevice(id: String) {
+        if (_state.value.busy) return
+        when (_state.value.provider) {
+            WaterProvider.TMALL -> {
+                val remaining = _state.value.tmallDevices.filterNot { it.id == id }
+                val next = if (_state.value.tmallSelectedId == id) remaining.firstOrNull()?.id.orEmpty() else _state.value.tmallSelectedId
+                store.saveDevicesTmall(remaining, next)
+                _state.update { it.copy(tmallDevices = remaining, tmallSelectedId = next, message = "已移除常用饮水机", error = false) }
+            }
+            WaterProvider.LIFE798 -> {
+                val remaining = _state.value.life798Devices.filterNot { it.id == id }
+                val next = if (_state.value.life798SelectedId == id) remaining.firstOrNull()?.id.orEmpty() else _state.value.life798SelectedId
+                store.saveDevices798(remaining, next)
+                _state.update { it.copy(life798Devices = remaining, life798SelectedId = next, message = "已从常用列表移除", error = false) }
+            }
+        }
+        top.kiespro.stdu.widget.ServiceWidgetUpdater.updateAll(getApplication())
+    }
+
+    fun bind(raw: String, fromScan: Boolean = false) {
+        val detected = DeviceIdParser.detectProvider(raw)
+        val target = detected ?: _state.value.provider
+        if (target != _state.value.provider) {
+            store.setActiveProvider(target)
+            _state.update { it.copy(provider = target) }
+        }
+        when (target) {
+            WaterProvider.TMALL -> bindTmall(raw)
+            WaterProvider.LIFE798 -> bind798(raw, fromScan)
+        }
+    }
+
+    private fun bindTmall(raw: String) {
+        val parsed = QrCodec.parse(raw)
+            ?: return message("未识别到有效的天猫校园设备号（内容：${raw.take(48)}）")
+        if (tmallCookies["cookie2"].isNullOrBlank()) {
+            return message("已识别天猫校园饮水机（${parsed.code}），请先同步天猫校园登录态")
+        }
+        runAction {
+            val client = MtopClient(LinkedHashMap(tmallCookies))
+            val info = withContext(Dispatchers.IO) { TmallWaterApi(client).deviceInfo(parsed.code) }
+            persistUpdatedTmallCookies(client)
+            val saved = info.toSaved()
+            val devices = _state.value.tmallDevices.filterNot { it.id == saved.id } + saved
+            store.saveDevicesTmall(devices, saved.id)
+            _state.update {
+                it.copy(
+                    tmallDevices = devices,
+                    tmallSelectedId = saved.id,
+                    lastQuickDevice = null,
+                    message = "已将「${saved.name}」加入常用饮水机",
+                    error = false,
+                )
+            }
+        }
+    }
+
+    private fun bind798(raw: String, fromScan: Boolean) {
+        val parsed = DeviceIdParser.normalize(raw)
+        if (!Regex("[A-Za-z0-9][A-Za-z0-9_-]{5,63}").matches(parsed) || !parsed.any(Char::isDigit)) {
+            return message("未识别到有效慧生活798设备编号（内容：${raw.take(48)}）")
+        }
+        if (token798.isBlank()) {
+            return message("已识别慧生活798饮水机（$parsed），请先登录慧生活798账户")
+        }
+        runAction {
+            val id = if (fromScan) withContext(Dispatchers.IO) { api798.resolveQrDevice(token798, parsed) } else parsed
+            withContext(Dispatchers.IO) { api798.bind(token798, id) }
+            val existing = _state.value.life798Devices
+            val devices = if (existing.any { it.id == id }) existing else existing + WaterDevice(id, "饮水设备", provider = WaterProvider.LIFE798)
+            store.saveDevices798(devices, id)
+            _state.update {
+                it.copy(
+                    life798Devices = devices,
+                    life798SelectedId = id,
+                    lastQuickDevice = null,
+                    message = "已加入常用慧生活798饮水机",
+                    error = false,
+                )
+            }
+            syncDevices798()
+        }
+    }
+
+    /** Save the most recently scan-unlocked ad-hoc machine into presets on user tap. */
+    fun saveLastQuickDevice() {
+        val dev = _state.value.lastQuickDevice ?: return
+        when (dev.provider) {
+            WaterProvider.TMALL -> {
+                val updated = _state.value.tmallDevices.filterNot { it.id == dev.id } + dev
+                store.saveDevicesTmall(updated, dev.id)
+                _state.update {
+                    it.copy(
+                        tmallDevices = updated,
+                        tmallSelectedId = dev.id,
+                        lastQuickDevice = null,
+                        message = "已将「${dev.name}」保存为常用饮水机",
+                        error = false,
+                    )
+                }
+                top.kiespro.stdu.widget.ServiceWidgetUpdater.updateAll(getApplication())
+            }
+            WaterProvider.LIFE798 -> bind798(dev.id, fromScan = false)
+        }
+    }
+
+    // ---------------- 扫码即开（不污染常用列表）& 常用一键开锁 ----------------
+
+    /** Direct scan-to-unlock for any drinking machine without adding it to presets. */
+    fun scanAndStart(raw: String) {
+        val detected = DeviceIdParser.detectProvider(raw)
+        val target = detected ?: _state.value.provider
+        if (target != _state.value.provider) {
+            store.setActiveProvider(target)
+            _state.update { it.copy(provider = target) }
+        }
+        when (target) {
+            WaterProvider.TMALL -> scanAndStartTmall(raw)
+            WaterProvider.LIFE798 -> scanAndStart798(raw)
+        }
+    }
+
+    private fun scanAndStartTmall(raw: String) {
+        val parsed = QrCodec.parse(raw)
+            ?: return message("未识别到有效的天猫校园饮水机二维码（内容：${raw.take(48)}）")
+        if (tmallCookies["cookie2"].isNullOrBlank()) {
+            return message("已识别天猫校园饮水机（${parsed.code}），请先同步天猫校园登录态后再扫码开锁")
+        }
+        runAction(deviceId = parsed.code) {
+            if (store.controlCooldownRemaining() > 0) {
+                throw IOException("刚发送过解锁请求，请稍后再试")
+            }
+            val client = prepareTmallClient()
+            val api = TmallWaterApi(client)
+            val info = withContext(Dispatchers.IO) { api.deviceInfo(parsed.code) }
+            validateTmallDeviceInfo(info)
+
+            store.markControlAttempt()
+            try {
+                withContext(Dispatchers.IO) { api.start(info.resNo) }
+            } catch (_: java.net.SocketTimeoutException) {
+                throw IOException("解锁结果未确认，请查看饮水机状态，避免重复触发")
+            }
+            persistUpdatedTmallCookies(client)
+
+            val saved = info.toSaved()
+            val alreadyPreset = _state.value.tmallDevices.any { it.id == saved.id }
+            _state.update {
+                it.copy(
+                    lastQuickDevice = if (alreadyPreset) null else saved,
+                    message = "「${saved.name}」已解锁，请按机器上的「出水」键接水",
+                    error = false,
+                )
+            }
+            countdown(WaterStore.CONTROL_COOLDOWN_SECONDS, sms = false)
+        }
+    }
+
+    private fun scanAndStart798(raw: String) {
+        val parsed = DeviceIdParser.normalize(raw)
+        if (!Regex("[A-Za-z0-9][A-Za-z0-9_-]{5,63}").matches(parsed) || !parsed.any(Char::isDigit)) {
+            return message("未识别到有效慧生活798饮水机二维码（内容：${raw.take(48)}）")
+        }
+        if (token798.isBlank()) {
+            return message("已识别慧生活798饮水机（$parsed），请先登录慧生活798账户后再扫码启动")
+        }
+        runAction(deviceId = parsed) {
+            if (store.controlCooldownRemaining() > 0) {
+                throw IOException("刚发送过启动请求，请先确认设备状态")
+            }
+            val resolvedId = withContext(Dispatchers.IO) { api798.resolveQrDevice(token798, parsed) }
+            start798Device(resolvedId)
+            val alreadyPreset = _state.value.life798Devices.any { it.id == resolvedId }
+            if (!alreadyPreset) {
+                _state.update {
+                    it.copy(lastQuickDevice = WaterDevice(resolvedId, "饮水机 $resolvedId", provider = WaterProvider.LIFE798))
+                }
+            }
+        }
+    }
+
+    fun startDevice(device: WaterDevice) {
+        when (device.provider) {
+            WaterProvider.TMALL -> {
+                if (_state.value.tmallSelectedId != device.id) {
+                    store.saveDevicesTmall(_state.value.tmallDevices, device.id)
+                    _state.update { it.copy(tmallSelectedId = device.id) }
+                }
+                startFromWidget(store.tmallAccountId(), device.widgetDeviceId)
+            }
+            WaterProvider.LIFE798 -> {
+                if (_state.value.life798SelectedId != device.id) {
+                    store.saveDevices798(_state.value.life798Devices, device.id)
+                    _state.update { it.copy(life798SelectedId = device.id) }
+                }
+                startFromWidget(store.phone798(), device.widgetDeviceId)
+            }
+        }
+    }
+
+    fun start() {
+        val device = _state.value.device ?: return
+        startDevice(device)
+    }
+
+    fun startFromWidget(account: String, widgetDeviceId: String) {
+        val (_, rawId) = WaterDevice.parseWidgetDeviceId(widgetDeviceId)
+        runAction(deviceId = rawId) {
+            val target = store.resolveWidgetTarget(widgetDeviceId, account)
+                ?: throw IOException("饮水账户已退出或设备已移除，请重新选择")
+            if (store.controlCooldownRemaining() > 0) {
+                throw IOException("刚发送过启动请求，请先确认饮水机状态")
+            }
+            when (target.provider) {
+                WaterProvider.TMALL -> startTmallDevice(target.id, target.name)
+                WaterProvider.LIFE798 -> start798Device(target.id)
+            }
+        }
+    }
+
+    private suspend fun refreshTmallSessionIfAvailable() {
+        withContext(Dispatchers.IO) { CookiePuller.pull() }?.let { pulled ->
+            if (pulled != tmallCookies && withContext(Dispatchers.IO) { TmallWaterApi(MtopClient(LinkedHashMap(pulled))).campusProbeOk() }) {
+                withContext(Dispatchers.IO) { store.saveTmallCookies(pulled) }
+                tmallCookies = LinkedHashMap(pulled)
+                _state.update { it.copy(tmallAccount = WaterSessionImport.accountId(pulled)) }
+            }
+        }
+    }
+
+    private suspend fun prepareTmallClient(): MtopClient {
+        val savedCookies = store.tmallCookies()
+        if (savedCookies["cookie2"].isNullOrBlank()) throw IOException("天猫校园登录态已失效，请重新同步")
+        val activeCookies = LinkedHashMap(savedCookies)
+        withContext(Dispatchers.IO) { CookiePuller.pull() }?.let { pulled ->
+            if (pulled != savedCookies && withContext(Dispatchers.IO) { TmallWaterApi(MtopClient(LinkedHashMap(pulled))).campusProbeOk() }) {
+                activeCookies.clear()
+                activeCookies.putAll(pulled)
+                withContext(Dispatchers.IO) { store.saveTmallCookies(pulled) }
+                tmallCookies = LinkedHashMap(pulled)
+                _state.update { it.copy(tmallAccount = WaterSessionImport.accountId(pulled)) }
+            }
+        }
+        return MtopClient(activeCookies)
+    }
+
+    private fun validateTmallDeviceInfo(info: WaterDeviceInfo) {
+        if (!info.online) throw IOException("饮水机当前离线，请稍后再试")
+        if (!info.inBusinessTime) throw IOException("当前不在饮水机营业时间内")
+        if (info.faultText.isNotBlank()) throw IOException("设备故障：${info.faultText}")
+        if (!info.canUse) throw IOException("饮水机当前不可用，请稍后再试")
+    }
+
+    private suspend fun startTmallDevice(resNo: String, displayName: String) {
+        val client = prepareTmallClient()
+        val api = TmallWaterApi(client)
+        val info = withContext(Dispatchers.IO) { runCatching { api.deviceInfo(resNo) }.getOrNull() }
+        if (info != null) validateTmallDeviceInfo(info)
+
+        store.markControlAttempt()
+        try {
+            withContext(Dispatchers.IO) { api.start(resNo) }
+        } catch (_: java.net.SocketTimeoutException) {
+            throw IOException("解锁结果未确认，请查看饮水机状态，避免重复触发")
+        }
+        persistUpdatedTmallCookies(client)
+        val label = info?.name?.takeIf { it.isNotBlank() } ?: displayName
+        _state.update { it.copy(lastQuickDevice = null, message = "「$label」已解锁，请按机器上的「出水」键接水", error = false) }
+        countdown(WaterStore.CONTROL_COOLDOWN_SECONDS, sms = false)
+    }
+
+    private suspend fun start798Device(id: String) {
+        val currentToken = store.token798()
+        if (currentToken.isBlank()) throw WaterSessionExpired()
+        val status = withContext(Dispatchers.IO) { runCatching { api798.status(currentToken, id) }.getOrNull() }
+        if (status?.offline == true) throw IOException("设备当前不在线，请稍后再试")
+        if (status?.disabled == true) throw IOException("设备已被禁用，请联系管理员")
+
+        store.markControlAttempt()
+        try {
+            withContext(Dispatchers.IO) { api798.start(currentToken, id, ptype = 91) }
+        } catch (_: java.net.SocketTimeoutException) {
+            throw IOException("启动结果未确认，请先查看设备状态，避免重复启动")
+        } catch (e: WaterApiException) {
+            if (e.code !in PAYMENT_FALLBACK_CODES) throw e
+            try {
+                withContext(Dispatchers.IO) { api798.start(currentToken, id, ptype = 21) }
+            } catch (_: WaterApiException) {
+                throw e
+            } catch (_: java.net.SocketTimeoutException) {
+                throw IOException("启动结果未确认，请先查看设备状态，避免重复启动")
+            }
+        }
+        _state.update { it.copy(lastQuickDevice = null, message = "设备已启动，请在饮水机上选择水温并接水", error = false) }
+        countdown(WaterStore.CONTROL_COOLDOWN_SECONDS, sms = false)
+    }
+
+    private fun persistUpdatedTmallCookies(client: MtopClient) {
+        val updated = client.export()
+        if (updated != tmallCookies && !updated["cookie2"].isNullOrBlank()) {
+            tmallCookies = LinkedHashMap(updated)
+            runCatching { store.saveTmallCookies(updated) }
+        }
+    }
+
+    private fun handleTmallExpired() {
+        store.clearTmallSession()
+        tmallCookies.clear()
+        _state.update { it.copy(tmallLoggedIn = false, tmallAccount = "") }
+    }
+
+    private fun handle798Expired() {
+        store.expire798()
+        token798 = ""
+        captchaKey = ""
+        smsPhone = ""
+        _state.update { it.copy(life798LoggedIn = false, captcha = null, graphCode = "", smsCode = "") }
+    }
+
+    private fun runAction(deviceId: String? = null, action: suspend () -> Unit) {
+        if (_state.value.busy) return
+        if (!top.kiespro.stdu.widget.ServiceOperationGate.water.tryLock()) {
+            return message("饮水操作正在进行，请稍后再试")
+        }
+        _state.update { it.copy(busy = true, processingDeviceId = deviceId, message = null, error = false, lastQuickDevice = null) }
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WaterSessionExpired) {
+                handle798Expired()
+                _state.update { it.copy(message = e.message ?: "慧生活798登录已过期", error = true) }
+            } catch (e: MtopError) {
+                if (e.isSessionExpired) handleTmallExpired()
+                _state.update { it.copy(message = e.human(), error = true) }
+            } catch (e: Exception) {
+                _state.update { it.copy(message = e.message ?: "网络连接失败，请重试", error = true) }
+            } finally {
+                _state.update { it.copy(busy = false, processingDeviceId = null) }
+                top.kiespro.stdu.widget.ServiceOperationGate.water.unlock()
+                top.kiespro.stdu.widget.ServiceWidgetUpdater.updateAll(getApplication())
+            }
+        }
+    }
+
+    private fun countdown(seconds: Int, sms: Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + seconds * 1000L
+        _state.update { if (sms) it.copy(smsSeconds = seconds) else it.copy(startSeconds = seconds) }
+        viewModelScope.launch {
+            do {
+                delay(1000)
+                val remaining = ((deadline - SystemClock.elapsedRealtime() + 999) / 1000).toInt().coerceAtLeast(0)
+                _state.update { if (sms) it.copy(smsSeconds = remaining) else it.copy(startSeconds = remaining) }
+            } while (remaining > 0)
+        }
+    }
+}

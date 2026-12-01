@@ -1,0 +1,792 @@
+package top.kiespro.stdu.ui.misc
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import top.kiespro.stdu.data.TermSpec
+import top.kiespro.stdu.data.model.EmptyClassroom
+import top.kiespro.stdu.data.model.STDU_CAMPUSES
+import top.kiespro.stdu.data.model.STDU_ROOM_TYPES
+import top.kiespro.stdu.data.model.campusById
+import top.kiespro.stdu.ui.theme.BrandAccentText
+import top.kiespro.stdu.ui.theme.BrandGreen
+import top.kiespro.stdu.ui.theme.BrandGreenSoft
+import top.kiespro.stdu.ui.theme.CardWhite
+import top.kiespro.stdu.ui.theme.Hairline
+import top.kiespro.stdu.ui.theme.InkDark
+import top.kiespro.stdu.ui.theme.InkGray
+import top.kiespro.stdu.ui.theme.InkMid
+import top.kiespro.stdu.ui.theme.IsDark
+import top.kiespro.stdu.ui.theme.SheetColor
+
+private val DAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+private val ROOM_NUM_REGEX = Regex("""\d+""")
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun EmptyClassroomPanel(
+    state: MiscUiState,
+    currentTerm: TermSpec,
+    maxWeeks: Int,
+    onSelectCampus: (String) -> Unit,
+    onSelectBuildingName: (String) -> Unit,
+    onSelectRoomType: (String) -> Unit,
+    onSelectWeek: (Int) -> Unit,
+    onSelectDay: (Int) -> Unit,
+    onTogglePeriod: (Int) -> Unit,
+    onSetPeriods: (Set<Int>) -> Unit,
+    onKeywordChange: (String) -> Unit,
+) {
+    var filterExpanded by remember { mutableStateOf(false) }
+    var expandCustomPeriods by remember { mutableStateOf(false) }
+    var detailRoom by remember { mutableStateOf<EmptyClassroom?>(null) }
+    val collapsedBuildings = remember { mutableStateMapOf<String, Boolean>() }
+
+    val buildingCounts = remember(state.rooms) {
+        state.rooms.groupingBy { it.building }.eachCount()
+    }
+    val buildingNames = remember(state.rooms) {
+        state.rooms.map { it.building }.distinct()
+    }
+    val filteredRooms = remember(state.rooms, state.selectedBuildingName, state.roomKeyword) {
+        val kw = state.roomKeyword.trim()
+        state.rooms.filter { room ->
+            val matchBuilding = state.selectedBuildingName.isBlank() || room.building == state.selectedBuildingName
+            val matchKw = kw.isBlank() ||
+                room.name.contains(kw, ignoreCase = true) ||
+                room.building.contains(kw, ignoreCase = true) ||
+                room.roomType.contains(kw, ignoreCase = true)
+            matchBuilding && matchKw
+        }
+    }
+    val grouped = remember(filteredRooms) {
+        filteredRooms
+            .groupBy { it.building }
+            .mapValues { (_, list) -> list.sortedWith(ROOM_NATURAL_COMPARATOR) }
+    }
+
+    val campusInfo = campusById(state.campusId)
+    val dayLabel = DAY_LABELS.getOrElse(state.dayOfWeek - 1) { "周一" }
+    val periodsSummary = remember(state.selectedPeriods, state.maxPeriod) {
+        val sorted = state.selectedPeriods.sorted()
+        when {
+            sorted.size == state.maxPeriod -> "全天"
+            sorted.size >= 2 && sorted.last() - sorted.first() + 1 == sorted.size -> "${sorted.first()}-${sorted.last()}节"
+            else -> "第${sorted.joinToString(",")}节"
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 1) 顶部一体控制卡：校区 + 当前时段 + 快捷节次 + 折叠高级筛选
+        item {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(CardWhite)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // 第一行：校区徽标 + 时间摘要 + 筛选按钮
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(BrandGreenSoft)
+                            .clickable { filterExpanded = !filterExpanded }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.LocationOn,
+                            null,
+                            modifier = Modifier.size(13.dp),
+                            tint = BrandAccentText,
+                        )
+                        Text(
+                            campusInfo.shortName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = BrandAccentText,
+                        )
+                    }
+
+                    Text(
+                        "第${state.week}周 · $dayLabel · $periodsSummary",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = InkDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { filterExpanded = !filterExpanded },
+                    )
+
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (filterExpanded) BrandGreen else if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7))
+                            .clickable { filterExpanded = !filterExpanded }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Tune,
+                            null,
+                            modifier = Modifier.size(14.dp),
+                            tint = if (filterExpanded) Color.White else InkMid,
+                        )
+                        Text(
+                            if (filterExpanded) "收起" else "筛选",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (filterExpanded) Color.White else InkMid,
+                        )
+                    }
+                }
+
+                // 第二行：快捷时段胶囊
+                val presets = listOf(
+                    "1-2节" to setOf(1, 2),
+                    "3-4节" to setOf(3, 4),
+                    "5-6节" to setOf(5, 6),
+                    "7-8节" to setOf(7, 8),
+                    "9-10节" to setOf(9, 10),
+                    "全天" to (1..state.maxPeriod).toSet(),
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    presets.forEach { (label, set) ->
+                        SoftPill(
+                            label = label,
+                            selected = state.selectedPeriods == set,
+                            onClick = { onSetPeriods(set) },
+                        )
+                    }
+                }
+
+                // 展开区：校区临时切换 / 周次 / 星期 / 逐节自选 / 教室类型
+                AnimatedVisibility(
+                    visible = filterExpanded,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HorizontalDivider(thickness = 0.5.dp, color = Hairline)
+
+                        // 校区临时切换
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("切换查看校区", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMid)
+                                Text("${currentTerm.label} · 默认在「我的」设置", fontSize = 11.sp, color = InkGray)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                STDU_CAMPUSES.forEach { campus ->
+                                    SoftPill(
+                                        label = campus.shortName,
+                                        selected = state.campusId == campus.id,
+                                        onClick = { onSelectCampus(campus.id) },
+                                    )
+                                }
+                            }
+                        }
+
+                        // 周次与星期
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("周次与星期", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMid)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StepButton("−") { onSelectWeek(state.week - 1) }
+                                Text("第 ${state.week} 周", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
+                                StepButton("+") { onSelectWeek((state.week + 1).coerceAtMost(maxWeeks.coerceAtLeast(1))) }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            DAY_LABELS.forEachIndexed { idx, label ->
+                                val day = idx + 1
+                                val selected = state.dayOfWeek == day
+                                val bg = if (selected) BrandGreen else if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7)
+                                val fg = if (selected) Color.White else InkMid
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(bg)
+                                        .clickable { onSelectDay(day) }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        label.removePrefix("周"),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = fg,
+                                    )
+                                }
+                            }
+                        }
+
+                        // 单节自选
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("逐节自选（已选：$periodsSummary）", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMid)
+                                Text(
+                                    if (expandCustomPeriods) "收起" else "展开",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = BrandAccentText,
+                                    modifier = Modifier.clickable { expandCustomPeriods = !expandCustomPeriods },
+                                )
+                            }
+                            if (expandCustomPeriods) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    for (p in 1..state.maxPeriod) {
+                                        SoftPill(
+                                            label = "${p}节",
+                                            selected = p in state.selectedPeriods,
+                                            onClick = { onTogglePeriod(p) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 教室类型
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("教室类型", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMid)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                STDU_ROOM_TYPES.forEach { rt ->
+                                    SoftPill(
+                                        label = rt.name,
+                                        selected = state.roomTypeId == rt.id,
+                                        onClick = { onSelectRoomType(rt.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2) 错误提示
+        state.roomsError?.let { err ->
+            item {
+                val errBg = if (IsDark) Color(0xFF3A1F1F) else Color(0xFFFDECEC)
+                val errFg = if (IsDark) Color(0xFFF19994) else Color(0xFFD43C3C)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(errBg)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(err, fontSize = 12.sp, color = errFg)
+                }
+            }
+        }
+
+        // 3) 首次加载中 / 空状态 / 规整空教室列表
+        if (state.roomsLoading && state.rooms.isEmpty()) {
+            item {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(CardWhite)
+                        .padding(vertical = 40.dp, horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp, color = BrandGreen)
+                    Text("正在加载${campusInfo.shortName}全部空教室…", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkDark)
+                    Text("第${state.week}周 · $dayLabel · $periodsSummary", fontSize = 12.sp, color = InkGray)
+                }
+            }
+        } else if (state.roomsQueried && state.rooms.isEmpty() && state.roomsError == null) {
+            item {
+                EmptyHintCard(
+                    title = "当前时段暂无空闲教室",
+                    subtitle = "可以切换上方的节次标签，或点击「筛选」更换周次/星期",
+                )
+            }
+        } else if (state.rooms.isNotEmpty()) {
+            // 轻盈胶囊搜索栏（带总数显示，无笨重外框）
+            item {
+                SearchCapsuleBar(
+                    keyword = state.roomKeyword,
+                    onKeywordChange = onKeywordChange,
+                    totalCount = filteredRooms.size,
+                    loading = state.roomsLoading,
+                )
+            }
+
+            // 教学楼快捷筛选条（高对比胶囊，本地即时筛选）
+            if (buildingNames.size > 1) {
+                item {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        BuildingTabChip(
+                            label = "全部",
+                            count = state.rooms.size,
+                            selected = state.selectedBuildingName.isBlank(),
+                            onClick = { onSelectBuildingName("") },
+                        )
+                        buildingNames.forEach { bName ->
+                            BuildingTabChip(
+                                label = bName,
+                                count = buildingCounts[bName] ?: 0,
+                                selected = state.selectedBuildingName == bName,
+                                onClick = { onSelectBuildingName(bName) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (filteredRooms.isEmpty()) {
+                item {
+                    EmptyHintCard(
+                        title = "没有匹配「${state.roomKeyword.trim()}」的空教室",
+                        subtitle = "请检查教室号或清空搜索关键词",
+                    )
+                }
+            } else {
+                grouped.forEach { (building, list) ->
+                    item(key = "building-$building") {
+                        val collapsed = collapsedBuildings[building] == true
+                        BuildingGridCard(
+                            building = building,
+                            rooms = list,
+                            collapsed = collapsed,
+                            onToggleCollapse = { collapsedBuildings[building] = !collapsed },
+                            onRoomClick = { detailRoom = it },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // 点击教室格子弹出完整信息
+    detailRoom?.let { room ->
+        ModalBottomSheet(
+            onDismissRequest = { detailRoom = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SheetColor,
+        ) {
+            RoomDetailSheet(
+                room = room,
+                timeSummary = "第${state.week}周 · $dayLabel · $periodsSummary",
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchCapsuleBar(
+    keyword: String,
+    onKeywordChange: (String) -> Unit,
+    totalCount: Int,
+    loading: Boolean,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(CardWhite)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.Search, null, tint = InkGray, modifier = Modifier.size(18.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (keyword.isEmpty()) {
+                Text("搜索教室号或教学楼，如 201", fontSize = 13.sp, color = InkGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            BasicTextField(
+                value = keyword,
+                onValueChange = onKeywordChange,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 14.sp, color = InkDark),
+                cursorBrush = SolidColor(BrandGreen),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (keyword.isNotEmpty()) {
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (IsDark) Color(0xFF34343D) else Color(0xFFE7E8EE))
+                    .clickable { onKeywordChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Close, "清空", tint = InkMid, modifier = Modifier.size(13.dp))
+            }
+        }
+        if (loading) {
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = BrandGreen)
+        } else {
+            Text(
+                "$totalCount 间",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = BrandAccentText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BuildingTabChip(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) BrandGreen else CardWhite
+    val textColor = if (selected) Color.White else InkDark
+    val countColor = if (selected) Color.White.copy(alpha = 0.85f) else InkGray
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = textColor)
+        Text("$count", fontSize = 11.sp, color = countColor)
+    }
+}
+
+@Composable
+private fun SoftPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val bg = if (selected) BrandGreenSoft else if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7)
+    val fg = if (selected) BrandAccentText else InkMid
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+    ) {
+        Text(label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = fg)
+    }
+}
+
+@Composable
+private fun StepButton(symbol: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(symbol, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
+    }
+}
+
+@Composable
+private fun BuildingGridCard(
+    building: String,
+    rooms: List<EmptyClassroom>,
+    collapsed: Boolean,
+    onToggleCollapse: () -> Unit,
+    onRoomClick: (EmptyClassroom) -> Unit,
+) {
+    val rows = remember(rooms) { rooms.chunked(3) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(CardWhite)
+            .padding(14.dp),
+    ) {
+        // 教学楼标题行（支持点击折叠/展开）
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onToggleCollapse)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                Modifier
+                    .width(3.5.dp)
+                    .height(16.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(BrandGreen),
+            )
+            Text(
+                building,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = InkDark,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(BrandGreenSoft)
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
+            ) {
+                Text("${rooms.size} 间", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = BrandAccentText)
+            }
+            Icon(
+                if (collapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                contentDescription = if (collapsed) "展开" else "收起",
+                tint = InkGray,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = !collapsed,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            Column(
+                Modifier.padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rows.forEach { rowRooms ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowRooms.forEach { room ->
+                            RoomGridCell(
+                                room = room,
+                                building = building,
+                                onClick = { onRoomClick(room) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - rowRooms.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomGridCell(
+    room: EmptyClassroom,
+    building: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = if (IsDark) Color(0xFF24242B) else Color(0xFFF6F7FA)
+    val displayName = remember(room.name, building) {
+        if (room.name.length > 7 && room.name.startsWith(building)) {
+            val trimmed = room.name.removePrefix(building).trimStart('-', ' ')
+            if (trimmed.length >= 2) trimmed else room.name
+        } else {
+            room.name
+        }
+    }
+    val metaText = remember(room.seats, room.roomType) {
+        buildList {
+            if (room.seats > 0) add("${room.seats}座")
+            val typeShort = room.roomType.removeSuffix("教室").trim()
+            if (typeShort.isNotBlank()) add(typeShort)
+        }.joinToString(" · ")
+    }
+
+    Column(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            displayName,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = InkDark,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            metaText.ifBlank { "空闲" },
+            fontSize = 11.sp,
+            color = InkGray,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun RoomDetailSheet(room: EmptyClassroom, timeSummary: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(room.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = InkDark)
+        Text("当前空闲：$timeSummary", fontSize = 13.sp, color = BrandAccentText, fontWeight = FontWeight.Medium)
+        HorizontalDivider(thickness = 0.5.dp, color = Hairline)
+        RoomDetailRow("所属校区", room.campus)
+        RoomDetailRow("教学楼", room.building)
+        if (room.floor.isNotBlank()) RoomDetailRow("楼层", "${room.floor} 楼")
+        if (room.roomType.isNotBlank()) RoomDetailRow("教室类型", room.roomType)
+        if (room.seats > 0) RoomDetailRow("座位数", "${room.seats} 座")
+        if (room.examSeats > 0) RoomDetailRow("考场座位数", "${room.examSeats} 座")
+        if (room.department.isNotBlank()) RoomDetailRow("管理部门", room.department)
+    }
+}
+
+@Composable
+private fun RoomDetailRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 14.sp, color = InkGray)
+        Text(value.ifBlank { "—" }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkDark)
+    }
+}
+
+@Composable
+private fun EmptyHintCard(title: String, subtitle: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(CardWhite)
+            .padding(vertical = 36.dp, horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Outlined.MeetingRoom, null, tint = InkGray, modifier = Modifier.size(34.dp))
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkDark)
+        Text(subtitle, fontSize = 12.sp, color = InkGray)
+    }
+}
+
+/** 按楼层与教室号自然排序（如 101, 102, ..., 201, 202） */
+private val ROOM_NATURAL_COMPARATOR = Comparator<EmptyClassroom> { a, b ->
+    val fa = a.floor.toIntOrNull()
+    val fb = b.floor.toIntOrNull()
+    if (fa != null && fb != null && fa != fb) return@Comparator fa.compareTo(fb)
+    val na = ROOM_NUM_REGEX.find(a.name)?.value?.toIntOrNull()
+    val nb = ROOM_NUM_REGEX.find(b.name)?.value?.toIntOrNull()
+    if (na != null && nb != null && na != nb) return@Comparator na.compareTo(nb)
+    a.name.compareTo(b.name)
+}

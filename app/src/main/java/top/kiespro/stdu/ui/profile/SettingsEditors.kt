@@ -1,0 +1,352 @@
+package top.kiespro.stdu.ui.profile
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.runtime.saveable.rememberSaveable
+import top.kiespro.stdu.data.local.AppSettings
+import top.kiespro.stdu.ui.MainViewModel
+import java.time.LocalDate
+import top.kiespro.stdu.data.model.PeriodProfile
+import top.kiespro.stdu.data.model.PeriodTime
+import top.kiespro.stdu.data.model.STDU_CAMPUSES
+import top.kiespro.stdu.data.model.defaultPeriodTimes
+import top.kiespro.stdu.ui.theme.*
+
+private val TIME_REGEX = Regex("""^([01]?\d|2[0-3]):([0-5]\d)$""")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProfileEditors(editor: String?, settings: AppSettings, start: LocalDate, model: MainViewModel, effectiveCampusId: String = settings.effectiveCampusId(), dismiss: () -> Unit) {
+    if (editor == "date") {
+        val picker = rememberDatePickerState(initialSelectedDateMillis = start.toEpochDay() * 86_400_000L)
+        DatePickerDialog(onDismissRequest = dismiss, confirmButton = {
+            TextButton(onClick = { picker.selectedDateMillis?.let { model.setTermStartEpochDay(it / 86_400_000L) }; dismiss() }) { Text("确定") }
+        }, dismissButton = { TextButton(onClick = dismiss) { Text("取消") } }) {
+            DatePicker(picker, title = { Text("第一周第一天", modifier = Modifier.padding(16.dp), color = InkDark) })
+        }
+    }
+    if (editor == "periods") PeriodProfileManagerDialog(settings, model, dismiss)
+    if (editor == "edit-active-period") {
+        val active = settings.activePeriodProfile()
+        PeriodEditorDialog(active, onDismiss = dismiss) { model.savePeriodProfile(it); dismiss() }
+    }
+    if (editor == "weeks") {
+        var value by rememberSaveable { mutableStateOf(settings.termWeeks.toString()) }
+        var error by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = dismiss, title = { Text("学期周数") }, text = {
+            OutlinedTextField(value, { value = it; error = false }, singleLine = true, label = { Text("4–30 周") }, isError = error,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), supportingText = { if (error) Text("请输入 4–30 的整数") })
+        }, confirmButton = { TextButton(onClick = { val weeks = value.toIntOrNull(); if (weeks != null && weeks in 4..30) { model.setTermWeeks(weeks); dismiss() } else error = true }) { Text("保存") } },
+            dismissButton = { TextButton(onClick = dismiss) { Text("取消") } }, containerColor = CardWhite)
+    }
+    if (editor == "campus") {
+        AlertDialog(onDismissRequest = dismiss, title = { Text("所在校区") }, text = {
+            Column {
+                Text(
+                    "设置后，空教室等校园功能将默认直接展示该校区的数据。",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = InkMid,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                STDU_CAMPUSES.forEach { campus ->
+                    Row(Modifier.fillMaxWidth().clickable { model.setCampusId(campus.id); dismiss() }
+                        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = effectiveCampusId == campus.id,
+                            onClick = { model.setCampusId(campus.id); dismiss() })
+                        Text(campus.name, fontSize = 15.sp, color = InkDark)
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } }, containerColor = CardWhite)
+    }
+    if (editor == "theme") {
+        AlertDialog(onDismissRequest = dismiss, title = { Text("外观") }, text = {
+            Column {
+                ThemeMode.entries.forEach { mode ->
+                    Row(Modifier.fillMaxWidth().clickable { model.setThemeMode(mode); dismiss() }
+                        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = ThemeMode.of(settings.themeMode) == mode,
+                            onClick = { model.setThemeMode(mode); dismiss() })
+                        Text(mode.label, fontSize = 15.sp, color = InkDark)
+                    }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } }, containerColor = CardWhite)
+    }
+    if (editor == "url") {
+        var url by rememberSaveable { mutableStateOf(settings.baseUrl) }
+        AlertDialog(onDismissRequest = dismiss, title = { Text("教务系统地址") }, text = {
+            OutlinedTextField(url, { url = it }, singleLine = true, placeholder = { Text("https://jw.stdu.edu.cn") })
+        }, confirmButton = { TextButton(onClick = { model.setBaseUrl(url.trim().removeSuffix("/")); dismiss() }) { Text("保存") } },
+            dismissButton = { TextButton(onClick = dismiss) { Text("取消") } }, containerColor = CardWhite)
+    }
+}
+
+@Composable
+internal fun PeriodProfileManagerDialog(
+    settings: AppSettings,
+    model: MainViewModel,
+    onDismiss: () -> Unit,
+) {
+    val profiles = settings.periodProfiles()
+    val activeId = settings.activePeriodProfile().id
+    var editing by remember { mutableStateOf<PeriodProfile?>(null) }
+
+    editing?.let { target ->
+        PeriodEditorDialog(
+            initial = target,
+            onDismiss = { editing = null },
+            onSave = { updated ->
+                model.savePeriodProfile(updated)
+                editing = null
+            },
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("作息方案", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "不同学院上课时间不同，可一键切换或新建专属方案：",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = InkMid,
+                )
+                Spacer(Modifier.height(10.dp))
+                profiles.forEach { profile ->
+                    val selected = profile.id == activeId
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { model.selectPeriodProfile(profile.id) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = { model.selectPeriodProfile(profile.id) },
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                profile.name,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = InkDark,
+                            )
+                            Text(
+                                "第1节 ${profile.firstStartText()} · 共 ${profile.periods.size} 节",
+                                fontSize = 11.sp,
+                                color = InkGray,
+                            )
+                        }
+                        IconButton(onClick = { editing = profile }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Outlined.Edit, "编辑", tint = InkMid, modifier = Modifier.size(18.dp))
+                        }
+                        if (!profile.builtin) {
+                            IconButton(onClick = { model.deletePeriodProfile(profile.id) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Outlined.DeleteOutline, "删除", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = {
+                    editing = PeriodProfile(
+                        id = "custom_${System.currentTimeMillis()}",
+                        name = "",
+                        periods = settings.periodTimes(),
+                        builtin = false,
+                    )
+                }) { Text("新建方案", color = BrandAccentText) }
+                TextButton(onClick = onDismiss) { Text("完成") }
+            }
+        },
+        containerColor = CardWhite,
+        shape = RoundedCornerShape(20.dp),
+    )
+}
+
+@Composable
+internal fun PeriodEditorDialog(
+    initial: PeriodProfile,
+    onDismiss: () -> Unit,
+    onSave: (PeriodProfile) -> Unit,
+) {
+    var profileName by rememberSaveable(initial.id) { mutableStateOf(initial.name) }
+    val periods = remember(initial.id) { initial.periods.sortedBy { it.period } }
+    val starts = remember(initial.id) { periods.map { it.startText() }.toMutableStateList() }
+    val ends = remember(initial.id) { periods.map { it.endText() }.toMutableStateList() }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun shiftMorning(deltaMinutes: Int) {
+        for (i in periods.indices) {
+            if (periods[i].period !in 1..4) continue
+            val sm = TIME_REGEX.matchEntire(starts[i].trim()) ?: continue
+            val em = TIME_REGEX.matchEntire(ends[i].trim()) ?: continue
+            val sTotal = (sm.groupValues[1].toInt() * 60 + sm.groupValues[2].toInt() + deltaMinutes).coerceIn(0, 23 * 60 + 59)
+            val eTotal = (em.groupValues[1].toInt() * 60 + em.groupValues[2].toInt() + deltaMinutes).coerceIn(0, 23 * 60 + 59)
+            starts[i] = "%02d:%02d".format(sTotal / 60, sTotal % 60)
+            ends[i] = "%02d:%02d".format(eTotal / 60, eTotal % 60)
+        }
+        error = null
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.name.isBlank()) "新建作息方案" else "编辑作息时间", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!initial.builtin) {
+                    OutlinedTextField(
+                        value = profileName,
+                        onValueChange = { profileName = it; error = null },
+                        singleLine = true,
+                        label = { Text("方案名称（如：土木学院 08:10）") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                } else {
+                    Text(initial.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = BrandAccentText)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(
+                    "可快捷微调上午（1–4 节）或逐节编辑：",
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = InkMid,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PeriodQuickChip("08:00 标准", Modifier.weight(1f)) {
+                        val defaults = defaultPeriodTimes()
+                        defaults.forEachIndexed { idx, d ->
+                            if (idx < starts.size) starts[idx] = d.startText()
+                            if (idx < ends.size) ends[idx] = d.endText()
+                        }
+                        error = null
+                    }
+                    PeriodQuickChip("上午 +10分", Modifier.weight(1f)) { shiftMorning(10) }
+                    PeriodQuickChip("上午 -10分", Modifier.weight(1f)) { shiftMorning(-10) }
+                }
+                Spacer(Modifier.height(10.dp))
+                periods.forEachIndexed { i, p ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("第${p.period}节", fontSize = 13.sp, color = InkMid, modifier = Modifier.width(50.dp))
+                        OutlinedTextField(
+                            value = starts[i],
+                            onValueChange = { starts[i] = it },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(" – ", fontSize = 13.sp, color = InkGray)
+                        OutlinedTextField(
+                            value = ends[i],
+                            onValueChange = { ends[i] = it },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                            textStyle = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                error?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = {
+                    val base = if (initial.id == top.kiespro.stdu.data.model.PROFILE_SHIFT_810) {
+                        top.kiespro.stdu.data.model.shiftPeriods(defaultPeriodTimes(), 1..4, 10)
+                    } else {
+                        defaultPeriodTimes()
+                    }
+                    base.forEachIndexed { idx, d ->
+                        if (idx < starts.size) starts[idx] = d.startText()
+                        if (idx < ends.size) ends[idx] = d.endText()
+                    }
+                    error = null
+                }) { Text("恢复默认", color = InkMid) }
+                TextButton(onClick = {
+                    val cleanName = if (initial.builtin) initial.name else profileName.trim()
+                    if (cleanName.isBlank()) {
+                        error = "请输入方案名称"
+                        return@TextButton
+                    }
+                    val parsed = mutableListOf<PeriodTime>()
+                    for ((i, p) in periods.withIndex()) {
+                        val sm = TIME_REGEX.matchEntire(starts[i].trim())
+                        val em = TIME_REGEX.matchEntire(ends[i].trim())
+                        if (sm == null || em == null) {
+                            error = "时间格式应为 HH:mm，如 08:00"
+                            return@TextButton
+                        }
+                        val sh = sm.groupValues[1].toInt()
+                        val smin = sm.groupValues[2].toInt()
+                        val eh = em.groupValues[1].toInt()
+                        val emin = em.groupValues[2].toInt()
+                        if (sh * 60 + smin >= eh * 60 + emin) {
+                            error = "第${p.period}节的下课时间应晚于上课时间"
+                            return@TextButton
+                        }
+                        parsed += PeriodTime(
+                            period = p.period,
+                            startHour = sh,
+                            startMinute = smin,
+                            endHour = eh,
+                            endMinute = emin,
+                        )
+                    }
+                    onSave(initial.copy(name = cleanName, periods = parsed))
+                }) { Text("保存", color = BrandAccentText) }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        containerColor = CardWhite,
+        shape = RoundedCornerShape(20.dp),
+    )
+}
+
+@Composable
+private fun PeriodQuickChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = BrandGreenSoft,
+    ) {
+        Box(Modifier.padding(vertical = 7.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = BrandAccentText, maxLines = 1)
+        }
+    }
+}
