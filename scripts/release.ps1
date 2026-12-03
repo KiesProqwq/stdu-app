@@ -239,7 +239,7 @@ try {
         if (-not (Test-Path $candidate)) { Fail "指定的附带 APK 不存在: $candidate" }
         $extraApkSource = (Resolve-Path $candidate).Path
     } else {
-        $defaultExtra = Join-Path $RootDir "tmcampus-5.8.6-lspatched (1).apk"
+        $defaultExtra = Join-Path $RootDir "tmcampus-5.8.6-lspatched.apk"
         if (Test-Path $defaultExtra) {
             $extraApkSource = $defaultExtra
         } else {
@@ -254,7 +254,7 @@ try {
         $extraMb = [Math]::Round((Get-Item $extraApkSource).Length / 1MB, 2)
         Write-Ok "检测到附带安装包: $extraApkFileName ($extraMb MB)"
     } else {
-        Write-Warn "未找到附带安装包 tmcampus-5.8.6-lspatched (1).apk，本次将仅上传主包"
+        Write-Warn "未找到附带安装包 tmcampus-5.8.6-lspatched.apk，本次将仅上传主包"
     }
 
     $remoteRes = Invoke-Git @("remote", "get-url", "origin") -AllowFailure
