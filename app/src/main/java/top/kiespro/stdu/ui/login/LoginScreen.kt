@@ -58,6 +58,7 @@ import top.kiespro.stdu.ui.theme.Hairline
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.InkGray
 import top.kiespro.stdu.ui.theme.InkMid
+import top.kiespro.stdu.ui.theme.IsDark
 
 @Composable
 fun LoginScreen(viewModel: MainViewModel) {
@@ -226,15 +227,26 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
         }
 
         state.loginError?.let { message ->
-            Spacer(Modifier.height(10.dp))
-            Text(
-                message,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            val errBg = if (IsDark) Color(0xFF3A1F21) else Color(0xFFFDECEC)
+            val errFg = if (IsDark) Color(0xFFFFB4AB) else Color(0xFFB3261E)
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(errBg)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    message,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = errFg,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

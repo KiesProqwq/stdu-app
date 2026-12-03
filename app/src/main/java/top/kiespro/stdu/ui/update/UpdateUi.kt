@@ -3,11 +3,13 @@ package top.kiespro.stdu.ui.update
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -17,33 +19,34 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.BuildConfig
+import top.kiespro.stdu.data.update.UpdateChecker
 import top.kiespro.stdu.data.update.UpdateInfo
+import top.kiespro.stdu.ui.theme.BrandAccentText
 import top.kiespro.stdu.ui.theme.BrandGreen
 import top.kiespro.stdu.ui.theme.BrandGreenSoft
 import top.kiespro.stdu.ui.theme.CardWhite
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.InkGray
 import top.kiespro.stdu.ui.theme.InkMid
+import top.kiespro.stdu.ui.theme.SageBg
 
 /**
  * 发现新版本时的弹窗。
  *
- * 三个出口：去 GitHub 下载（主）/ 以后再说 / 不再提示这个版本。
+ * 提供两条下载线路（自建镜像站 + GitHub Release），以及「以后再说 / 不再提示」。
  * 「不再提示」记的是具体版本号，所以下个版本放出来仍会提醒，不会一关就永久静音。
  */
 @Composable
 fun UpdateDialog(
     info: UpdateInfo,
-    onDownload: () -> Unit,
+    onDownloadUrl: (String) -> Unit,
     onLater: () -> Unit,
     onSkipVersion: () -> Unit,
 ) {
@@ -63,33 +66,79 @@ fun UpdateDialog(
             }
         },
         text = {
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                if (info.notes.isNotBlank()) {
-                    // Release 正文是 Markdown 原文，这里按纯文本展示：# 和小节标题原样保留，
-                    // 比硬塞一个 Markdown 渲染器稳，字数也不多。
-                    Text(cleanNotes(info.notes), color = InkMid, fontSize = 13.sp, lineHeight = 20.sp)
-                } else {
-                    Text("这个版本带来了一些改进与修复。", color = InkMid, fontSize = 13.sp)
+            Column {
+                Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                    if (info.notes.isNotBlank()) {
+                        Text(cleanNotes(info.notes), color = InkMid, fontSize = 13.sp, lineHeight = 20.sp)
+                    } else {
+                        Text("这个版本带来了一些改进与修复。", color = InkMid, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    info.mirrorUrl?.let { mirror ->
+                        DownloadRouteButton(
+                            title = "国内线路下载",
+                            subtitle = "奶龙铁道大学.icu/update/",
+                            primary = true,
+                            onClick = { onDownloadUrl(mirror) },
+                        )
+                    }
+                    DownloadRouteButton(
+                        title = if (info.apkUrl != null) "GitHub Release 下载" else "GitHub 发布页",
+                        subtitle = if (info.apkUrl != null) "GitHub 直连 APK" else "前往 Release 页面下载",
+                        primary = info.mirrorUrl == null,
+                        onClick = { onDownloadUrl(info.githubDownloadUrl) },
+                    )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDownload) {
-                Text(
-                    if (info.apkUrl != null) "去下载" else "查看发布页",
-                    color = BrandGreen,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
+            TextButton(onClick = onLater) { Text("以后再说", color = InkGray, fontSize = 13.sp) }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onLater) { Text("以后再说", color = InkGray, fontSize = 13.sp) }
-                TextButton(onClick = onSkipVersion) { Text("不再提示", color = InkGray, fontSize = 13.sp) }
-            }
+            TextButton(onClick = onSkipVersion) { Text("不再提示", color = InkGray, fontSize = 13.sp) }
         },
     )
+}
+
+@Composable
+private fun DownloadRouteButton(
+    title: String,
+    subtitle: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (primary) BrandGreenSoft else SageBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = if (primary) BrandAccentText else InkDark,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                subtitle,
+                color = InkGray,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Text(
+            "去下载",
+            color = if (primary) BrandAccentText else InkMid,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
 }
 
 /**
@@ -103,7 +152,6 @@ fun UpdateRow(
     hintError: Boolean,
     onCheck: () -> Unit,
 ) {
-    val context = LocalContext.current
     Row(
         Modifier
             .fillMaxWidth()
@@ -124,8 +172,8 @@ fun UpdateRow(
                 fontWeight = FontWeight.Medium,
             )
             val sub = when {
-                latest != null -> "当前 ${BuildConfig.VERSION_NAME} · 点击查看更新内容"
-                checking -> "正在连接 GitHub"
+                latest != null -> "当前 ${BuildConfig.VERSION_NAME} · 点击选择线路下载"
+                checking -> "正在获取最新版本"
                 hint != null -> hint
                 else -> "当前版本 ${BuildConfig.VERSION_NAME}"
             }
@@ -152,12 +200,17 @@ fun UpdateRow(
     }
 }
 
-/** 打开发布页 / 直连 APK：优先浏览器打开，交给系统下载器与浏览器处理，不自己实现下载 */
-fun openUpdatePage(context: android.content.Context, info: UpdateInfo) {
-    val url = info.apkUrl ?: info.pageUrl
+/** 打开指定下载链接：转为 ASCII 域名后交给系统浏览器处理 */
+fun openUpdateUrl(context: android.content.Context, url: String) {
+    val safeUrl = UpdateChecker.toAsciiUrl(url)
     runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+}
+
+/** 兼容入口：优先镜像站，否则 GitHub 线路 */
+fun openUpdatePage(context: android.content.Context, info: UpdateInfo) {
+    openUpdateUrl(context, info.mirrorUrl ?: info.githubDownloadUrl)
 }
 
 /**

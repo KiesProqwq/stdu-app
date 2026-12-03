@@ -37,11 +37,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.kiespro.stdu.ui.theme.BrandAccentText
 import top.kiespro.stdu.ui.theme.BrandGreen
+import top.kiespro.stdu.ui.theme.BrandGreenSoft
 import top.kiespro.stdu.ui.theme.CardWhite
 import top.kiespro.stdu.ui.theme.InkDark
-import top.kiespro.stdu.ui.theme.InkGray
 import top.kiespro.stdu.ui.theme.InkMid
+import top.kiespro.stdu.ui.theme.IsDark
 import top.kiespro.stdu.ui.theme.SageBg
 
 /**
@@ -60,6 +62,13 @@ fun FetchProgressScreen(
     LaunchedEffect(logs.size) {
         if (logs.isNotEmpty()) logScroll.animateScrollTo(logScroll.maxValue)
     }
+
+    val errorBg = if (IsDark) Color(0xFF3A1F21) else Color(0xFFFDECEC)
+    val errorFg = if (IsDark) Color(0xFFFF9B96) else Color(0xFFC62828)
+    val trackColor = if (IsDark) Color(0xFF2B2E36) else Color(0xFFE4E8F0)
+    val logBoxBg = if (IsDark) Color(0xFF14161B) else Color(0xFFF2F4F8)
+    val logPrimary = if (IsDark) Color(0xFFF2F4F8) else Color(0xFF1D1D1F)
+    val logSecondary = if (IsDark) Color(0xFFAAB2C0) else Color(0xFF5A6172)
 
     Box(
         Modifier
@@ -82,13 +91,13 @@ fun FetchProgressScreen(
                     Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFFDECEC)),
+                        .background(errorBg),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Outlined.ErrorOutline,
                         contentDescription = null,
-                        tint = Color(0xFFD64545),
+                        tint = errorFg,
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -100,13 +109,13 @@ fun FetchProgressScreen(
                     Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(top.kiespro.stdu.ui.theme.BrandGreenSoft),
+                        .background(BrandGreenSoft),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Outlined.CloudDownload,
                         contentDescription = null,
-                        tint = BrandGreen,
+                        tint = BrandAccentText,
                         modifier = Modifier.size(28.dp),
                     )
                 }
@@ -120,14 +129,14 @@ fun FetchProgressScreen(
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
                     color = BrandGreen,
-                    trackColor = Color(0xFFE8ECDF),
+                    trackColor = trackColor,
                 )
             } else {
                 LinearProgressIndicator(
                     progress = { 1f },
                     modifier = Modifier.fillMaxWidth(),
-                    color = Color(0xFFD64545),
-                    trackColor = Color(0xFFE8ECDF),
+                    color = errorFg,
+                    trackColor = trackColor,
                 )
             }
 
@@ -137,7 +146,7 @@ fun FetchProgressScreen(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFF6F8F1))
+                    .background(logBoxBg)
                     .verticalScroll(logScroll)
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .height(132.dp),
@@ -145,15 +154,20 @@ fun FetchProgressScreen(
             ) {
                 val shown = remember(logs) { logs.takeLast(8) }
                 shown.forEachIndexed { i, line ->
+                    val isLast = i == shown.lastIndex
                     Text(
                         line,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = if (i == shown.lastIndex) InkDark else InkGray,
-                        fontWeight = if (i == shown.lastIndex) FontWeight.Medium else FontWeight.Normal,
+                        color = when {
+                            failed && isLast -> errorFg
+                            isLast -> logPrimary
+                            else -> logSecondary
+                        },
+                        fontWeight = if (isLast) FontWeight.SemiBold else FontWeight.Normal,
                     )
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(4.dp))
                 }
             }
 
@@ -165,14 +179,14 @@ fun FetchProgressScreen(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
                     ) {
-                        Text("跳过进入", color = InkMid)
+                        Text("跳过进入", color = InkDark)
                     }
                     Spacer(Modifier.size(12.dp))
                     Button(
                         onClick = onRetry,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandGreen),
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
                     ) {
                         Text("重试")
                     }
@@ -180,7 +194,7 @@ fun FetchProgressScreen(
             } else {
                 Spacer(Modifier.height(16.dp))
                 CircularProgressIndicator(
-                    color = BrandGreen,
+                    color = BrandAccentText,
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.size(22.dp),
                 )

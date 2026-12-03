@@ -597,7 +597,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(updateChecking = true, updateHint = if (manual) null else it.updateHint) }
         viewModelScope.launch {
             val current = top.kiespro.stdu.BuildConfig.VERSION_NAME
-            val checker = top.kiespro.stdu.data.update.UpdateChecker(currentVersion = current)
+            val checker = top.kiespro.stdu.data.update.UpdateChecker(
+                currentVersion = current,
+                currentVersionCode = top.kiespro.stdu.BuildConfig.VERSION_CODE,
+            )
             val result = checker.check()
             val settings = container.settings.first()
             runCatching { container.settings.setLastUpdateCheckAt(System.currentTimeMillis()) }

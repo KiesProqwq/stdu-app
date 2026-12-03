@@ -414,12 +414,28 @@ private fun TeachingSetup(state: MainUiState, model: MainViewModel) {
         }
         else -> {
             if (state.firstFetchFailed) LifeCard {
-                Text("课表暂未获取成功", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
-                Text(state.fetchLogs.lastOrNull() ?: "请检查网络和教务账户后重试", color = InkMid, fontSize = 12.sp,
-                    lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp))
-                Row {
-                    TextButton(onClick = model::retryFirstFetch) { Text("重试同步") }
-                    TextButton(onClick = model::skipFirstFetch) { Text("稍后同步") }
+                val errBg = if (IsDark) Color(0xFF3A1F21) else Color(0xFFFDECEC)
+                val errFg = if (IsDark) Color(0xFFFFB4AB) else Color(0xFFB3261E)
+                Text("课表暂未获取成功", color = errFg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(errBg)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        state.fetchLogs.lastOrNull() ?: "请检查网络和教务账户后重试",
+                        color = errFg,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Row(Modifier.padding(top = 4.dp)) {
+                    TextButton(onClick = model::retryFirstFetch) { Text("重试同步", color = BrandAccentText) }
+                    TextButton(onClick = model::skipFirstFetch) { Text("稍后同步", color = InkMid) }
                 }
             }
             TeachingLoginForm(model, if (state.firstFetchFailed) "重新登录并同步" else "登录并同步课表")

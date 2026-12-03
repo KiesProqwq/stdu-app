@@ -190,9 +190,8 @@ fun MainScaffold(viewModel: MainViewModel) {
     state.updateAvailable?.let { info ->
         top.kiespro.stdu.ui.update.UpdateDialog(
             info = info,
-            onDownload = {
-                top.kiespro.stdu.ui.update.openUpdatePage(context, info)
-                viewModel.dismissUpdatePrompt()
+            onDownloadUrl = { url ->
+                top.kiespro.stdu.ui.update.openUpdateUrl(context, url)
             },
             onLater = { viewModel.dismissUpdatePrompt() },
             onSkipVersion = { viewModel.skipUpdateVersion(info.version) },
