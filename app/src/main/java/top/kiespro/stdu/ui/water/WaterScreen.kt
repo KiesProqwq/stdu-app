@@ -62,6 +62,8 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
     val s by model.state.collectAsStateWithLifecycle()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var showManualDialog by rememberSaveable { mutableStateOf(false) }
+    var showVoucherLogin by rememberSaveable { mutableStateOf(false) }
+    var showVoucherManage by rememberSaveable { mutableStateOf(false) }
     var managing by rememberSaveable { mutableStateOf(false) }
 
     // Direct scan-to-unlock (does not clutter presets)
@@ -73,8 +75,10 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
         if (!code.isNullOrBlank()) model.bind(code, fromScan = true)
     }
 
-    LaunchedEffect(s.devices.size, s.provider) {
-        if (s.devices.isEmpty()) managing = false
+    LaunchedEffect(s.devices.size, s.provider, s.voucherDismissed, s.voucherLoggedIn) {
+        if (s.devices.isEmpty() && !(s.provider == WaterProvider.TMALL && !s.voucherLoggedIn && s.voucherDismissed)) {
+            managing = false
+        }
     }
 
     val active = LocalPageActive.current
@@ -142,6 +146,19 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                 }
             }
 
+            if (s.provider == WaterProvider.TMALL && (s.voucherLoggedIn || !s.voucherDismissed)) {
+                DailyWaterVoucherStrip(
+                    loggedIn = s.voucherLoggedIn,
+                    claimedToday = s.voucherClaimedToday,
+                    busy = s.voucherBusy,
+                    expired = s.voucherExpired,
+                    note = s.voucherNote,
+                    onLogin = { showVoucherLogin = true },
+                    onDismiss = model::dismissVoucherPrompt,
+                    onManage = { showVoucherManage = true },
+                )
+            }
+
             // Preset devices section header
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -154,7 +171,7 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                     fontWeight = FontWeight.SemiBold,
                     color = InkMid,
                 )
-                if (s.devices.isNotEmpty()) {
+                if (s.devices.isNotEmpty() || (s.provider == WaterProvider.TMALL && !s.voucherLoggedIn && s.voucherDismissed)) {
                     TextButton(
                         onClick = { managing = !managing },
                         enabled = !s.busy,
@@ -202,6 +219,14 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                             onDelete = { model.removeDevice(device.id) },
                         )
                     }
+                }
+            }
+            if (managing && s.provider == WaterProvider.TMALL && !s.voucherLoggedIn && s.voucherDismissed) {
+                TextButton(
+                    onClick = model::restoreVoucherPrompt,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text("显示每日 0.1 元饮水券提示", fontSize = 12.sp, color = InkMid)
                 }
             }
         }
@@ -304,6 +329,193 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
             dismissButton = { TextButton(onClick = { showManualDialog = false }) { Text("取消") } },
             containerColor = CardWhite,
         )
+    }
+
+    if (showVoucherLogin) {
+        VoucherWebLoginDialog(
+            onDismiss = { showVoucherLogin = false },
+            onConfirmCookies = model::confirmVoucherWebLogin,
+        )
+    }
+
+    if (showVoucherManage) {
+        AlertDialog(
+            onDismissRequest = { showVoucherManage = false },
+            title = { Text("每日 0.1 元饮水券") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (s.voucherClaimedToday) "今日饮水券已领取。每天打开喝水页面时将自动静默领取，无需再跳转淘宝闪购。"
+                        else "每天打开喝水页面时将自动通过淘宝闪购领取天猫校园 0.1 元专享饮水券。",
+                        color = InkMid,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = {
+                            showVoucherManage = false
+                            model.claimDailyVoucher(silent = false)
+                        },
+                        enabled = !s.voucherBusy,
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("立即检查 / 重新领取")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showVoucherManage = false
+                            showVoucherLogin = true
+                        },
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("重新登录淘宝闪购")
+                    }
+                    TextButton(
+                        onClick = {
+                            showVoucherManage = false
+                            model.disconnectVoucher()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) {
+                        Text("退出闪购登录并关闭自动领券")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { showVoucherManage = false }) { Text("关闭") } },
+            containerColor = CardWhite,
+        )
+    }
+}
+
+@Composable
+private fun DailyWaterVoucherStrip(
+    loggedIn: Boolean,
+    claimedToday: Boolean,
+    busy: Boolean,
+    expired: Boolean,
+    note: String,
+    onLogin: () -> Unit,
+    onDismiss: () -> Unit,
+    onManage: () -> Unit,
+) {
+    if (loggedIn) {
+        val bg = when {
+            expired -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+            claimedToday -> Color(0x1407C160)
+            else -> ServiceKind.Drinking.soft
+        }
+        val fg = when {
+            expired -> MaterialTheme.colorScheme.error
+            claimedToday -> Color(0xFF07C160)
+            else -> ServiceKind.Drinking.ink
+        }
+        val label = when {
+            busy -> "自动领 0.1 元饮水券已开启 · 领取中…"
+            expired -> "自动领 0.1 元饮水券已过期 · 点此重新登录"
+            claimedToday -> "自动领 0.1 元饮水券已开启 · 今日已领"
+            note.isNotBlank() -> "自动领券已开启 · $note"
+            else -> "自动领 0.1 元饮水券已开启"
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(bg)
+                .clickable(enabled = !busy) { if (expired) onLogin() else onManage() }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(13.dp),
+                    strokeWidth = 1.8.dp,
+                    color = fg,
+                )
+            } else {
+                Icon(
+                    imageVector = if (claimedToday) Icons.Outlined.CheckCircle else Icons.Outlined.ConfirmationNumber,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Outlined.ChevronRight,
+                contentDescription = null,
+                tint = fg.copy(alpha = 0.7f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        return
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(CardWhite)
+            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.ConfirmationNumber,
+            contentDescription = null,
+            tint = ServiceKind.Drinking.ink,
+            modifier = Modifier.size(18.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "每日 0.1 元饮水券",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = InkDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "开启后每天打开自动领",
+                fontSize = 11.sp,
+                color = InkGray,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        TextButton(
+            onClick = onDismiss,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.height(30.dp),
+        ) {
+            Text("忽略", fontSize = 12.sp, color = InkGray)
+        }
+        FilledTonalButton(
+            onClick = onLogin,
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            modifier = Modifier.height(30.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = ServiceKind.Drinking.soft,
+                contentColor = ServiceKind.Drinking.ink,
+            ),
+        ) {
+            Text("开启", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

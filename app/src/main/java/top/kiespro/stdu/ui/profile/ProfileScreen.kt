@@ -22,11 +22,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel as composeViewModel
+import kotlinx.coroutines.launch
 import top.kiespro.stdu.SyncScheduler
 import top.kiespro.stdu.data.TermCalculator
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.discover.DiscoverScreen
+import top.kiespro.stdu.ui.login.StduWebLoginDialog
+import top.kiespro.stdu.ui.login.WeChatQrLoginDialog
 import top.kiespro.stdu.ui.water.WaterViewModel
 import top.kiespro.stdu.ui.xuexitong.XuexitongAccountPage
 import top.kiespro.stdu.ui.xuexitong.XuexitongViewModel
@@ -50,6 +53,11 @@ fun ProfileScreen(
     fun back() { stack = popProfilePage(stack) }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var showWeChatSso by rememberSaveable { mutableStateOf(false) }
+    var showWebSso by rememberSaveable { mutableStateOf(false) }
+    var ssoStatus by remember { mutableStateOf<String?>(null) }
+    var ssoBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val s = state.settings
     val student = state.schedule?.student
     val name = student?.name?.takeIf { it.isNotBlank() } ?: s.account.ifBlank { "当前用户" }
@@ -120,10 +128,55 @@ fun ProfileScreen(
                     SettingsHint(if (student == null) "暂无学生信息，完成教务同步后会自动显示" else "个人信息来自教务系统，本页仅展示当前学生身份")
                 }
                 ProfilePage.TEACHING_ACCOUNT -> {
-                    SettingsSection {
-                        SettingsValue("账号", maskAccount(s.account)); SettingsValue("账户状态", if (state.loggedIn) "已绑定" else "未绑定")
-                        SettingsValue("同步凭据", if (s.passwordEnc.isNotBlank()) "已加密保存" else "未保存，自动同步不可用")
+                    val channelLabel = when (s.loginChannel) {
+                        "wechat" -> "微信扫码（SSO 会话）"
+                        "webview" -> "网页 / WebVPN（SSO 会话）"
+                        else -> "账号密码（统一身份认证）"
                     }
+                    val credLabel = when {
+                        s.passwordEnc.isNotBlank() && s.stduCookiesEnc.isNotBlank() -> "密码与 SSO Cookie 已加密保存"
+                        s.passwordEnc.isNotBlank() -> "密码已加密保存"
+                        s.stduCookiesEnc.isNotBlank() -> "SSO Cookie 已加密保存"
+                        else -> "未保存，自动同步不可用"
+                    }
+                    SettingsSection {
+                        SettingsValue("账号", maskAccount(s.account))
+                        SettingsValue("登录方式", channelLabel)
+                        SettingsValue("账户状态", if (state.loggedIn) "已绑定" else "未绑定")
+                        SettingsValue("同步凭据", credLabel)
+                    }
+                    SettingsSection("外网与全校 SSO 会话") {
+                        SettingsItem(
+                            title = if (ssoBusy) "正在刷新全校 SSO 会话…" else "一键刷新全校 SSO 会话",
+                            icon = Icons.Outlined.Sync,
+                            subtitle = "自动种票：WebVPN · 正方教务 · 门户 · 学工 · 体育馆",
+                            enabled = !ssoBusy,
+                            divider = true,
+                        ) {
+                            ssoBusy = true
+                            ssoStatus = null
+                            scope.launch {
+                                val res = viewModel.refreshSsoChain()
+                                ssoBusy = false
+                                ssoStatus = res.fold(
+                                    onSuccess = { list -> "会话刷新成功：${list.joinToString(" · ")}" },
+                                    onFailure = { err -> "刷新失败：${err.message ?: "请检查网络或改用下方网页/扫码刷新"}" },
+                                )
+                            }
+                        }
+                        SettingsItem(
+                            title = "微信扫码刷新会话",
+                            icon = Icons.Outlined.QrCode2,
+                            subtitle = "外网/流量直接微信扫码更新登录态",
+                            divider = true,
+                        ) { showWeChatSso = true }
+                        SettingsItem(
+                            title = "网页 / WebVPN 刷新会话",
+                            icon = Icons.Outlined.Language,
+                            subtitle = "外网触发人机校验或短信登录时使用",
+                        ) { showWebSso = true }
+                    }
+                    ssoStatus?.let { SettingsHint(it, error = it.startsWith("刷新失败")) }
                     SettingsHint("更换当前用户请返回个人账户退出后重新登录；喝水账户独立保存。")
                 }
                 ProfilePage.SCHEDULE -> {
@@ -220,6 +273,24 @@ fun ProfileScreen(
         }
         }
         ProfileEditors(editor, s, start, viewModel, currentCampus.id) { editor = null }
+        if (showWeChatSso) {
+            WeChatQrLoginDialog(
+                viewModel = viewModel,
+                baseUrl = s.baseUrl,
+                onDismiss = { showWeChatSso = false },
+                onSuccess = { seeded -> ssoStatus = "微信扫码已同步：${seeded.joinToString(" · ")}" },
+            )
+        }
+        if (showWebSso) {
+            StduWebLoginDialog(
+                onDismiss = { showWebSso = false },
+                onConfirmCookies = { cookies ->
+                    viewModel.completeWebViewLogin(cookies, s.baseUrl, syncAfter = false).onSuccess { seeded ->
+                        ssoStatus = "网页会话已同步：${seeded.joinToString(" · ")}"
+                    }
+                },
+            )
+        }
         confirm?.let { action ->
             val user = action == "user"
             val relogin = action.endsWith("login")

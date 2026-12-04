@@ -25,6 +25,13 @@ data class WaterUiState(
     val tmallAccount: String = "",
     val tmallDevices: List<WaterDevice> = emptyList(),
     val tmallSelectedId: String = "",
+    // 天猫校园每日 0.1 元饮水券（淘宝闪购 .ele.me 独立会话）
+    val voucherLoggedIn: Boolean = false,
+    val voucherDismissed: Boolean = false,
+    val voucherClaimedToday: Boolean = false,
+    val voucherBusy: Boolean = false,
+    val voucherExpired: Boolean = false,
+    val voucherNote: String = "",
     // 慧生活798
     val life798LoggedIn: Boolean = false,
     val life798Configured: Boolean = false,
@@ -79,6 +86,9 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     private val store = WaterStore(application)
 
     private var tmallCookies: MutableMap<String, String> = LinkedHashMap(store.tmallCookies())
+    private var voucherCookies: MutableMap<String, String> = LinkedHashMap(store.elemeVoucherCookies())
+    private var voucherUserId: String = store.elemeVoucherUserId()
+    private var voucherChecking = false
     private var token798: String = store.token798()
     private var captchaKey = ""
     private var smsPhone = ""
@@ -90,6 +100,10 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             tmallAccount = store.tmallAccountId(),
             tmallDevices = store.devicesTmall(),
             tmallSelectedId = store.selectedIdTmall(),
+            voucherLoggedIn = voucherCookies.isNotEmpty(),
+            voucherDismissed = store.isVoucherDismissed(),
+            voucherClaimedToday = store.isVoucherClaimedToday(),
+            voucherNote = if (store.isVoucherClaimedToday()) store.voucherNote() else "",
             life798LoggedIn = token798.isNotBlank(),
             life798Configured = api798.configured,
             phone = store.phone798(),
@@ -112,6 +126,18 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun enter() {
+        val claimedToday = store.isVoucherClaimedToday()
+        if (_state.value.voucherClaimedToday != claimedToday) {
+            _state.update {
+                it.copy(
+                    voucherClaimedToday = claimedToday,
+                    voucherNote = if (claimedToday) store.voucherNote() else "",
+                )
+            }
+        }
+        if (voucherCookies.isNotEmpty() && !claimedToday && !_state.value.voucherExpired) {
+            claimDailyVoucher(silent = true)
+        }
         if (_state.value.busy) return
         // Silently sync from patched Tmall Campus if running in background.
         viewModelScope.launch {
@@ -209,6 +235,157 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 message = notice,
                 error = false,
             )
+        }
+    }
+
+    // ---------------- 天猫校园每日 0.1 元饮水券（淘宝闪购自动领取） ----------------
+
+    suspend fun confirmVoucherWebLogin(harvested: Map<String, String>): Result<String> {
+        if (harvested.isEmpty()) {
+            return Result.failure(IOException("未读取到登录 Cookie，请先完成手机号登录再试"))
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val api = WaterVoucherApi(LinkedHashMap(harvested))
+                val userId = api.checkSession()
+                    ?: throw IOException("未检测到淘宝闪购登录态，请确认短信登录成功后再试")
+                val savedCookies = api.exportCookies()
+                store.saveElemeVoucherSession(savedCookies, userId)
+                voucherCookies = LinkedHashMap(savedCookies)
+                voucherUserId = userId
+
+                val outcome = runCatching { api.checkAndClaim(userId) }.getOrNull()
+                persistUpdatedVoucherCookies(api)
+                applyVoucherOutcome(outcome, silent = false)
+                when (outcome) {
+                    is VoucherOutcome.Claimed ->
+                        if (outcome.freshlyClaimed) "已开启自动领券，今日 0.1 元饮水券已领取"
+                        else "已开启自动领券，今日饮水券已领取"
+                    is VoucherOutcome.Unavailable -> "已开启自动领券（${outcome.reason}）"
+                    is VoucherOutcome.Failed -> "已开启自动领券（${outcome.reason}）"
+                    null -> "已开启自动领券"
+                }
+            }
+        }
+    }
+
+    fun claimDailyVoucher(silent: Boolean = false) {
+        if (voucherChecking || voucherCookies.isEmpty()) return
+        voucherChecking = true
+        _state.update { it.copy(voucherBusy = true, voucherExpired = false) }
+        viewModelScope.launch {
+            try {
+                val api = WaterVoucherApi(LinkedHashMap(voucherCookies))
+                val uid = voucherUserId.ifBlank {
+                    withContext(Dispatchers.IO) { api.checkSession().orEmpty() }.also { resolved ->
+                        if (resolved.isNotBlank()) {
+                            voucherUserId = resolved
+                            withContext(Dispatchers.IO) { store.saveElemeVoucherSession(api.exportCookies(), resolved) }
+                        }
+                    }
+                }
+                val outcome = withContext(Dispatchers.IO) { api.checkAndClaim(uid) }
+                withContext(Dispatchers.IO) { persistUpdatedVoucherCookies(api) }
+                applyVoucherOutcome(outcome, silent = silent)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: VoucherSessionExpired) {
+                _state.update {
+                    it.copy(
+                        voucherExpired = true,
+                        voucherClaimedToday = false,
+                        voucherNote = "淘宝闪购登录态已过期，请重新登录",
+                    )
+                }
+            } catch (e: Exception) {
+                if (!silent) {
+                    _state.update { it.copy(voucherNote = e.message ?: "领券请求失败，可稍后重试") }
+                }
+            } finally {
+                voucherChecking = false
+                _state.update { it.copy(voucherBusy = false) }
+            }
+        }
+    }
+
+    fun dismissVoucherPrompt() {
+        store.setVoucherDismissed(true)
+        _state.update { it.copy(voucherDismissed = true) }
+    }
+
+    fun restoreVoucherPrompt() {
+        store.setVoucherDismissed(false)
+        _state.update { it.copy(voucherDismissed = false) }
+    }
+
+    fun disconnectVoucher() {
+        voucherCookies.clear()
+        voucherUserId = ""
+        store.clearElemeVoucherSession()
+        ElemeWebCookies.clearWebViewCookies()
+        _state.update {
+            it.copy(
+                voucherLoggedIn = false,
+                voucherClaimedToday = false,
+                voucherBusy = false,
+                voucherExpired = false,
+                voucherNote = "",
+            )
+        }
+    }
+
+    private fun persistUpdatedVoucherCookies(api: WaterVoucherApi) {
+        val updated = api.exportCookies()
+        if (updated.isNotEmpty() && updated != voucherCookies) {
+            voucherCookies = LinkedHashMap(updated)
+            runCatching { store.saveElemeVoucherSession(updated, voucherUserId) }
+        }
+    }
+
+    private fun applyVoucherOutcome(outcome: VoucherOutcome?, silent: Boolean) {
+        when (outcome) {
+            is VoucherOutcome.Claimed -> {
+                store.markVoucherClaimed(outcome.subtitle)
+                _state.update { cur ->
+                    val notice = if (outcome.freshlyClaimed && !cur.busy && cur.message == null) {
+                        "已自动领取今日 0.1 元饮水券"
+                    } else cur.message
+                    cur.copy(
+                        voucherLoggedIn = true,
+                        voucherDismissed = false,
+                        voucherClaimedToday = true,
+                        voucherExpired = false,
+                        voucherNote = outcome.subtitle,
+                        message = notice,
+                        error = if (notice != cur.message) false else cur.error,
+                    )
+                }
+            }
+            is VoucherOutcome.Unavailable -> {
+                _state.update {
+                    it.copy(
+                        voucherLoggedIn = true,
+                        voucherDismissed = false,
+                        voucherExpired = false,
+                        voucherNote = outcome.reason,
+                    )
+                }
+            }
+            is VoucherOutcome.Failed -> {
+                _state.update {
+                    it.copy(
+                        voucherLoggedIn = true,
+                        voucherDismissed = false,
+                        voucherExpired = false,
+                        voucherNote = outcome.reason,
+                        message = if (!silent && !it.busy) outcome.reason else it.message,
+                        error = if (!silent && !it.busy) true else it.error,
+                    )
+                }
+            }
+            null -> {
+                _state.update { it.copy(voucherLoggedIn = true, voucherDismissed = false, voucherExpired = false) }
+            }
         }
     }
 

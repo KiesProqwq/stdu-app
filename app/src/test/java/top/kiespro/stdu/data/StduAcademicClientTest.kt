@@ -390,4 +390,58 @@ class StduAcademicClientTest {
         assertEquals("🎂" to "生日快乐，张新钰", buildGreeting("张新钰", "2005-12-01", 10, today))
         assertEquals("🎂" to "生日快乐，同学", buildGreeting("", "2005-12-01", 23, today))
     }
+
+    @Test
+    fun weChatQrAndPollParsingHandlesAllStates() {
+        val html = """<img class="qrcode" src="/connect/qrcode/091edWZR14HE1w3u" />"""
+        assertEquals("091edWZR14HE1w3u", StduAcademicClient.extractWeChatUuid(html))
+        assertEquals(StduAcademicClient.WeChatPollResult.Waiting, StduAcademicClient.parseWeChatPollBody("window.wx_errcode=408;window.wx_code='';"))
+        assertEquals(StduAcademicClient.WeChatPollResult.Scanned, StduAcademicClient.parseWeChatPollBody("window.wx_errcode=404;window.wx_code='';"))
+        assertEquals(
+            StduAcademicClient.WeChatPollResult.Confirmed("081abcXYZ"),
+            StduAcademicClient.parseWeChatPollBody("window.wx_errcode=405;window.wx_code='081abcXYZ';"),
+        )
+        assertEquals(StduAcademicClient.WeChatPollResult.Expired, StduAcademicClient.parseWeChatPollBody("window.wx_errcode=402;window.wx_code='';"))
+        assertEquals(StduAcademicClient.WeChatPollResult.Cancelled, StduAcademicClient.parseWeChatPollBody("window.wx_errcode=403;window.wx_code='';"))
+    }
+
+    @Test
+    fun cookieSessionSupportsPasswordlessScheduleSync() {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val cookie = request.getHeader("Cookie").orEmpty()
+                return when {
+                    path.startsWith("/sso/zfiotlogin") && cookie.contains("TGC=ticket123") ->
+                        MockResponse().setResponseCode(200).setBody("""<html><input id="sessionUserKey" value="20264043"/>退出</html>""")
+                    path.startsWith("/kbcx/xskbcx_cxXsKb.html") && cookie.contains("TGC=ticket123") ->
+                        MockResponse().setBody("""{"xsxx":{"XM":"扫码同学","XH":"20264043"},"kbList":[{"kcmc":"高等数学","cdmc":"新教A101","xqmc":"龙山校区","xm":"王老师","zcd":"1-16周","xqj":"1","jcs":"1-2"}]}""")
+                    else -> MockResponse().setResponseCode(401).setBody("unauthorized")
+                }
+            }
+        }
+        server.start()
+        try {
+            val base = server.url("").toString().removeSuffix("/")
+            val client1 = StduAcademicClient()
+            val sso = client1.completeWebViewLogin(
+                domainCookies = mapOf(base to "TGC=ticket123; JSESSIONID=sid1"),
+                baseUrl = base,
+            )
+            assertEquals("20264043", sso.account)
+            assertTrue(sso.seededServices.contains("正方教务"))
+            assertTrue(sso.cookiesJson.contains("ticket123"))
+
+            // Cold-start client restores encrypted cookie JSON and fetches schedule with empty password.
+            val client2 = StduAcademicClient()
+            client2.restoreCookiesIfNeeded(sso.account, sso.cookiesJson)
+            val res = client2.fetchSchedule(account = sso.account, password = "", year = 2026, term = 1, baseUrl = base)
+            assertEquals("扫码同学", res.schedule.student.name)
+            assertEquals(1, res.schedule.courses.size)
+            assertEquals("高等数学", res.schedule.courses.first().name)
+        } finally {
+            server.shutdown()
+        }
+    }
 }

@@ -44,8 +44,14 @@ class ScheduleRepository(
         try {
             val s = settings.first()
             if (s.account.isBlank()) return@withContext SyncOutcome.Failure("尚未绑定账号")
-            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull()
-                ?: return@withContext SyncOutcome.Failure("本地密码解密失败，请重新登录")
+            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+            val savedCookies = runCatching { Crypto.decrypt(s.stduCookiesEnc) }.getOrNull().orEmpty()
+            if (savedCookies.isNotBlank()) {
+                client.restoreCookiesIfNeeded(s.account, savedCookies)
+            }
+            if (password.isBlank() && savedCookies.isBlank() && client.sessionClientFor(s.account) == null) {
+                return@withContext SyncOutcome.Failure("本地凭据已失效，请重新登录")
+            }
 
             val calendarTerm = TermCalculator.autoTerm()
             val latestCached = cache.load()
@@ -73,6 +79,11 @@ class ScheduleRepository(
                             wantBirthday = cachedBirthday.isBlank(),
                             baseUrl = s.baseUrl,
                         )
+                    }
+                    // 持久化最新 SSO Cookie，便于下次冷启动复用（微信扫码/网页登录也可持久有效）
+                    val latestCookies = client.exportCookiesJson(s.account)
+                    if (latestCookies.isNotBlank()) {
+                        settings.saveSessionCookies(account = s.account, cookiesJson = latestCookies)
                     }
                     val resolvedBirthday = result.schedule.student.birthday.ifBlank { cachedBirthday }
                     val schedule = if (resolvedBirthday != result.schedule.student.birthday) {

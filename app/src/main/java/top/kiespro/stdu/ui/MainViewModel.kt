@@ -267,6 +267,120 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 微信扫码第 1 步：获取微信开放平台二维码。 */
+    suspend fun fetchWeChatQr(): Result<top.kiespro.stdu.data.StduAcademicClient.WeChatQrSession> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { container.academicClient.fetchWeChatQr() }
+        }
+
+    /** 微信扫码第 2 步：长轮询扫码确认状态。 */
+    suspend fun pollWeChatQr(uuid: String, lastCode: Int = 0): top.kiespro.stdu.data.StduAcademicClient.WeChatPollResult =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            container.academicClient.pollWeChatQr(uuid, lastCode)
+        }
+
+    /** 微信扫码第 3 步：拿到 wx_code 换取 CAS + 全校 SSO Cookie 并进入同步流程。 */
+    suspend fun completeWeChatLogin(wxCode: String, baseUrl: String = _state.value.settings.baseUrl): Result<List<String>> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val res = container.academicClient.completeWeChatLogin(
+                    wxCode = wxCode,
+                    baseUrl = baseUrl,
+                    accountHint = _state.value.settings.account,
+                )
+                applySsoLoginSuccess(res, channel = "wechat", baseUrl = baseUrl)
+                res.seededServices
+            }
+        }
+
+    /** 网页 / 短信 / WebVPN 登录完成：导入 WebView Cookie 并一键补全 SSO 换票链。 */
+    suspend fun completeWebViewLogin(
+        domainCookies: Map<String, String>,
+        baseUrl: String = _state.value.settings.baseUrl,
+        syncAfter: Boolean = true,
+    ): Result<List<String>> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val res = container.academicClient.completeWebViewLogin(
+                    domainCookies = domainCookies,
+                    baseUrl = baseUrl,
+                    accountHint = _state.value.settings.account,
+                )
+                applySsoLoginSuccess(res, channel = "webview", baseUrl = baseUrl, syncAfter = syncAfter)
+                res.seededServices
+            }
+        }
+
+    /** 个人中心手动触发「一键刷新全校 SSO 会话（门户 / 正方 / 学工 / 体育馆 / WebVPN）」。 */
+    suspend fun refreshSsoChain(): Result<List<String>> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val s = container.settings.first()
+                if (s.account.isBlank()) throw IllegalStateException("请先登录统一身份认证账号")
+                val password = runCatching { top.kiespro.stdu.data.local.Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+                val savedCookies = runCatching { top.kiespro.stdu.data.local.Crypto.decrypt(s.stduCookiesEnc) }.getOrNull().orEmpty()
+                if (savedCookies.isNotBlank()) container.academicClient.restoreCookiesIfNeeded(s.account, savedCookies)
+                val seeded = container.academicClient.refreshSsoChain(s.account, password, s.baseUrl)
+                val latestCookies = container.academicClient.exportCookiesJson(s.account)
+                if (latestCookies.isNotBlank()) {
+                    container.settings.saveSessionCookies(s.account, latestCookies)
+                }
+                seeded
+            }
+        }
+
+    private suspend fun applySsoLoginSuccess(
+        res: top.kiespro.stdu.data.StduAcademicClient.SsoLoginResult,
+        channel: String,
+        baseUrl: String,
+        syncAfter: Boolean = true,
+    ) {
+        val cleanBase = baseUrl.trim().ifBlank { _state.value.settings.baseUrl }
+        val wasLoggedIn = _state.value.loggedIn && _state.value.settings.account == res.account
+        container.settings.saveSessionCookies(
+            account = res.account,
+            cookiesJson = res.cookiesJson,
+            channel = channel,
+            baseUrl = cleanBase,
+        )
+        if (!wasLoggedIn) {
+            container.cache.clear()
+        }
+        val s = container.settings.first()
+        val term = _state.value.term ?: TermCalculator.autoTerm(today)
+        if (!syncAfter && wasLoggedIn) {
+            _state.update { it.copy(settings = s, loginError = null) }
+            return
+        }
+        _state.update {
+            it.copy(
+                loggedIn = true, loginBusy = false, loginError = null,
+                settings = s, term = term,
+                week = TermCalculator.weekOf(termStartOf(s, term), today),
+                firstFetchActive = !wasLoggedIn, firstFetchFailed = false,
+                fetchLogs = listOf("认证成功，正在同步课表…"),
+            )
+        }
+        SyncScheduler.ensure(getApplication())
+        viewModelScope.launch {
+            if (!wasLoggedIn) {
+                logTo("正在同步最新课表…")
+                val outcome = doSync(null) { msg -> logTo(msg) }
+                if (outcome is ScheduleRepository.SyncOutcome.Failure) {
+                    logTo("获取失败：${outcome.message}")
+                    _state.update { it.copy(firstFetchActive = false, firstFetchFailed = true) }
+                } else {
+                    reloadSettings()
+                    jumpToday()
+                    _state.update { it.copy(firstFetchActive = false, firstFetchFailed = false) }
+                }
+                refreshWidgets()
+            } else {
+                refresh()
+            }
+        }
+    }
+
     /** 首次获取失败后重试 */
     fun retryFirstFetch() {
         if (_state.value.firstFetchActive) return
@@ -301,7 +415,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             container.settings.logout()
             container.cache.clear()
             container.gradesCache.clear()
-            if (prevAccount.isNotBlank()) container.academicClient.invalidateSession(prevAccount)
+            if (prevAccount.isNotBlank()) {
+                container.academicClient.invalidateSession(prevAccount)
+                container.libraryClient.invalidateSessions(prevAccount)
+            }
             _state.update {
                 MainUiState(
                     bootstrapped = true,

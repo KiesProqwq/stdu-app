@@ -42,20 +42,189 @@ class StduAcademicClient(
     private val defaultBaseUrl: String = DEFAULT_STDU_BASE,
     private val clientBuilder: (() -> OkHttpClient.Builder)? = null,
 ) {
-    private val sessions = ConcurrentHashMap<String, OkHttpClient>()
+    private val sessions = ConcurrentHashMap<String, SessionBundle>()
+
+    private data class SessionBundle(
+        val client: OkHttpClient,
+        val jar: InMemoryCookieJar,
+    )
 
     data class FetchResult(
         val schedule: CachedSchedule,
         val termStartText: String,
     )
 
+    data class WeChatQrSession(
+        val uuid: String,
+        val qrImageBytes: ByteArray,
+    )
+
+    sealed interface WeChatPollResult {
+        data object Waiting : WeChatPollResult
+        data object Scanned : WeChatPollResult
+        data class Confirmed(val code: String) : WeChatPollResult
+        data object Expired : WeChatPollResult
+        data object Cancelled : WeChatPollResult
+        data class Error(val message: String) : WeChatPollResult
+    }
+
+    data class SsoLoginResult(
+        val account: String,
+        val cookiesJson: String,
+        val seededServices: List<String>,
+    )
+
     fun invalidateSession(account: String) {
         sessions.remove(account.trim())
     }
 
+    /** 供门户/图书等共享同一套 CAS + SSO 会话 Cookie。 */
+    fun sessionClientFor(account: String): OkHttpClient? =
+        sessions[account.trim()]?.client
+
+    fun exportCookiesJson(account: String): String =
+        sessions[account.trim()]?.jar?.exportJson().orEmpty()
+
+    /** 若当前内存无会话，则从本地持久化的加密 Cookie 恢复。 */
+    fun restoreCookiesIfNeeded(account: String, cookiesJson: String) {
+        val clean = account.trim()
+        if (clean.isBlank() || cookiesJson.isBlank()) return
+        if (sessions.containsKey(clean)) return
+        val bundle = newSessionBundle()
+        bundle.jar.importJson(cookiesJson)
+        if (!bundle.jar.isEmpty()) {
+            sessions[clean] = bundle
+        }
+    }
+
+    /** 微信扫码第 1 步：向 open.weixin.qq.com 申请登录二维码 UUID 并下载二维码图片字节。 */
+    fun fetchWeChatQr(): WeChatQrSession {
+        val http = newSessionBundle().client
+        val qrPage = httpGet(http, WECHAT_QRCONNECT_URL).body
+        val uuid = extractWeChatUuid(qrPage)
+            ?: throw IOException("未能获取微信登录二维码，请检查网络连接后重试")
+        val imgReq = Request.Builder()
+            .url("https://open.weixin.qq.com/connect/qrcode/$uuid")
+            .header("User-Agent", BROWSER_UA)
+            .header("Referer", "https://open.weixin.qq.com/")
+            .get()
+            .build()
+        val imgBytes = http.newCall(imgReq).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("二维码图片加载失败（HTTP ${resp.code}）")
+            resp.body?.bytes() ?: throw IOException("二维码图片为空")
+        }
+        return WeChatQrSession(uuid = uuid, qrImageBytes = imgBytes)
+    }
+
+    /** 微信扫码第 2 步：长轮询扫码状态（408 等待 / 404 已扫码 / 405 已确认并带 wx_code / 402 过期 / 403 取消）。 */
+    fun pollWeChatQr(uuid: String, lastCode: Int = 0): WeChatPollResult {
+        val pollClient = (clientBuilder?.invoke() ?: OkHttpClient.Builder())
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .callTimeout(40, TimeUnit.SECONDS)
+            .build()
+        val ts = System.currentTimeMillis()
+        val lastParam = if (lastCode > 0) "&last=$lastCode" else ""
+        val req = Request.Builder()
+            .url("https://long.open.weixin.qq.com/connect/l/qrconnect?uuid=$uuid$lastParam&_=$ts")
+            .header("User-Agent", BROWSER_UA)
+            .header("Referer", "https://open.weixin.qq.com/")
+            .get()
+            .build()
+        return try {
+            pollClient.newCall(req).execute().use { resp ->
+                parseWeChatPollBody(resp.body?.string().orEmpty())
+            }
+        } catch (e: IOException) {
+            WeChatPollResult.Error(e.message?.takeIf { it.isNotBlank() } ?: "网络波动，正在重连…")
+        }
+    }
+
+    /** 微信扫码第 3 步：拿 wx_code 换取 CAS 会话，并一键打通 WebVPN / 正方 / 门户 / 学工 / 体育馆 Cookie。 */
+    fun completeWeChatLogin(
+        wxCode: String,
+        baseUrl: String = defaultBaseUrl,
+        accountHint: String = "",
+    ): SsoLoginResult {
+        val cleanCode = wxCode.trim()
+        require(cleanCode.isNotEmpty()) { "微信授权码为空" }
+        val base = normalizeBase(baseUrl)
+        val bundle = newSessionBundle()
+
+        val callbackUrl = "$CAS_LOGIN_URL?client_name=WeiXinClient&code=$cleanCode"
+        val cbResp = httpGet(bundle.client, callbackUrl)
+        if (cbResp.finalUrl.host.contains("cas.", ignoreCase = true) &&
+            cbResp.body.contains("未绑定", ignoreCase = true)
+        ) {
+            throw IOException("当前微信尚未绑定学校统一身份认证账号，请先在微信绑定或改用账号密码登录")
+        }
+
+        val seed = seedSsoSessions(
+            http = bundle.client,
+            base = base,
+            accountHint = accountHint,
+            password = "",
+        )
+        val resolvedAccount = seed.discoveredAccount.ifBlank { accountHint.trim() }
+        if (resolvedAccount.isBlank()) {
+            throw IOException("微信认证已通过，但未能识别学号，请改用网页登录或密码登录")
+        }
+        sessions[resolvedAccount] = bundle
+        return SsoLoginResult(
+            account = resolvedAccount,
+            cookiesJson = bundle.jar.exportJson(),
+            seededServices = seed.seededServices,
+        )
+    }
+
+    /** 网页 / WebVPN / 短信 WebView 登录完成：导入 CookieManager 会话并一键补全 SSO 换票链。 */
+    fun completeWebViewLogin(
+        domainCookies: Map<String, String>,
+        baseUrl: String = defaultBaseUrl,
+        accountHint: String = "",
+    ): SsoLoginResult {
+        val base = normalizeBase(baseUrl)
+        val bundle = newSessionBundle()
+        bundle.jar.importRawDomainCookies(domainCookies)
+        if (bundle.jar.isEmpty()) {
+            throw IOException("未读取到登录 Cookie，请确认已在网页中完成登录后再点击同步")
+        }
+
+        val seed = seedSsoSessions(
+            http = bundle.client,
+            base = base,
+            accountHint = accountHint,
+            password = "",
+        )
+        val resolvedAccount = seed.discoveredAccount.ifBlank { accountHint.trim() }
+        if (resolvedAccount.isBlank()) {
+            throw IOException("尚未完成教务认证（未识别到学号），请在网页完成登录后重试")
+        }
+        sessions[resolvedAccount] = bundle
+        return SsoLoginResult(
+            account = resolvedAccount,
+            cookiesJson = bundle.jar.exportJson(),
+            seededServices = seed.seededServices,
+        )
+    }
+
+    /** 在已有会话基础上重新一键种全门户 / 正方 / 学工 / 体育馆 / WebVPN Cookie。 */
+    fun refreshSsoChain(
+        account: String,
+        password: String = "",
+        baseUrl: String = defaultBaseUrl,
+    ): List<String> {
+        val cleanAccount = account.trim()
+        require(cleanAccount.isNotEmpty()) { "账号不能为空" }
+        val base = normalizeBase(baseUrl)
+        return withSession(cleanAccount, password, base) { http ->
+            seedSsoSessions(http, base, cleanAccount, password).seededServices
+        }
+    }
+
     fun fetchSchedule(
         account: String,
-        password: String,
+        password: String = "",
         year: Int,
         term: Int,
         wantTermStart: Boolean = false,
@@ -63,7 +232,7 @@ class StduAcademicClient(
         baseUrl: String = defaultBaseUrl,
     ): FetchResult {
         val cleanAccount = account.trim()
-        require(cleanAccount.isNotEmpty() && password.isNotEmpty()) { "账号和密码不能为空" }
+        require(cleanAccount.isNotEmpty()) { "账号不能为空" }
         val base = normalizeBase(baseUrl)
 
         return withSession(cleanAccount, password, base) { http ->
@@ -81,13 +250,13 @@ class StduAcademicClient(
     /** 查询个人成绩（year / term 为空时拉取全部学期成绩） */
     fun fetchGrades(
         account: String,
-        password: String,
+        password: String = "",
         year: Int? = null,
         term: Int? = null,
         baseUrl: String = defaultBaseUrl,
     ): List<GradeItem> {
         val cleanAccount = account.trim()
-        require(cleanAccount.isNotEmpty() && password.isNotEmpty()) { "账号和密码不能为空" }
+        require(cleanAccount.isNotEmpty()) { "账号不能为空" }
         val base = normalizeBase(baseUrl)
 
         return withSession(cleanAccount, password, base) { http ->
@@ -113,14 +282,14 @@ class StduAcademicClient(
     /** 查询校区对应的教学楼列表与节次上限 */
     fun fetchCampusClassroomMeta(
         account: String,
-        password: String,
+        password: String = "",
         campusId: String,
         year: Int,
         term: Int,
         baseUrl: String = defaultBaseUrl,
     ): CampusClassroomMeta {
         val cleanAccount = account.trim()
-        require(cleanAccount.isNotEmpty() && password.isNotEmpty()) { "账号和密码不能为空" }
+        require(cleanAccount.isNotEmpty()) { "账号不能为空" }
         val base = normalizeBase(baseUrl)
 
         return withSession(cleanAccount, password, base) { http ->
@@ -139,12 +308,12 @@ class StduAcademicClient(
     /** 按校区 / 周次 / 星期 / 节次 / 教学楼查询空闲教室 */
     fun fetchEmptyClassrooms(
         account: String,
-        password: String,
+        password: String = "",
         query: EmptyClassroomQuery,
         baseUrl: String = defaultBaseUrl,
     ): List<EmptyClassroom> {
         val cleanAccount = account.trim()
-        require(cleanAccount.isNotEmpty() && password.isNotEmpty()) { "账号和密码不能为空" }
+        require(cleanAccount.isNotEmpty()) { "账号不能为空" }
         require(query.periods.isNotEmpty()) { "请至少选择一个节次" }
         val base = normalizeBase(baseUrl)
 
@@ -188,35 +357,78 @@ class StduAcademicClient(
         base: String,
         block: (OkHttpClient) -> T,
     ): T {
-        val http = getOrLogin(account, password, base)
-        return try {
-            block(http)
-        } catch (firstErr: Throwable) {
-            invalidateSession(account)
-            val freshHttp = getOrLogin(account, password, base)
-            block(freshHttp)
+        val existing = sessions[account]
+        if (existing != null) {
+            return try {
+                block(existing.client)
+            } catch (firstErr: Throwable) {
+                invalidateSession(account)
+                if (password.isBlank()) {
+                    throw IOException("当前扫码/网页登录态已过期，请重新登录（${firstErr.message ?: "会话失效"}）")
+                }
+                val fresh = loginAndStore(account, password, base)
+                block(fresh.client)
+            }
         }
+        if (password.isBlank()) {
+            throw IOException("当前未保存密码且登录态已失效，请重新登录")
+        }
+        val fresh = loginAndStore(account, password, base)
+        return block(fresh.client)
     }
 
-    private fun getOrLogin(account: String, password: String, base: String): OkHttpClient {
-        sessions[account]?.let { return it }
-        val http = newSessionClient()
-        login(http, base, account, password)
-        sessions[account] = http
-        return http
+    private fun loginAndStore(account: String, password: String, base: String): SessionBundle {
+        val bundle = newSessionBundle()
+        login(bundle.client, base, account, password)
+        sessions[account] = bundle
+        return bundle
     }
 
-    private fun newSessionClient(): OkHttpClient =
-        (clientBuilder?.invoke() ?: OkHttpClient.Builder())
-            .cookieJar(InMemoryCookieJar())
+    private fun newSessionBundle(): SessionBundle {
+        val jar = InMemoryCookieJar()
+        val client = (clientBuilder?.invoke() ?: OkHttpClient.Builder())
+            .cookieJar(jar)
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .callTimeout(30, TimeUnit.SECONDS)
             .build()
+        return SessionBundle(client, jar)
+    }
 
     private fun login(http: OkHttpClient, base: String, account: String, password: String) {
+        // 针对默认石铁大域名：优先直连 HTTPS CAS + WebProxy 通道（外网流量 / 校园网双通），再回退直连教务入口
+        if (isDefaultStduHost(base)) {
+            val casEntryUrl = "$CAS_LOGIN_URL?service=https%3A%2F%2Fwebproxy.stdu.edu.cn%2Fwengine-auth%2Flogin%3Fcas_login%3Dtrue"
+            val directCasError = try {
+                val casResp = httpGet(http, casEntryUrl)
+                if (isCasPage(casResp.finalUrl, casResp.body)) {
+                    submitCasLogin(http, casResp.finalUrl, casResp.body, account, password)
+                    seedSsoSessions(http, base, account, password)
+                    return
+                }
+                null
+            } catch (e: Throwable) {
+                // 账号密码错误 / 触发验证码直接抛出，不再无意义回退
+                val msg = e.message.orEmpty()
+                if (msg.contains("密码") || msg.contains("账号") || msg.contains("验证码") || msg.contains("锁定")) {
+                    throw e
+                }
+                e
+            }
+            // 回退到 $base/xtgl/login_slogin.html（覆盖校园网内直出正方登录表单的场景）
+            try {
+                loginFromBaseEntry(http, base, account, password)
+                return
+            } catch (fallbackErr: Throwable) {
+                throw fallbackErr.takeIf { !it.message.isNullOrBlank() } ?: (directCasError ?: fallbackErr)
+            }
+        }
+        loginFromBaseEntry(http, base, account, password)
+    }
+
+    private fun loginFromBaseEntry(http: OkHttpClient, base: String, account: String, password: String) {
         val loginEntry = "$base/xtgl/login_slogin.html"
         val firstResp = httpGet(http, loginEntry)
         val entryUrl = firstResp.finalUrl
@@ -237,7 +449,7 @@ class StduAcademicClient(
         if (entryHtml.contains("wengine-auth-failed", ignoreCase = true) ||
             entryHtml.contains("访问策略禁止", ignoreCase = true)
         ) {
-            throw IOException("当前网络受限，无法访问教务系统（请确认未开启拦截校园域名的代理，或连接校园网/学校VPN）")
+            throw IOException("当前网络受限，无法访问教务系统（可切换微信扫码或网页/WebVPN 登录）")
         }
 
         throw IOException("未能识别教务系统登录页面，请检查网络后重试")
@@ -251,65 +463,98 @@ class StduAcademicClient(
         account: String,
         password: String,
     ) {
-        val execution = extractAttr(casHtml, EXECUTION_REGEX)
-            ?: throw IOException("统一身份认证页面缺少登录令牌，请稍后重试")
+        submitCasLogin(http, casUrl, casHtml, account, password)
+        seedSsoSessions(http, base, account, password)
+    }
 
-        val kaptchaUrl = casUrl.resolve("v2/getKaptchaStatus")
-            ?: throw IOException("统一身份认证地址解析失败")
-        val kaptchaStatus = httpGet(http, kaptchaUrl.toString()).body.trim().lowercase()
-        if (kaptchaStatus == "true") {
-            throw IOException("统一身份认证当前触发了验证码，请先在浏览器完成一次登录后重试")
+    private data class SsoSeedResult(
+        val seededServices: List<String>,
+        val discoveredAccount: String,
+    )
+
+    /**
+     * 拿到 CAS 会话后，一键打通 WebProxy / 正方教务 / 门户 / 学工 / 体育馆 Cookie。
+     * 其中正方教务为必选验证项，其余服务为尽力种票（外网偶发人机校验时自动跳过不阻塞登录）。
+     */
+    private fun seedSsoSessions(
+        http: OkHttpClient,
+        base: String,
+        accountHint: String,
+        password: String,
+    ): SsoSeedResult {
+        val seeded = mutableListOf<String>()
+        val isStdu = isDefaultStduHost(base)
+
+        // 1) WebProxy / WebVPN（外网打通所有校内反代入口的关键票据）
+        if (isStdu) {
+            runCatching {
+                val wpResp = httpGet(http, SSO_WEBPROXY_URL)
+                if (!isCasPage(wpResp.finalUrl, wpResp.body) && !isHumanVerifyPage(wpResp.finalUrl, wpResp.body)) {
+                    seeded += "WebVPN"
+                }
+            }
         }
 
-        val pubKeyUrl = casUrl.resolve("v2/getPubKey")
-            ?: throw IOException("统一身份认证公钥地址解析失败")
-        val pkBody = httpGet(http, pubKeyUrl.toString()).body
-        val pkJson = runCatching { JSONObject(pkBody) }.getOrNull()
-            ?: throw IOException("获取统一身份认证公钥失败")
-        val modulus = pkJson.optString("modulus")
-        val exponent = pkJson.optString("exponent")
-        if (modulus.isBlank() || exponent.isBlank()) {
-            throw IOException("统一身份认证公钥格式异常")
-        }
-
-        val encryptedPwd = rsaEncryptShapiro(exponent, modulus, password.reversed())
-        val rawAction = extractAttr(casHtml, CAS_ACTION_REGEX)?.trim().orEmpty().ifBlank { "login" }
-        val postUrl = casUrl.resolve(rawAction)?.toString()
-            ?: throw IOException("统一身份认证提交地址无效")
-
-        val form = FormBody.Builder()
-            .add("username", account)
-            .add("password", encryptedPwd)
-            .add("execution", execution)
-            .add("_eventId", "submit")
-            .add("geolocation", "")
-            .build()
-        val postResp = httpPost(http, postUrl, form)
-
-        if (postResp.finalUrl.host.contains("cas.", ignoreCase = true) &&
-            postResp.finalUrl.encodedPath.contains("/cas/login")
-        ) {
-            val err = extractCasError(postResp.body)
-            throw IOException(err.ifBlank { "统一身份认证登录失败，请检查学号或密码" })
-        }
-
+        // 2) 正方教务 SSO 换票（必选）
         val ssoResp = httpGet(http, "$base/sso/zfiotlogin")
         val ssoHtml = ssoResp.body
-        if (ssoResp.finalUrl.encodedPath.contains("index_initMenu") ||
-            ssoHtml.contains(account) ||
-            ssoHtml.contains("退出")
+        val zfOk = ssoResp.finalUrl.encodedPath.contains("index_initMenu") ||
+            (accountHint.isNotBlank() && ssoHtml.contains(accountHint)) ||
+            ssoHtml.contains("退出") ||
+            ssoHtml.contains("sessionUserKey")
+        if (zfOk) {
+            seeded += "正方教务"
+        } else if (password.isNotBlank() &&
+            (ssoHtml.contains("id=\"csrftoken\"", ignoreCase = true) ||
+                ssoHtml.contains("name=\"csrftoken\"", ignoreCase = true))
         ) {
-            return
+            loginViaZfsoftDirect(http, base, ssoHtml, accountHint, password)
+            seeded += "正方教务"
+        } else {
+            throw IOException("教务系统单点登录未完成，请确认已完成统一身份认证后重试")
         }
 
-        if (ssoHtml.contains("id=\"csrftoken\"", ignoreCase = true) ||
-            ssoHtml.contains("name=\"csrftoken\"", ignoreCase = true)
-        ) {
-            loginViaZfsoftDirect(http, base, ssoHtml, account, password)
-            return
+        val discovered = accountHint.trim().ifBlank { discoverStudentId(http, base, ssoHtml) }
+
+        // 3) 顺手种全门户 / 学工 / 体育馆 Cookie（短超时、尽力而为，不阻塞教务主流程）
+        if (isStdu) {
+            val quickHttp = http.newBuilder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS)
+                .callTimeout(8, TimeUnit.SECONDS)
+                .build()
+            val extraTargets = listOf(
+                "门户" to SSO_PORTAL_URL,
+                "学工" to SSO_XGXT_URL,
+                "体育馆" to SSO_GYM_URL,
+            )
+            for ((label, url) in extraTargets) {
+                runCatching {
+                    val r = httpGet(quickHttp, url)
+                    if (!isCasPage(r.finalUrl, r.body) && !isHumanVerifyPage(r.finalUrl, r.body)) {
+                        seeded += label
+                    }
+                }
+            }
         }
 
-        throw IOException("教务系统单点登录未完成，请稍后重试")
+        return SsoSeedResult(seededServices = seeded, discoveredAccount = discovered)
+    }
+
+    /** 微信扫码或网页登录后自动从正方首页/个人信息页/课表接口反查学号。 */
+    private fun discoverStudentId(http: OkHttpClient, base: String, indexHtml: String): String {
+        extractStudentIdFromHtml(indexHtml)?.let { return it }
+        runCatching {
+            val infoHtml = httpGet(http, "$base/xsxxxggl/xsgrxxwh_cxXsgrxx.html?gnmkdm=N100801&layout=default").body
+            extractStudentIdFromHtml(infoHtml)?.let { return it }
+        }
+        runCatching {
+            val term = TermCalculator.autoTerm()
+            val kb = postScheduleJson(http, base, term.xnm, term.term)
+            val xh = kb.optJSONObject("xsxx")?.optString("XH").orEmpty().trim()
+            if (xh.isNotBlank()) return xh
+        }
+        return ""
     }
 
     private fun loginViaZfsoftDirect(
@@ -378,47 +623,14 @@ class StduAcademicClient(
         return parseBirthday(html)
     }
 
-    private data class HttpResult(val finalUrl: HttpUrl, val code: Int, val body: String)
+    internal data class HttpResult(val finalUrl: HttpUrl, val code: Int, val body: String)
 
-    private fun httpGet(http: OkHttpClient, url: String): HttpResult {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", BROWSER_UA)
-            .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
-            .get()
-            .build()
-        return execute(http, req)
-    }
+    private fun httpGet(http: OkHttpClient, url: String): HttpResult = Companion.httpGet(http, url)
 
-    private fun httpPost(http: OkHttpClient, url: String, form: FormBody, ajax: Boolean = false): HttpResult {
-        val builder = Request.Builder()
-            .url(url)
-            .header("User-Agent", BROWSER_UA)
-            .header("Accept", if (ajax) "application/json, text/javascript, */*; q=0.01" else "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
-            .post(form)
-        if (ajax) builder.header("X-Requested-With", "XMLHttpRequest")
-        return execute(http, builder.build())
-    }
+    private fun httpPost(http: OkHttpClient, url: String, form: FormBody, ajax: Boolean = false): HttpResult =
+        Companion.httpPost(http, url, form, ajax)
 
-    private fun execute(http: OkHttpClient, req: Request): HttpResult {
-        http.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (resp.code == 483 || resp.code == 403) {
-                if (body.contains("wengine-auth-failed", ignoreCase = true) || body.contains("访问策略禁止")) {
-                    throw IOException("教务网关拒绝了当前 IP（403），请关闭影响校园域名的代理或切换至校园网后重试")
-                }
-            }
-            if (!resp.isSuccessful && resp.code !in 300..399) {
-                throw IOException("教务系统暂时不可用（HTTP ${resp.code}）")
-            }
-            return HttpResult(resp.request.url, resp.code, body)
-        }
-    }
-
-    private fun isCasPage(url: HttpUrl, html: String): Boolean =
-        url.host.contains("cas.", ignoreCase = true) ||
-            html.contains("name=\"execution\"", ignoreCase = true) ||
-            html.contains("id=\"fm1\"", ignoreCase = true)
+    private fun isCasPage(url: HttpUrl, html: String): Boolean = Companion.isCasPage(url, html)
 
     private fun normalizeBase(raw: String): String {
         val trimmed = raw.trim().removeSuffix("/")
@@ -434,8 +646,11 @@ class StduAcademicClient(
         return "${parsed.scheme}://$host$portSuffix"
     }
 
-    private class InMemoryCookieJar : CookieJar {
+    internal class InMemoryCookieJar : CookieJar {
         private val store = ArrayList<Cookie>()
+
+        @Synchronized
+        fun isEmpty(): Boolean = store.isEmpty()
 
         @Synchronized
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
@@ -458,13 +673,230 @@ class StduAcademicClient(
             store.removeAll { it.expiresAt <= now }
             return store.filter { it.matches(url) }
         }
+
+        @Synchronized
+        fun exportJson(): String {
+            val now = System.currentTimeMillis()
+            store.removeAll { it.expiresAt <= now }
+            val arr = JSONArray()
+            for (c in store) {
+                arr.put(
+                    JSONObject()
+                        .put("name", c.name)
+                        .put("value", c.value)
+                        .put("domain", c.domain)
+                        .put("path", c.path)
+                        .put("expiresAt", c.expiresAt)
+                        .put("secure", c.secure)
+                        .put("httpOnly", c.httpOnly)
+                        .put("hostOnly", c.hostOnly)
+                )
+            }
+            return arr.toString()
+        }
+
+        @Synchronized
+        fun importJson(raw: String) {
+            if (raw.isBlank()) return
+            val now = System.currentTimeMillis()
+            val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name")
+                val value = obj.optString("value")
+                val domain = obj.optString("domain")
+                if (name.isBlank() || domain.isBlank()) continue
+                val expiresAt = obj.optLong("expiresAt", now + 7L * 86_400_000L)
+                if (expiresAt <= now) continue
+                val builder = Cookie.Builder()
+                    .name(name)
+                    .value(value)
+                    .path(obj.optString("path", "/").ifBlank { "/" })
+                    .expiresAt(expiresAt)
+                if (obj.optBoolean("hostOnly", false)) builder.hostOnlyDomain(domain) else builder.domain(domain)
+                if (obj.optBoolean("secure", false)) builder.secure()
+                if (obj.optBoolean("httpOnly", false)) builder.httpOnly()
+                val cookie = runCatching { builder.build() }.getOrNull() ?: continue
+                store.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
+                store.add(cookie)
+            }
+        }
+
+        @Synchronized
+        fun importRawDomainCookies(domainCookies: Map<String, String>) {
+            val expiresAt = System.currentTimeMillis() + 7L * 86_400_000L
+            for ((urlStr, cookieHeader) in domainCookies) {
+                val url = urlStr.toHttpUrlOrNull() ?: continue
+                val host = url.host
+                for (pair in cookieHeader.split(";")) {
+                    val eq = pair.indexOf('=')
+                    if (eq <= 0) continue
+                    val name = pair.substring(0, eq).trim()
+                    val value = pair.substring(eq + 1).trim()
+                    if (name.isBlank()) continue
+                    val cookie = runCatching {
+                        Cookie.Builder()
+                            .name(name)
+                            .value(value)
+                            .domain(host)
+                            .path("/")
+                            .expiresAt(expiresAt)
+                            .build()
+                    }.getOrNull() ?: continue
+                    store.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
+                    store.add(cookie)
+                }
+            }
+        }
     }
 
     companion object {
         const val DEFAULT_STDU_BASE = "https://jw.stdu.edu.cn"
+        const val CAS_LOGIN_URL = "https://cas.stdu.edu.cn/cas/login"
+        const val SSO_WEBPROXY_URL = "https://webproxy.stdu.edu.cn/wengine-auth/login?cas_login=true"
+        const val SSO_WEBVPN_URL = "https://webvpn.stdu.edu.cn/login?cas_login=true"
+        const val SSO_PORTAL_URL = "https://portal.stdu.edu.cn/application-center"
+        const val SSO_JW_URL = "https://jw.stdu.edu.cn/sso/zfiotlogin"
+        const val SSO_XGXT_URL = "https://xgxt.stdu.edu.cn/zftal-xgxt-web/teacher/xtgl/index/check.zf"
+        const val SSO_GYM_URL = "https://order-tyb.stdu.edu.cn/wxh5"
+        const val WECHAT_QRCONNECT_URL =
+            "https://open.weixin.qq.com/connect/qrconnect?appid=wxf876ee107c773775&redirect_uri=https%3A%2F%2Fcas.stdu.edu.cn%2Fcas%2Flogin%3Fclient_name%3DWeiXinClient&response_type=code&scope=snsapi_login"
 
-        private const val BROWSER_UA =
+        internal fun isDefaultStduHost(base: String): Boolean {
+            val host = base.toHttpUrlOrNull()?.host.orEmpty()
+            return host.endsWith(".stdu.edu.cn", ignoreCase = true) || host.equals("stdu.edu.cn", ignoreCase = true)
+        }
+
+        internal fun isHumanVerifyPage(url: HttpUrl, body: String): Boolean =
+            url.encodedPath.contains("human-verify", ignoreCase = true) ||
+                body.contains("wengine-auth/human-verify", ignoreCase = true)
+
+        internal fun extractWeChatUuid(html: String): String? =
+            Regex("""qrcode/([A-Za-z0-9_-]{8,})""").find(html)?.groupValues?.getOrNull(1)
+
+        internal fun parseWeChatPollBody(body: String): WeChatPollResult {
+            val errCode = Regex("""wx_errcode\s*=\s*(\d+)""").find(body)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: return WeChatPollResult.Waiting
+            val wxCode = Regex("""wx_code\s*=\s*['"]([^'"]*)['"]""").find(body)?.groupValues?.getOrNull(1).orEmpty()
+            return when (errCode) {
+                405 -> if (wxCode.isNotBlank()) WeChatPollResult.Confirmed(wxCode) else WeChatPollResult.Error("微信未返回授权码")
+                404 -> WeChatPollResult.Scanned
+                408 -> WeChatPollResult.Waiting
+                402 -> WeChatPollResult.Expired
+                403 -> WeChatPollResult.Cancelled
+                else -> WeChatPollResult.Error("微信扫码返回异常状态（$errCode）")
+            }
+        }
+
+        internal fun extractStudentIdFromHtml(html: String): String? {
+            if (html.isBlank()) return null
+            val patterns = listOf(
+                Regex("""id=["']sessionUserKey["'][^>]*value=["']([A-Za-z0-9]{6,16})["']""", RegexOption.IGNORE_CASE),
+                Regex("""value=["']([A-Za-z0-9]{6,16})["'][^>]*id=["']sessionUserKey["']""", RegexOption.IGNORE_CASE),
+                Regex("""id=["'](?:col_)?xh["'][^>]*>\s*([A-Za-z0-9]{6,16})\s*<""", RegexOption.IGNORE_CASE),
+                Regex("""(?:id|name)=["']xh["'][^>]*value=["']([A-Za-z0-9]{6,16})["']""", RegexOption.IGNORE_CASE),
+                Regex("""[?&]su=([A-Za-z0-9]{6,16})"""),
+            )
+            for (p in patterns) {
+                p.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.any(Char::isDigit) }?.let { return it }
+            }
+            return null
+        }
+
+        internal const val BROWSER_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+        internal fun isCasPage(url: HttpUrl, html: String): Boolean =
+            url.host.contains("cas.", ignoreCase = true) ||
+                html.contains("name=\"execution\"", ignoreCase = true) ||
+                html.contains("id=\"fm1\"", ignoreCase = true)
+
+        internal fun httpGet(http: OkHttpClient, url: String): HttpResult {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", BROWSER_UA)
+                .header("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+                .get()
+                .build()
+            return execute(http, req)
+        }
+
+        internal fun httpPost(http: OkHttpClient, url: String, form: FormBody, ajax: Boolean = false): HttpResult {
+            val builder = Request.Builder()
+                .url(url)
+                .header("User-Agent", BROWSER_UA)
+                .header("Accept", if (ajax) "application/json, text/javascript, */*; q=0.01" else "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8")
+                .post(form)
+            if (ajax) builder.header("X-Requested-With", "XMLHttpRequest")
+            return execute(http, builder.build())
+        }
+
+        internal fun execute(http: OkHttpClient, req: Request): HttpResult {
+            http.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.code == 483 || resp.code == 403) {
+                    if (body.contains("wengine-auth-failed", ignoreCase = true) || body.contains("访问策略禁止")) {
+                        throw IOException("校园网关拒绝了当前 IP（403），请关闭影响校园域名的代理或切换至校园网后重试")
+                    }
+                }
+                if (!resp.isSuccessful && resp.code !in 300..399) {
+                    throw IOException("系统暂时不可用（HTTP ${resp.code}）")
+                }
+                return HttpResult(resp.request.url, resp.code, body)
+            }
+        }
+
+        /** 提交 cas.stdu.edu.cn 统一身份认证登录表单，供教务 / 门户 / 图书馆 OPAC 共用。 */
+        internal fun submitCasLogin(
+            http: OkHttpClient,
+            casUrl: HttpUrl,
+            casHtml: String,
+            account: String,
+            password: String,
+        ): HttpResult {
+            val execution = extractAttr(casHtml, EXECUTION_REGEX)
+                ?: throw IOException("统一身份认证页面缺少登录令牌，请稍后重试")
+
+            val kaptchaUrl = casUrl.resolve("v2/getKaptchaStatus")
+                ?: throw IOException("统一身份认证地址解析失败")
+            val kaptchaStatus = httpGet(http, kaptchaUrl.toString()).body.trim().lowercase()
+            if (kaptchaStatus == "true") {
+                throw IOException("统一身份认证当前触发了验证码，请先在浏览器完成一次登录后重试")
+            }
+
+            val pubKeyUrl = casUrl.resolve("v2/getPubKey")
+                ?: throw IOException("统一身份认证公钥地址解析失败")
+            val pkBody = httpGet(http, pubKeyUrl.toString()).body
+            val pkJson = runCatching { JSONObject(pkBody) }.getOrNull()
+                ?: throw IOException("获取统一身份认证公钥失败")
+            val modulus = pkJson.optString("modulus")
+            val exponent = pkJson.optString("exponent")
+            if (modulus.isBlank() || exponent.isBlank()) {
+                throw IOException("统一身份认证公钥格式异常")
+            }
+
+            val encryptedPwd = rsaEncryptShapiro(exponent, modulus, password.reversed())
+            val rawAction = extractAttr(casHtml, CAS_ACTION_REGEX)?.trim().orEmpty().ifBlank { "login" }
+            val postUrl = casUrl.resolve(rawAction)?.toString()
+                ?: throw IOException("统一身份认证提交地址无效")
+
+            val form = FormBody.Builder()
+                .add("username", account)
+                .add("password", encryptedPwd)
+                .add("execution", execution)
+                .add("_eventId", "submit")
+                .add("geolocation", "")
+                .build()
+            val postResp = httpPost(http, postUrl, form)
+
+            if (postResp.finalUrl.host.contains("cas.", ignoreCase = true) &&
+                postResp.finalUrl.encodedPath.contains("/cas/login")
+            ) {
+                val err = extractCasError(postResp.body)
+                throw IOException(err.ifBlank { "统一身份认证登录失败，请检查学号或密码" })
+            }
+            return postResp
+        }
 
         private val EXECUTION_REGEX = Regex("""name=["']execution["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
         private val CSRF_REGEX = Regex("""(?:id|name)=["']csrftoken["'][^>]*value=["']([^"']+)["']""", RegexOption.IGNORE_CASE)

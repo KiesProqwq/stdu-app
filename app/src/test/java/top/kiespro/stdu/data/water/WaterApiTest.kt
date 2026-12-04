@@ -130,4 +130,96 @@ class WaterApiTest {
         assertEquals(WaterProvider.TMALL to "630102040", WaterDevice.parseWidgetDeviceId(tmallDev.widgetDeviceId))
         assertEquals(WaterProvider.LIFE798 to "12345678", WaterDevice.parseWidgetDeviceId(lifeDev.widgetDeviceId))
     }
+
+    // ---------------- 天猫校园每日 0.1 元饮水券（淘宝闪购）测试 ----------------
+
+    @Test
+    fun voucherFetchPlanIdParsesStudentRightsComponentAndFallsBack() {
+        val voucherApi = WaterVoucherApi(
+            cookies = linkedMapOf("_m_h5_tk" to "tok123_1700000000000"),
+            gatewayPrefix = server.url("/h5").toString(),
+        )
+        reply(
+            """{"ret":["SUCCESS::调用成功"],"data":{"result":{"content":{"components":[
+                {"name":"@ali/ad-weex-mod-rule","data":{}},
+                {"name":"@ali/ad-weex-mod-student-combined-rights","data":{"tmWaterCoupon":{"isShow":true,"deliveryPlanId":"60009999"}}}
+            ]}}}}""",
+        )
+        assertEquals("60009999", voucherApi.fetchPlanId())
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertTrue(req.path!!.startsWith("/h5/${WaterVoucherApi.API_PAGE_INFO}/1.0/?"))
+        assertTrue(req.getHeader("x-ele-ua")!!.contains("miniapp.taobao.etpure"))
+
+        // Missing component falls back to DEFAULT_PLAN_ID
+        reply("""{"ret":["SUCCESS::调用成功"],"data":{"result":{"content":{"components":[]}}}}""")
+        assertEquals(WaterVoucherApi.DEFAULT_PLAN_ID, voucherApi.fetchPlanId())
+    }
+
+    @Test
+    fun voucherCheckSessionAndTokenBootstrapRetry() {
+        val voucherApi = WaterVoucherApi(
+            cookies = linkedMapOf("SID" to "ele-sid"),
+            gatewayPrefix = server.url("/h5").toString(),
+        )
+        server.enqueue(
+            MockResponse()
+                .addHeader("Set-Cookie", "_m_h5_tk=freshToken_1700000000000; Path=/; Domain=.ele.me")
+                .addHeader("Set-Cookie", "SID=; Path=/; Domain=.ele.me")
+                .setBody("""{"ret":["FAIL_SYS_TOKEN_EMPTY::令牌为空"],"data":{}}"""),
+        )
+        reply("""{"ret":["SUCCESS::调用成功"],"data":{"value":{"localId":"998877","havanaId":"112233"}}}""")
+
+        assertEquals("998877", voucherApi.checkSession())
+        assertEquals("freshToken", voucherApi.token())
+        assertEquals("ele-sid", voucherApi.exportCookies()["SID"])
+        server.takeRequest()
+        server.takeRequest()
+
+        // Unauthenticated errorCode 000502 returns null
+        reply("""{"ret":["UNKNOWN_FAIL_CODE::系统开小差了"],"data":{"errorCode":"000502","errorMessage":"需要登录"}}""")
+        assertNull(voucherApi.checkSession())
+    }
+
+    @Test
+    fun voucherCheckAndClaimDrawsWhenUnclaimedAndHandlesExpiredSession() {
+        val voucherApi = WaterVoucherApi(
+            cookies = linkedMapOf("SID" to "ele-sid", "_m_h5_tk" to "tok_123"),
+            gatewayPrefix = server.url("/h5").toString(),
+        )
+        // 1) pageinfo.query
+        reply("""{"ret":["SUCCESS::调用成功"],"data":{"result":{"content":{"components":[{"name":"@ali/ad-weex-mod-student-combined-rights","data":{"tmWaterCoupon":{"deliveryPlanId":"60003951"}}}]}}}}""")
+        // 2) play.delivery.et -> not claimed yet
+        reply("""{"ret":["SUCCESS::调用成功"],"data":{"result":{"result":{"isHide":false,"hasDrawCoupon":false,"mainHeadline":"天猫校园专享饮水券","subHeadline":"每日可领0.1元饮水券"}}}}""")
+        // 3) play.draw.v2 -> success 200
+        reply("""{"ret":["SUCCESS::调用成功"],"data":{"result":{"result":{"code":"200","msg":"成功"}}}}""")
+        // 4) refreshed play.delivery.et
+        reply("""{"ret":["SUCCESS::调用成功"],"data":{"result":{"result":{"isHide":false,"hasDrawCoupon":true,"mainHeadline":"天猫校园专享饮水券","subHeadline":"今日饮水券已领取 需在天猫校园app内使用"}}}}""")
+
+        val outcome = voucherApi.checkAndClaim(userId = "998877")
+        assertTrue(outcome is VoucherOutcome.Claimed)
+        val claimed = outcome as VoucherOutcome.Claimed
+        assertTrue(claimed.freshlyClaimed)
+        assertEquals("今日饮水券已领取 需在天猫校园app内使用", claimed.subtitle)
+
+        server.takeRequest() // pageinfo
+        val deliveryReq = server.takeRequest()
+        assertEquals(WaterVoucherApi.DEFAULT_ASAC, deliveryReq.getHeader("asac"))
+        val drawReq = server.takeRequest()
+        assertTrue(drawReq.path!!.startsWith("/h5/${WaterVoucherApi.API_PLAY_DRAW_V2}/1.0/?"))
+        assertEquals(WaterVoucherApi.DEFAULT_ASAC, drawReq.getHeader("asac"))
+        val drawForm = java.net.URLDecoder.decode(drawReq.body.readUtf8(), "UTF-8")
+        assertTrue(drawForm.contains("\"action\":\"draw\""))
+        assertTrue(drawForm.contains("\"planId\":\"60003951\""))
+        server.takeRequest() // refreshed delivery
+
+        // Session expired throws VoucherSessionExpired
+        reply("""{"ret":["FAIL_SYS_SESSION_EXPIRED::Session过期"],"data":{}}""")
+        try {
+            voucherApi.queryVoucher("60003951", "998877")
+            fail("Expected VoucherSessionExpired")
+        } catch (_: VoucherSessionExpired) {
+            // expected
+        }
+    }
 }

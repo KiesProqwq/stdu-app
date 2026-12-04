@@ -11,10 +11,12 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import top.kiespro.stdu.data.ScheduleRepository
 import top.kiespro.stdu.data.StduAcademicClient
+import top.kiespro.stdu.data.StduLibraryClient
 import top.kiespro.stdu.data.local.ScheduleCache
 import top.kiespro.stdu.data.local.CourseChangeStore
 import top.kiespro.stdu.data.local.CourseNoteStore
 import top.kiespro.stdu.data.local.GradesCache
+import top.kiespro.stdu.data.local.LibraryStatsCache
 import top.kiespro.stdu.data.local.SettingsStore
 import top.kiespro.stdu.data.xuexitong.XuexitongRepository
 import kotlinx.coroutines.flow.first
@@ -27,9 +29,11 @@ class AppContainer(context: Context) {
     val settings = SettingsStore(appContext)
     val cache = ScheduleCache(appContext)
     val gradesCache = GradesCache(appContext)
+    val libraryStatsCache = LibraryStatsCache(appContext)
     val changes = CourseChangeStore(appContext)
     val notes = CourseNoteStore(appContext)
     val academicClient = StduAcademicClient()
+    val libraryClient = StduLibraryClient(sharedClientProvider = academicClient::sessionClientFor)
     val repository = ScheduleRepository(appContext, settings, cache, changes, academicClient)
     val xuexitong = XuexitongRepository(appContext)
     // 展示本进程内最近的后台同步结果，不改变原任务或持久化结构。

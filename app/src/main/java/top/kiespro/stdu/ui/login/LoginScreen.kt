@@ -3,6 +3,7 @@ package top.kiespro.stdu.ui.login
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -27,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -123,6 +127,7 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
     var remember by rememberSaveable { mutableStateOf(true) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var baseUrl by rememberSaveable { mutableStateOf(state.settings.baseUrl) }
+    var showWebLogin by rememberSaveable { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -248,6 +253,50 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
                 )
             }
         }
+
+        // 其他登录方式（外网/流量通用）
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = Hairline)
+            Text("其他登录方式", fontSize = 11.sp, color = InkGray)
+            HorizontalDivider(Modifier.weight(1f), thickness = 0.5.dp, color = Hairline)
+        }
+        Spacer(Modifier.height(12.dp))
+        val altBtnBg = if (IsDark) Color(0xFF252832) else Color(0xFFF2F5FA)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(altBtnBg)
+                .clickable(enabled = !state.loginBusy) { showWebLogin = true }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(Icons.Outlined.Language, null, tint = BrandAccentText, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "网页 / 短信 / WebVPN 登录",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = InkDark,
+                maxLines = 1,
+            )
+        }
+    }
+
+    if (showWebLogin) {
+        StduWebLoginDialog(
+            onDismiss = { showWebLogin = false },
+            onConfirmCookies = { cookies ->
+                viewModel.completeWebViewLogin(cookies, baseUrl.trim(), syncAfter = true)
+            },
+        )
     }
 }
 

@@ -4,15 +4,26 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import top.kiespro.stdu.TimetableApp
+import top.kiespro.stdu.data.PortalHumanVerifyException
 import top.kiespro.stdu.data.TermCalculator
 import top.kiespro.stdu.data.TermSpec
 import top.kiespro.stdu.data.local.Crypto
 import top.kiespro.stdu.data.model.BuildingOption
 import top.kiespro.stdu.data.model.CAMPUS_LONGSHAN
 import top.kiespro.stdu.data.model.CachedGrades
+import top.kiespro.stdu.data.model.CachedLibraryStats
 import top.kiespro.stdu.data.model.EmptyClassroom
 import top.kiespro.stdu.data.model.EmptyClassroomQuery
 import top.kiespro.stdu.data.model.GradeItem
+import top.kiespro.stdu.data.model.LibraryBookItem
+import top.kiespro.stdu.data.model.LibraryBorrowStats
+import top.kiespro.stdu.data.model.LibraryCampusScope
+import top.kiespro.stdu.data.model.LibraryDocType
+import top.kiespro.stdu.data.model.LibraryHoldingItem
+import top.kiespro.stdu.data.model.LibraryLocationFacet
+import top.kiespro.stdu.data.model.LibrarySearchField
+import top.kiespro.stdu.data.model.LibrarySortField
+import top.kiespro.stdu.data.model.campusScopeFromCampusId
 import top.kiespro.stdu.data.model.defaultBuildingsForCampus
 import top.kiespro.stdu.data.model.defaultMaxPeriodForCampus
 import kotlinx.coroutines.CancellationException
@@ -48,6 +59,35 @@ data class MiscUiState(
     val roomsError: String? = null,
     val rooms: List<EmptyClassroom> = emptyList(),
     val roomKeyword: String = "",
+
+    // 图书系统：门户借阅统计（带本地缓存）
+    val libraryStats: LibraryBorrowStats? = null,
+    val libraryStatsLoading: Boolean = false,
+    val libraryStatsAttempted: Boolean = false,
+    val libraryStatsError: String? = null,
+    val libraryStatsHumanVerifyBlocked: Boolean = false,
+
+    // 图书系统：OPAC 馆藏检索
+    val libraryKeyword: String = "",
+    val libraryField: LibrarySearchField = LibrarySearchField.ANY,
+    val libraryCampusScope: LibraryCampusScope = LibraryCampusScope.LONGSHAN,
+    val librarySelectedLocationCode: String = "",
+    val libraryDocType: LibraryDocType = LibraryDocType.ALL,
+    val librarySortField: LibrarySortField = LibrarySortField.RELEVANCE,
+    val librarySearching: Boolean = false,
+    val libraryLoadingMore: Boolean = false,
+    val librarySearched: Boolean = false,
+    val librarySearchError: String? = null,
+    val libraryTotal: Int = 0,
+    val libraryPage: Int = 1,
+    val libraryBooks: List<LibraryBookItem> = emptyList(),
+    val libraryLocationFacets: List<LibraryLocationFacet> = emptyList(),
+
+    // 图书系统：单本馆藏明细
+    val librarySelectedBook: LibraryBookItem? = null,
+    val libraryHoldingsLoading: Boolean = false,
+    val libraryHoldingsError: String? = null,
+    val libraryHoldings: List<LibraryHoldingItem> = emptyList(),
 )
 
 private fun defaultCurrentPeriods(): Set<Int> {
@@ -72,6 +112,8 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
     private var initializedAccount: String? = null
     private var syncedPreferredCampusId: String? = null
     private var roomsQueryJob: Job? = null
+    private var librarySearchJob: Job? = null
+    private var libraryHoldingsJob: Job? = null
 
     fun enter(
         currentTerm: TermSpec,
@@ -87,7 +129,9 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 initializedAccount = s.account
                 syncedPreferredCampusId = preferredCampusId
                 val cachedGrades = withContext(Dispatchers.IO) { container.gradesCache.load(s.account) }
+                val cachedLibrary = withContext(Dispatchers.IO) { container.libraryStatsCache.load(s.account) }
                 val maxP = defaultMaxPeriodForCampus(preferredCampusId)
+                val defaultLibraryScope = campusScopeFromCampusId(preferredCampusId)
                 _state.update {
                     it.copy(
                         grades = cachedGrades?.items.orEmpty(),
@@ -103,15 +147,31 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                         rooms = emptyList(),
                         roomsQueried = false,
                         roomsError = null,
+                        libraryStats = cachedLibrary?.stats,
+                        libraryStatsAttempted = false,
+                        libraryStatsError = null,
+                        libraryStatsHumanVerifyBlocked = false,
+                        libraryCampusScope = defaultLibraryScope,
+                        librarySelectedLocationCode = "",
                     )
                 }
-                if (s.account.isNotBlank() && s.passwordEnc.isNotBlank()) {
+                if (s.account.isNotBlank() && s.hasAuthCredential) {
                     if (cachedGrades == null) refreshGrades()
                     refreshCampusMeta(preferredCampusId, currentTerm)
                 }
             } else if (campusPrefChanged) {
                 syncedPreferredCampusId = preferredCampusId
                 applyCampusSwitch(preferredCampusId, currentTerm, autoQuery = _state.value.roomsQueried)
+                val nextLibraryScope = campusScopeFromCampusId(preferredCampusId)
+                _state.update {
+                    it.copy(
+                        libraryCampusScope = nextLibraryScope,
+                        librarySelectedLocationCode = "",
+                    )
+                }
+                if (_state.value.librarySearched && _state.value.libraryKeyword.isNotBlank()) {
+                    searchLibrary()
+                }
             }
         }
     }
@@ -124,6 +184,14 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun hydrateSessionCookies(account: String, cookiesEnc: String): Boolean {
+        val raw = runCatching { Crypto.decrypt(cookiesEnc) }.getOrNull().orEmpty()
+        if (raw.isNotBlank()) {
+            container.academicClient.restoreCookiesIfNeeded(account, raw)
+        }
+        return container.academicClient.sessionClientFor(account) != null
+    }
+
     fun refreshGrades() {
         if (_state.value.gradesLoading) return
         viewModelScope.launch {
@@ -132,9 +200,10 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(gradesError = "请先登录教务账号") }
                 return@launch
             }
-            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull()
-            if (password.isNullOrBlank()) {
-                _state.update { it.copy(gradesError = "未保存教务密码，请重新登录后同步") }
+            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+            val hasSession = hydrateSessionCookies(s.account, s.stduCookiesEnc)
+            if (password.isBlank() && !hasSession) {
+                _state.update { it.copy(gradesError = "登录凭据已失效，请重新登录后同步") }
                 return@launch
             }
             _state.update { it.copy(gradesLoading = true, gradesError = null) }
@@ -204,8 +273,10 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshCampusMeta(campusId: String, currentTerm: TermSpec) {
         viewModelScope.launch {
             val s = container.settings.first()
-            if (s.account.isBlank() || s.passwordEnc.isBlank()) return@launch
-            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull() ?: return@launch
+            if (s.account.isBlank() || !s.hasAuthCredential) return@launch
+            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+            val hasSession = hydrateSessionCookies(s.account, s.stduCookiesEnc)
+            if (password.isBlank() && !hasSession) return@launch
             val meta = runCatching {
                 withContext(Dispatchers.IO) {
                     container.academicClient.fetchCampusClassroomMeta(
@@ -297,9 +368,10 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(roomsLoading = false, roomsError = "请先登录教务账号") }
                 return@launch
             }
-            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull()
-            if (password.isNullOrBlank()) {
-                _state.update { it.copy(roomsLoading = false, roomsError = "未保存教务密码，请重新登录后使用") }
+            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+            val hasSession = hydrateSessionCookies(s.account, s.stduCookiesEnc)
+            if (password.isBlank() && !hasSession) {
+                _state.update { it.copy(roomsLoading = false, roomsError = "登录凭据已失效，请重新登录后使用") }
                 return@launch
             }
             val snap = _state.value
@@ -348,5 +420,300 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /** 进入「图书系统」页时首次自动尝试拉取门户借阅统计（失败时保留本地缓存，不阻塞馆藏检索） */
+    fun ensureLibraryEntered() {
+        val snap = _state.value
+        if (!snap.libraryStatsAttempted && !snap.libraryStatsLoading) {
+            refreshLibraryStats()
+        }
+    }
+
+    fun refreshLibraryStats() {
+        if (_state.value.libraryStatsLoading) return
+        viewModelScope.launch {
+            val s = container.settings.first()
+            if (s.account.isBlank()) {
+                _state.update {
+                    it.copy(
+                        libraryStatsAttempted = true,
+                        libraryStatsHumanVerifyBlocked = false,
+                        libraryStatsError = "请先登录统一身份认证账号以同步借阅统计",
+                    )
+                }
+                return@launch
+            }
+            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+            val hasSession = hydrateSessionCookies(s.account, s.stduCookiesEnc)
+            if (password.isBlank() && !hasSession) {
+                _state.update {
+                    it.copy(
+                        libraryStatsAttempted = true,
+                        libraryStatsHumanVerifyBlocked = false,
+                        libraryStatsError = "登录凭据已失效，请重新登录后同步借阅统计",
+                    )
+                }
+                return@launch
+            }
+            _state.update {
+                it.copy(
+                    libraryStatsLoading = true,
+                    libraryStatsAttempted = true,
+                    libraryStatsError = null,
+                    libraryStatsHumanVerifyBlocked = false,
+                )
+            }
+            try {
+                val stats = withContext(Dispatchers.IO) {
+                    container.libraryClient.fetchBorrowStats(
+                        account = s.account,
+                        password = password,
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    container.libraryStatsCache.save(CachedLibraryStats(account = s.account, stats = stats))
+                }
+                _state.update {
+                    it.copy(
+                        libraryStats = stats,
+                        libraryStatsLoading = false,
+                        libraryStatsError = null,
+                        libraryStatsHumanVerifyBlocked = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: PortalHumanVerifyException) {
+                _state.update { cur ->
+                    val hint = if (cur.libraryStats != null) {
+                        "外网暂不支持刷新借阅统计，已展示上次缓存"
+                    } else {
+                        "借阅统计仅支持校园网刷新，下方检索不受影响"
+                    }
+                    cur.copy(
+                        libraryStatsLoading = false,
+                        libraryStatsHumanVerifyBlocked = true,
+                        libraryStatsError = hint,
+                    )
+                }
+            } catch (e: Throwable) {
+                _state.update { cur ->
+                    val base = e.message?.takeIf { m -> m.isNotBlank() } ?: "借阅统计刷新失败，请稍后重试"
+                    val msg = if (cur.libraryStats != null) "$base（已展示上次缓存）" else base
+                    cur.copy(
+                        libraryStatsLoading = false,
+                        libraryStatsHumanVerifyBlocked = false,
+                        libraryStatsError = msg,
+                    )
+                }
+            }
+        }
+    }
+
+    fun setLibraryKeyword(keyword: String) {
+        _state.update { it.copy(libraryKeyword = keyword) }
+    }
+
+    fun selectLibraryField(field: LibrarySearchField) {
+        if (_state.value.libraryField == field) return
+        _state.update { it.copy(libraryField = field) }
+        if (_state.value.librarySearched && _state.value.libraryKeyword.isNotBlank()) {
+            searchLibrary()
+        }
+    }
+
+    fun selectLibraryCampusScope(scope: LibraryCampusScope) {
+        if (_state.value.libraryCampusScope == scope && _state.value.librarySelectedLocationCode.isEmpty()) return
+        _state.update {
+            it.copy(
+                libraryCampusScope = scope,
+                librarySelectedLocationCode = "",
+            )
+        }
+        if (_state.value.librarySearched && _state.value.libraryKeyword.isNotBlank()) {
+            searchLibrary()
+        }
+    }
+
+    fun selectLibraryLocation(locationCode: String) {
+        if (_state.value.librarySelectedLocationCode == locationCode) return
+        _state.update { it.copy(librarySelectedLocationCode = locationCode) }
+        if (_state.value.librarySearched && _state.value.libraryKeyword.isNotBlank()) {
+            searchLibrary()
+        }
+    }
+
+    fun selectLibraryDocType(docType: LibraryDocType) {
+        if (_state.value.libraryDocType == docType) return
+        _state.update { it.copy(libraryDocType = docType) }
+        if (_state.value.librarySearched && _state.value.libraryKeyword.isNotBlank()) {
+            searchLibrary()
+        }
+    }
+
+    fun selectLibrarySortField(sortField: LibrarySortField) {
+        if (_state.value.librarySortField == sortField) return
+        _state.update { it.copy(librarySortField = sortField) }
+        if (_state.value.librarySearched && _state.value.libraryKeyword.isNotBlank()) {
+            searchLibrary()
+        }
+    }
+
+    fun searchLibrary() {
+        val snap = _state.value
+        val kw = snap.libraryKeyword.trim()
+        if (kw.isEmpty()) {
+            _state.update { it.copy(librarySearchError = "请输入书名、作者、ISBN 或索书号") }
+            return
+        }
+        runLibrarySearch(page = 1, append = false)
+    }
+
+    fun loadMoreLibrary() {
+        val snap = _state.value
+        if (snap.librarySearching || snap.libraryLoadingMore) return
+        if (snap.libraryBooks.size >= snap.libraryTotal) return
+        runLibrarySearch(page = snap.libraryPage + 1, append = true)
+    }
+
+    private fun runLibrarySearch(page: Int, append: Boolean) {
+        librarySearchJob?.cancel()
+        librarySearchJob = viewModelScope.launch {
+            val snap = _state.value
+            val kw = snap.libraryKeyword.trim()
+            if (kw.isEmpty()) return@launch
+            val s = container.settings.first()
+            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+            if (s.account.isNotBlank()) hydrateSessionCookies(s.account, s.stduCookiesEnc)
+
+            _state.update {
+                if (append) it.copy(libraryLoadingMore = true, librarySearchError = null)
+                else it.copy(
+                    librarySearching = true,
+                    libraryLoadingMore = false,
+                    librarySearchError = null,
+                    libraryPage = 1,
+                )
+            }
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    container.libraryClient.searchBooks(
+                        keyword = kw,
+                        field = snap.libraryField,
+                        campusScope = snap.libraryCampusScope,
+                        selectedLocationCode = snap.librarySelectedLocationCode,
+                        docType = snap.libraryDocType,
+                        sortField = snap.librarySortField,
+                        page = page,
+                        pageSize = LIBRARY_PAGE_SIZE,
+                        account = s.account,
+                        password = password,
+                    )
+                }
+                _state.update { cur ->
+                    val mergedBooks = if (append) {
+                        val existing = cur.libraryBooks.mapTo(HashSet()) { it.marcRecNo.ifBlank { "${it.title}|${it.callNo}" } }
+                        cur.libraryBooks + res.items.filter {
+                            existing.add(it.marcRecNo.ifBlank { "${it.title}|${it.callNo}" })
+                        }
+                    } else {
+                        res.items
+                    }
+                    cur.copy(
+                        librarySearching = false,
+                        libraryLoadingMore = false,
+                        librarySearched = true,
+                        librarySearchError = null,
+                        libraryTotal = res.total,
+                        libraryPage = res.page,
+                        libraryBooks = mergedBooks,
+                        libraryLocationFacets = if (append && res.locationFacets.isEmpty()) cur.libraryLocationFacets else res.locationFacets,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.update {
+                    it.copy(
+                        librarySearching = false,
+                        libraryLoadingMore = false,
+                        librarySearched = true,
+                        librarySearchError = e.message?.takeIf { m -> m.isNotBlank() } ?: "馆藏检索失败，请检查网络连接后重试",
+                    )
+                }
+            }
+        }
+    }
+
+    fun openBookHoldings(book: LibraryBookItem) {
+        libraryHoldingsJob?.cancel()
+        _state.update {
+            it.copy(
+                librarySelectedBook = book,
+                libraryHoldingsLoading = true,
+                libraryHoldingsError = null,
+                libraryHoldings = emptyList(),
+            )
+        }
+        libraryHoldingsJob = viewModelScope.launch {
+            val s = container.settings.first()
+            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+            if (s.account.isNotBlank()) hydrateSessionCookies(s.account, s.stduCookiesEnc)
+            val preferredScope = _state.value.libraryCampusScope
+            try {
+                val holdings = withContext(Dispatchers.IO) {
+                    container.libraryClient.fetchHoldings(
+                        marcRecNo = book.marcRecNo,
+                        account = s.account,
+                        password = password,
+                    )
+                }
+                val sorted = holdings.sortedWith(
+                    compareByDescending<LibraryHoldingItem> { h ->
+                        when (preferredScope) {
+                            LibraryCampusScope.LONGSHAN -> h.isLongshan
+                            LibraryCampusScope.BENBU -> !h.isLongshan
+                            LibraryCampusScope.ALL -> false
+                        }
+                    }.thenByDescending { it.available }
+                        .thenBy { it.location }
+                )
+                _state.update { cur ->
+                    if (cur.librarySelectedBook?.marcRecNo != book.marcRecNo) cur
+                    else cur.copy(
+                        libraryHoldingsLoading = false,
+                        libraryHoldingsError = null,
+                        libraryHoldings = sorted,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.update { cur ->
+                    if (cur.librarySelectedBook?.marcRecNo != book.marcRecNo) cur
+                    else cur.copy(
+                        libraryHoldingsLoading = false,
+                        libraryHoldingsError = e.message?.takeIf { m -> m.isNotBlank() } ?: "馆藏明细加载失败，请重试",
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissBookHoldings() {
+        libraryHoldingsJob?.cancel()
+        _state.update {
+            it.copy(
+                librarySelectedBook = null,
+                libraryHoldingsLoading = false,
+                libraryHoldingsError = null,
+                libraryHoldings = emptyList(),
+            )
+        }
+    }
+
+    companion object {
+        private const val LIBRARY_PAGE_SIZE = 20
     }
 }

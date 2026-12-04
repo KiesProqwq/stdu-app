@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
@@ -46,6 +47,7 @@ internal enum class MiscPage(val title: String) {
     HOME("杂项"),
     EMPTY_CLASSROOM("空教室"),
     GRADES("成绩查询"),
+    LIBRARY("图书系统"),
 }
 
 @Composable
@@ -96,6 +98,14 @@ fun MiscScreen(mainViewModel: MainViewModel, miscViewModel: MiscViewModel) {
                                     value = if (miscState.grades.isNotEmpty()) "${miscState.grades.size} 门" else null,
                                 ) { go(MiscPage.GRADES) }
                             }
+                            SettingsSection("图书系统") {
+                                SettingsItem(
+                                    title = "馆藏检索与借阅",
+                                    icon = Icons.Outlined.LocalLibrary,
+                                    subtitle = "馆藏书目查询与借阅统计",
+                                    value = miscState.libraryStats?.let { "在借 ${it.borrowCount} 册" },
+                                ) { go(MiscPage.LIBRARY) }
+                            }
                             SettingsHint("默认校区可在「我的 → 所在校区」中切换；快递取件已移至「服务 → 快递」。")
                         }
                     }
@@ -141,6 +151,39 @@ fun MiscScreen(mainViewModel: MainViewModel, miscViewModel: MiscViewModel) {
                                 state = miscState,
                                 onRefresh = miscViewModel::refreshGrades,
                                 onSelectTerm = miscViewModel::selectGradeTerm,
+                            )
+                        }
+                    }
+
+                    MiscPage.LIBRARY -> {
+                        LaunchedEffect(mainState.settings.account) {
+                            miscViewModel.ensureLibraryEntered()
+                        }
+                        MiscSubPage(
+                            title = page.title,
+                            onBack = ::back,
+                            trailing = {
+                                IconButton(
+                                    onClick = miscViewModel::refreshLibraryStats,
+                                    enabled = !miscState.libraryStatsLoading,
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, "刷新借阅统计", tint = InkDark, modifier = Modifier.size(22.dp))
+                                }
+                            },
+                        ) {
+                            LibraryPanel(
+                                state = miscState,
+                                onRefreshStats = miscViewModel::refreshLibraryStats,
+                                onKeywordChange = miscViewModel::setLibraryKeyword,
+                                onSearch = miscViewModel::searchLibrary,
+                                onSelectField = miscViewModel::selectLibraryField,
+                                onSelectCampusScope = miscViewModel::selectLibraryCampusScope,
+                                onSelectLocation = miscViewModel::selectLibraryLocation,
+                                onSelectDocType = miscViewModel::selectLibraryDocType,
+                                onSelectSortField = miscViewModel::selectLibrarySortField,
+                                onLoadMore = miscViewModel::loadMoreLibrary,
+                                onOpenBook = miscViewModel::openBookHoldings,
+                                onDismissBook = miscViewModel::dismissBookHoldings,
                             )
                         }
                     }

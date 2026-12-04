@@ -34,6 +34,10 @@ const val DEFAULT_BASE_URL = "https://jw.stdu.edu.cn"
 data class AppSettings(
     val account: String = "",
     val passwordEnc: String = "",
+    /** 加密保存的统一身份认证 / SSO 会话 Cookie（JSON），支持扫码与网页登录持久化 */
+    val stduCookiesEnc: String = "",
+    /** 登录方式：password / wechat / webview */
+    val loginChannel: String = "password",
     val baseUrl: String = DEFAULT_BASE_URL,
     val rememberPassword: Boolean = true,
     val autoSync: Boolean = true,
@@ -76,6 +80,8 @@ data class AppSettings(
     /** 上次检查更新的时间（毫秒），用于自动检查的频控 */
     val lastUpdateCheckAt: Long = 0L,
 ) {
+    val hasAuthCredential: Boolean get() = passwordEnc.isNotBlank() || stduCookiesEnc.isNotBlank()
+
     fun hasTermStartFor(term: TermSpec): Boolean {
         if (termStartEpochDay <= 0) return false
         val ownerXnm = termStartXnm.takeIf { it > 0 } ?: lastXnm
@@ -155,6 +161,8 @@ class SettingsStore(private val context: Context) {
     private object Keys {
         val account = stringPreferencesKey("account")
         val passwordEnc = stringPreferencesKey("password_enc")
+        val stduCookiesEnc = stringPreferencesKey("stdu_cookies_enc")
+        val loginChannel = stringPreferencesKey("login_channel")
         val baseUrl = stringPreferencesKey("base_url")
         val rememberPassword = booleanPreferencesKey("remember_password")
         val autoSync = booleanPreferencesKey("auto_sync")
@@ -189,6 +197,8 @@ class SettingsStore(private val context: Context) {
         AppSettings(
             account = p[Keys.account].orEmpty(),
             passwordEnc = p[Keys.passwordEnc].orEmpty(),
+            stduCookiesEnc = p[Keys.stduCookiesEnc].orEmpty(),
+            loginChannel = p[Keys.loginChannel]?.takeIf { it.isNotBlank() } ?: "password",
             baseUrl = p[Keys.baseUrl]?.takeIf { it.isNotBlank() } ?: DEFAULT_BASE_URL,
             rememberPassword = p[Keys.rememberPassword] ?: true,
             autoSync = p[Keys.autoSync] ?: true,
@@ -282,8 +292,28 @@ class SettingsStore(private val context: Context) {
             } else {
                 p.remove(Keys.passwordEnc)
             }
+            p[Keys.loginChannel] = "password"
             p[Keys.baseUrl] = baseUrl
             p[Keys.rememberPassword] = remember
+        }
+    }
+
+    /** 保存统一身份认证 / SSO 会话 Cookie（用于微信扫码、网页/WebVPN 登录及密码登录后的会话复用）。 */
+    suspend fun saveSessionCookies(
+        account: String,
+        cookiesJson: String,
+        channel: String? = null,
+        baseUrl: String? = null,
+    ) {
+        context.dataStore.edit { p ->
+            if (account.isNotBlank()) p[Keys.account] = account
+            if (cookiesJson.isNotBlank()) {
+                p[Keys.stduCookiesEnc] = runCatching { Crypto.encrypt(cookiesJson) }.getOrDefault("")
+            } else {
+                p.remove(Keys.stduCookiesEnc)
+            }
+            if (!channel.isNullOrBlank()) p[Keys.loginChannel] = channel
+            if (!baseUrl.isNullOrBlank()) p[Keys.baseUrl] = baseUrl
         }
     }
 
@@ -450,6 +480,8 @@ class SettingsStore(private val context: Context) {
     suspend fun logout() = context.dataStore.edit {
         it.remove(Keys.account)
         it.remove(Keys.passwordEnc)
+        it.remove(Keys.stduCookiesEnc)
+        it.remove(Keys.loginChannel)
         it.remove(Keys.lastXnm)
         it.remove(Keys.lastTerm)
         it.remove(Keys.lastSyncAt)

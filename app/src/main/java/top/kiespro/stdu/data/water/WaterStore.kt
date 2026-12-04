@@ -4,6 +4,9 @@ import android.content.Context
 import top.kiespro.stdu.data.local.Crypto
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Dual-provider store preserving both:
@@ -79,6 +82,58 @@ class WaterStore(context: Context) {
             }
         }
     }.getOrDefault(emptyList())
+
+    // ---------------- 淘宝闪购 0.1 元饮水券（独立 .ele.me 会话） ----------------
+
+    fun elemeVoucherCookies(): Map<String, String> {
+        val raw = prefsTmall.getString("eleme_voucher_cookies", null)
+            ?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
+            ?: return emptyMap()
+        return WaterSessionImport.parseCookieJson(raw).orEmpty()
+    }
+
+    fun hasElemeVoucherSession(): Boolean = elemeVoucherCookies().isNotEmpty()
+
+    fun elemeVoucherUserId(): String = prefsTmall.getString("eleme_voucher_uid", "").orEmpty()
+
+    fun saveElemeVoucherSession(cookies: Map<String, String>, userId: String) {
+        val json = JSONObject().apply { cookies.forEach { (k, v) -> put(k, v) } }.toString()
+        val ok = prefsTmall.edit()
+            .putString("eleme_voucher_cookies", Crypto.encrypt(json))
+            .putString("eleme_voucher_uid", userId)
+            .putBoolean("voucher_dismissed", false)
+            .commit()
+        check(ok) { "淘宝闪购登录态保存失败，请重试" }
+    }
+
+    fun isVoucherDismissed(): Boolean = prefsTmall.getBoolean("voucher_dismissed", false)
+
+    fun setVoucherDismissed(dismissed: Boolean) {
+        prefsTmall.edit().putBoolean("voucher_dismissed", dismissed).apply()
+    }
+
+    fun clearElemeVoucherSession() {
+        prefsTmall.edit()
+            .remove("eleme_voucher_cookies")
+            .remove("eleme_voucher_uid")
+            .remove("voucher_claimed_date")
+            .remove("voucher_note")
+            .apply()
+    }
+
+    fun isVoucherClaimedToday(today: String = todayDate()): Boolean =
+        prefsTmall.getString("voucher_claimed_date", "") == today
+
+    fun voucherNote(): String = prefsTmall.getString("voucher_note", "").orEmpty()
+
+    fun markVoucherClaimed(note: String, today: String = todayDate()) {
+        prefsTmall.edit()
+            .putString("voucher_claimed_date", today)
+            .putString("voucher_note", note)
+            .apply()
+    }
+
+    fun todayDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     // ---------------- 慧生活798 (life-798) ----------------
 
