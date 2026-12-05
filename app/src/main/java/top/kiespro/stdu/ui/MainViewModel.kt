@@ -1,29 +1,24 @@
 package top.kiespro.stdu.ui
 
 import android.app.Application
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import top.kiespro.stdu.TimetableApp
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.kiespro.stdu.SyncScheduler
+import top.kiespro.stdu.TimetableApp
 import top.kiespro.stdu.data.ScheduleRepository
 import top.kiespro.stdu.data.TermCalculator
 import top.kiespro.stdu.data.TermSpec
 import top.kiespro.stdu.data.local.AppSettings
 import top.kiespro.stdu.data.model.CachedSchedule
-import top.kiespro.stdu.data.model.PeriodTime
 import top.kiespro.stdu.data.model.CourseChange
+import top.kiespro.stdu.data.model.PeriodTime
 import top.kiespro.stdu.widget.WidgetUpdater
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 data class MainUiState(
@@ -720,7 +715,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
             val result = checker.check()
             val settings = container.settings.first()
-            runCatching { container.settings.setLastUpdateCheckAt(System.currentTimeMillis()) }
+            val now = System.currentTimeMillis()
+            runCatching { container.settings.setLastUpdateCheckAt(now) }
             val found = result.getOrNull()
             _state.update { st ->
                 when {
@@ -735,10 +731,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         updateHintError = false,
                         updateAvailable = null,
                     )
-                    // 用户点过「不再提示这个版本」：安静跳过，不打扰
-                    found.version == settings.skippedUpdateVersion -> st.copy(
+                    // 自动检查在 12 小时推迟期内静默跳过；手动点「检查更新」始终弹窗
+                    !manual && now < settings.updateSnoozeUntilAt -> st.copy(
                         updateChecking = false,
-                        updateHint = if (manual) "发现新版本 ${found.version}（已设为不再提示）" else null,
+                        updateHint = null,
                         updateHintError = false,
                         updateAvailable = null,
                     )
@@ -748,22 +744,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 关掉更新弹窗（「以后再说」），不记住任何东西，下次仍会提示 */
+    /** 关掉更新弹窗（「以后再说」），不记住任何东西，下次打开仍会提示 */
     fun dismissUpdatePrompt() = _state.update { it.copy(updateAvailable = null) }
 
-    /** 用户选择「这个版本不再提示」 */
-    fun skipUpdateVersion(version: String) {
+    /** 用户选择「推迟 12 小时」：12 小时内不再自动弹窗，手动点「检查更新」仍会弹出 */
+    fun snoozeUpdate12Hours() {
         _state.update { it.copy(updateAvailable = null) }
-        viewModelScope.launch { runCatching { container.settings.skipUpdateVersion(version) } }
+        val until = System.currentTimeMillis() + UPDATE_SNOOZE_MS
+        viewModelScope.launch { runCatching { container.settings.setUpdateSnoozeUntil(until) } }
     }
 
-    /** 冷启动自动检查：距上次检查超过 12 小时才查，避免每次杀进程回来都打 GitHub */
+    /** 每次打开应用进入前台时自动检查更新（仅在「推迟 12 小时」有效期内跳过） */
     fun autoCheckUpdate() {
         viewModelScope.launch {
             val s = container.settings.first()
-            val now = System.currentTimeMillis()
-            if (now - s.lastUpdateCheckAt < 12 * 60 * 60 * 1000L) return@launch
+            if (System.currentTimeMillis() < s.updateSnoozeUntilAt) return@launch
             checkUpdate(manual = false)
         }
+    }
+
+    companion object {
+        private const val UPDATE_SNOOZE_MS = 12L * 60L * 60L * 1000L
     }
 }

@@ -81,6 +81,7 @@ class MtopClient(
     private val cookies: MutableMap<String, String> = linkedMapOf(),
     private val appKey: String = APP_KEY,
     private val timeoutMs: Int = 15_000,
+    private val gatewayPrefix: String = GATEWAY_PREFIX,
 ) {
     fun token(): String = parseToken(cookies[TOKEN_COOKIE])
     fun export(): Map<String, String> = LinkedHashMap(cookies)
@@ -122,7 +123,7 @@ class MtopClient(
             "dataType" to "json",
             "data" to payload,
         ).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
-        return "$GATEWAY_PREFIX$api/$version/?$q"
+        return "${gatewayPrefix.trimEnd('/')}/$api/$version/?$q"
     }
 
     private fun httpGet(url: String): Pair<String, List<String>> {

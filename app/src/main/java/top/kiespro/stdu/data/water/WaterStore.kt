@@ -1,12 +1,11 @@
 package top.kiespro.stdu.data.water
 
 import android.content.Context
-import top.kiespro.stdu.data.local.Crypto
 import org.json.JSONArray
 import org.json.JSONObject
+import top.kiespro.stdu.data.local.Crypto
 import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.*
 
 /**
  * Dual-provider store preserving both:
@@ -56,7 +55,49 @@ class WaterStore(context: Context) {
     }
 
     fun clearTmallSession() {
-        prefsTmall.edit().remove("cookies").remove("account_id").remove("saved_at").apply()
+        prefsTmall.edit()
+            .remove("cookies")
+            .remove("account_id")
+            .remove("saved_at")
+            .remove("active_device_id")
+            .remove("active_device_name")
+            .remove("active_device_address")
+            .remove("active_device_at")
+            .apply()
+    }
+
+    fun activeTmallDevice(): WaterDevice? {
+        val id = prefsTmall.getString("active_device_id", "").orEmpty()
+        if (id.isBlank()) return null
+        val startedAt = prefsTmall.getLong("active_device_at", 0L)
+        if (System.currentTimeMillis() - startedAt > ACTIVE_TMALL_TTL_MS) {
+            clearActiveTmallDevice()
+            return null
+        }
+        return WaterDevice(
+            id = id,
+            name = prefsTmall.getString("active_device_name", "").orEmpty().ifBlank { "饮水机 $id" },
+            address = prefsTmall.getString("active_device_address", "").orEmpty(),
+            provider = WaterProvider.TMALL,
+        )
+    }
+
+    fun saveActiveTmallDevice(device: WaterDevice) {
+        prefsTmall.edit()
+            .putString("active_device_id", device.id)
+            .putString("active_device_name", device.name)
+            .putString("active_device_address", device.address)
+            .putLong("active_device_at", System.currentTimeMillis())
+            .apply()
+    }
+
+    fun clearActiveTmallDevice() {
+        prefsTmall.edit()
+            .remove("active_device_id")
+            .remove("active_device_name")
+            .remove("active_device_address")
+            .remove("active_device_at")
+            .apply()
     }
 
     fun selectedIdTmall(): String = prefsTmall.getString("selected", "").orEmpty()
@@ -191,6 +232,7 @@ class WaterStore(context: Context) {
     companion object {
         const val CONTROL_COOLDOWN_SECONDS = 15
         const val CONTROL_COOLDOWN_MS = CONTROL_COOLDOWN_SECONDS * 1000L
+        private const val ACTIVE_TMALL_TTL_MS = 15 * 60 * 1000L
     }
 
     data class WidgetWaterOption(

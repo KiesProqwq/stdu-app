@@ -1,12 +1,11 @@
 package top.kiespro.stdu.data.local
 
 import android.content.Context
-import top.kiespro.stdu.data.model.CourseNote
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import top.kiespro.stdu.data.model.CourseNote
 import java.io.File
-import java.util.UUID
+import java.util.*
 
 /**
  * 课程笔记（作业 / 笔记 / 考点）与配图。

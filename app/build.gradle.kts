@@ -62,12 +62,17 @@ android {
     }
 
     buildTypes {
+        val releaseSigning = signingConfigs.getByName("release").takeIf { it.storeFile != null }
+        debug {
+            if (releaseSigning != null) {
+                signingConfig = releaseSigning
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             // 私有签名凭据只从本机文件读取。
-            val releaseSigning = signingConfigs.getByName("release")
-            if (releaseSigning.storeFile != null) {
+            if (releaseSigning != null) {
                 signingConfig = releaseSigning
             }
             proguardFiles(

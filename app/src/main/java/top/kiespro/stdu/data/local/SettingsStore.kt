@@ -2,24 +2,8 @@ package top.kiespro.stdu.data.local
 
 import android.content.Context
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
-import top.kiespro.stdu.data.model.BusyBlock
-import top.kiespro.stdu.data.model.CAMPUS_BENBU
-import top.kiespro.stdu.data.model.CAMPUS_LONGSHAN
-import top.kiespro.stdu.data.TermSpec
-import top.kiespro.stdu.data.TermCalculator
-import top.kiespro.stdu.data.model.CourseMeta
-import top.kiespro.stdu.data.model.PROFILE_STANDARD_800
-import top.kiespro.stdu.data.model.PeriodProfile
-import top.kiespro.stdu.data.model.PeriodTime
-import top.kiespro.stdu.data.model.builtinPeriodProfiles
-import top.kiespro.stdu.data.model.defaultPeriodTimes
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -27,6 +11,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.data.TermSpec
+import top.kiespro.stdu.data.model.*
 import java.time.LocalDate
 
 const val DEFAULT_BASE_URL = "https://jw.stdu.edu.cn"
@@ -75,9 +62,9 @@ data class AppSettings(
     val customCourses: List<top.kiespro.stdu.data.model.CustomCourse> = emptyList(),
     /** 统计页「空闲时间块分析」：用户手动添加的每周重复事务占用 */
     val busyBlocks: List<BusyBlock> = emptyList(),
-    /** 用户点了「不再提示这个版本」的版本号，同一个版本不再弹更新 */
-    val skippedUpdateVersion: String = "",
-    /** 上次检查更新的时间（毫秒），用于自动检查的频控 */
+    /** 推迟更新提醒的截止时间戳（毫秒）；早于此时间时不自动弹出更新提示，手动检查仍弹出 */
+    val updateSnoozeUntilAt: Long = 0L,
+    /** 上次检查更新的时间（毫秒） */
     val lastUpdateCheckAt: Long = 0L,
 ) {
     val hasAuthCredential: Boolean get() = passwordEnc.isNotBlank() || stduCookiesEnc.isNotBlank()
@@ -189,7 +176,7 @@ class SettingsStore(private val context: Context) {
         val tuitionFee = intPreferencesKey("tuition_fee")
         val customCourses = stringPreferencesKey("custom_courses_json")
         val busyBlocks = stringPreferencesKey("busy_blocks_json")
-        val skippedUpdateVersion = stringPreferencesKey("skipped_update_version")
+        val updateSnoozeUntilAt = longPreferencesKey("update_snooze_until_at")
         val lastUpdateCheckAt = longPreferencesKey("last_update_check_at")
     }
 
@@ -252,7 +239,7 @@ class SettingsStore(private val context: Context) {
                     }.getOrNull()
                 }
                 ?: emptyList(),
-            skippedUpdateVersion = p[Keys.skippedUpdateVersion].orEmpty(),
+            updateSnoozeUntilAt = p[Keys.updateSnoozeUntilAt] ?: 0L,
             lastUpdateCheckAt = p[Keys.lastUpdateCheckAt] ?: 0L,
         )
     }
@@ -467,9 +454,9 @@ class SettingsStore(private val context: Context) {
         else p[Keys.nameOverrides] = json.encodeToString(strMapSerializer, next)
     }
 
-    /** 记住「这个版本不再提示」，下次同版本不再弹窗 */
-    suspend fun skipUpdateVersion(version: String) = context.dataStore.edit {
-        it[Keys.skippedUpdateVersion] = version
+    /** 推迟自动更新提醒直到指定时间戳（毫秒） */
+    suspend fun setUpdateSnoozeUntil(untilAt: Long) = context.dataStore.edit {
+        it[Keys.updateSnoozeUntilAt] = untilAt
     }
 
     /** 记录一次检查更新的时间（自动检查的频控用） */

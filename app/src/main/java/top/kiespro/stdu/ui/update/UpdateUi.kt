@@ -4,14 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,27 +21,20 @@ import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.BuildConfig
 import top.kiespro.stdu.data.update.UpdateChecker
 import top.kiespro.stdu.data.update.UpdateInfo
-import top.kiespro.stdu.ui.theme.BrandAccentText
-import top.kiespro.stdu.ui.theme.BrandGreen
-import top.kiespro.stdu.ui.theme.BrandGreenSoft
-import top.kiespro.stdu.ui.theme.CardWhite
-import top.kiespro.stdu.ui.theme.InkDark
-import top.kiespro.stdu.ui.theme.InkGray
-import top.kiespro.stdu.ui.theme.InkMid
-import top.kiespro.stdu.ui.theme.SageBg
+import top.kiespro.stdu.ui.theme.*
 
 /**
  * 发现新版本时的弹窗。
  *
- * 提供两条下载线路（自建镜像站 + GitHub Release），以及「以后再说 / 不再提示」。
- * 「不再提示」记的是具体版本号，所以下个版本放出来仍会提醒，不会一关就永久静音。
+ * 提供两条下载线路（自建镜像站 + GitHub Release），以及「以后再说 / 推迟 12 小时」。
+ * 「推迟 12 小时」仅屏蔽自动弹窗，在关于页手动点击「检查更新」仍会弹出本框。
  */
 @Composable
 fun UpdateDialog(
     info: UpdateInfo,
     onDownloadUrl: (String) -> Unit,
     onLater: () -> Unit,
-    onSkipVersion: () -> Unit,
+    onSnooze12Hours: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onLater,
@@ -97,7 +83,7 @@ fun UpdateDialog(
             TextButton(onClick = onLater) { Text("以后再说", color = InkGray, fontSize = 13.sp) }
         },
         dismissButton = {
-            TextButton(onClick = onSkipVersion) { Text("不再提示", color = InkGray, fontSize = 13.sp) }
+            TextButton(onClick = onSnooze12Hours) { Text("推迟 12 小时", color = InkGray, fontSize = 13.sp) }
         },
     )
 }

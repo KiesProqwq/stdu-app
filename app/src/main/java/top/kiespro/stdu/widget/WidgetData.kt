@@ -6,7 +6,6 @@ import top.kiespro.stdu.data.TermSpec
 import top.kiespro.stdu.data.local.AppSettings
 import top.kiespro.stdu.data.local.ScheduleCache
 import top.kiespro.stdu.data.local.SettingsStore
-import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime

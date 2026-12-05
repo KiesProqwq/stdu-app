@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -17,7 +18,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.ui.profile.SettingsItem
 import top.kiespro.stdu.ui.profile.SettingsSection
-import top.kiespro.stdu.ui.theme.*
+import top.kiespro.stdu.ui.theme.InkDark
+import top.kiespro.stdu.ui.theme.InkMid
 
 @Composable
 internal fun ServiceDeviceCard(name: String?, icon: ImageVector, status: String, busy: Boolean,

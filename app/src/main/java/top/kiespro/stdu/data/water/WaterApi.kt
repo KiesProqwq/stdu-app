@@ -49,6 +49,10 @@ data class WaterDeviceInfo(
     val inBusinessTime: Boolean,
     val runningStatus: String,
     val faultText: String,
+    val campusAreaId: Long = 0L,
+    val deviceType: String = "DRINKING_MACHINE",
+    val isv: String = TmallWaterApi.ISV,
+    val maxOutWaterAmount: Int = 200,
 ) {
     val unlockable: Boolean get() = canUse && online && inBusinessTime && faultText.isBlank()
     fun toSaved(): WaterDevice = WaterDevice(
@@ -86,6 +90,13 @@ class TmallWaterApi(private val client: MtopClient) {
         val d = data.optJSONObject("deviceResponse")
             ?: throw MtopError(listOf("EMPTY::设备信息结构异常"))
         val biz = data.optJSONObject("bizTimeConfig")
+        val bizAttr = data.optJSONObject("deviceBusinessAttributeDTO")
+        val maxWithholdYuan = d.optDouble("maxWithholdAmountYuan", Double.NaN)
+        val maxAmountFen = if (!maxWithholdYuan.isNaN() && maxWithholdYuan > 0.0) {
+            Math.round(maxWithholdYuan * 100.0).toInt()
+        } else {
+            DEFAULT_MAX_OUT_WATER_AMOUNT
+        }
 
         return WaterDeviceInfo(
             query = query,
@@ -102,18 +113,54 @@ class TmallWaterApi(private val client: MtopClient) {
             faultText = d.optString("faultInfo").ifBlank {
                 if (d.optString("faultStatus") == "WELL_FUNCTIONING") "" else d.optString("errorMsg")
             },
+            campusAreaId = d.optLong("campusAreaId", d.optString("campusAreaId").toLongOrNull() ?: 0L),
+            deviceType = d.optString("deviceType").ifBlank { DEVICE_DRINKING },
+            isv = bizAttr?.optString("isv")?.takeIf { it.isNotBlank() } ?: ISV,
+            maxOutWaterAmount = maxAmountFen,
         )
     }
 
-    fun start(resNo: String, source: String = "FAST_START"): StartResult {
+    /**
+     * Checks whether the user currently holds any usable water coupon for this machine
+     * via `mtop.tmall.campus.share.water.coupon.list.get` (same check as official H5 page).
+     */
+    fun availableCouponCount(info: WaterDeviceInfo): Int {
+        val inner = linkedMapOf<String, Any?>(
+            "businessType" to BUSINESS_TYPE,
+            "orderTypeCode" to "SERVICE_ORDER",
+            "resNo" to info.resNo,
+            "deviceId" to info.deviceId.ifBlank { info.resNo },
+            "paymentChannel" to PAYMENT_CHANNEL,
+            "deviceType" to info.deviceType.ifBlank { DEVICE_DRINKING },
+            "isv" to info.isv.ifBlank { ISV },
+            "maxOutWaterAmount" to info.maxOutWaterAmount,
+        )
+        if (info.campusAreaId > 0L) inner["campusAreaCode"] = info.campusAreaId
         val body = client.call(
-            API_WATER_START,
+            API_WATER_COUPON_LIST,
             mapOf(
-                "deviceId" to resNo,
-                "paymentChannel" to PAYMENT_CHANNEL,
-                "deviceConsumeSourceStr" to source,
+                "requestType" to "WATER_COUPON_INSTANCE_LIST",
+                "requestJson" to WaterJson.stringify(inner),
             ),
         )
+        val rootData = JSONObject(body).optJSONObject("data")
+        val response = rootData?.optJSONObject("data")?.optJSONObject("response")
+            ?: rootData?.optJSONObject("response")
+        return response?.optJSONArray("canUseList")?.length() ?: 0
+    }
+
+    fun start(
+        resNo: String,
+        source: String = "FAST_START",
+        smartSelectCoupon: Boolean = false,
+    ): StartResult {
+        val payload = linkedMapOf<String, Any?>(
+            "deviceId" to resNo,
+            "paymentChannel" to PAYMENT_CHANNEL,
+        )
+        if (smartSelectCoupon) payload["smartSelectCoupon"] = true
+        if (source.isNotBlank()) payload["deviceConsumeSourceStr"] = source
+        val body = client.call(API_WATER_START, payload)
         val data = JSONObject(body).optJSONObject("data")
         return StartResult(
             isvOrderId = data?.optString("isvOrderId").orEmpty(),
@@ -122,14 +169,9 @@ class TmallWaterApi(private val client: MtopClient) {
         )
     }
 
-    fun stop(resNo: String, isvOrderId: String = ""): String {
-        val data = mutableMapOf<String, Any?>(
-            "deviceId" to resNo,
-            "paymentChannel" to PAYMENT_CHANNEL,
-        )
-        if (isvOrderId.isNotBlank()) data["isvOrderId"] = isvOrderId
-        return client.call(API_WATER_STOP, data)
-    }
+    /** Stops active drinking session (`mtop.tmall.campus.share.applet.device.water.stop`, official payload `{"deviceId": resNo}`). */
+    fun stop(resNo: String): String =
+        client.call(API_WATER_STOP, mapOf("deviceId" to resNo))
 
     fun campusProbeOk(): Boolean = runCatching {
         client.call(API_CAMPUS_USER, emptyMap())
@@ -140,8 +182,11 @@ class TmallWaterApi(private val client: MtopClient) {
         const val ISV = "CAMPUS"
         const val BUSINESS_TYPE = "WASH_AND_CARE"
         const val PAYMENT_CHANNEL = "TMXY_APP"
+        const val DEVICE_DRINKING = "DRINKING_MACHINE"
+        private const val DEFAULT_MAX_OUT_WATER_AMOUNT = 200
 
         const val API_DEVICE_INFO = "mtop.tmall.campus.share.applet.general.device.info"
+        const val API_WATER_COUPON_LIST = "mtop.tmall.campus.share.water.coupon.list.get"
         const val API_WATER_START = "mtop.tmall.campus.share.applet.device.water.start"
         const val API_WATER_STOP = "mtop.tmall.campus.share.applet.device.water.stop"
         const val API_CAMPUS_USER = "mtop.tmall.campus.member.app.user.get"

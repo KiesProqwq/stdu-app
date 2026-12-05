@@ -2,25 +2,13 @@ package top.kiespro.stdu
 
 import android.app.Application
 import android.content.Context
-import androidx.work.Constraints
-import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.WorkerParameters
+import androidx.work.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import top.kiespro.stdu.data.ScheduleRepository
 import top.kiespro.stdu.data.StduAcademicClient
 import top.kiespro.stdu.data.StduLibraryClient
-import top.kiespro.stdu.data.local.ScheduleCache
-import top.kiespro.stdu.data.local.CourseChangeStore
-import top.kiespro.stdu.data.local.CourseNoteStore
-import top.kiespro.stdu.data.local.GradesCache
-import top.kiespro.stdu.data.local.LibraryStatsCache
-import top.kiespro.stdu.data.local.SettingsStore
+import top.kiespro.stdu.data.local.*
 import top.kiespro.stdu.data.xuexitong.XuexitongRepository
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.MutableStateFlow
 import java.time.Duration
 
 /** 手工依赖容器（规模小，不引入 Hilt） */

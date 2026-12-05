@@ -20,11 +20,7 @@ import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.ui.misc.PickupDestination
 import top.kiespro.stdu.ui.misc.PickupLauncher
 import top.kiespro.stdu.ui.theme.*
-import top.kiespro.stdu.ui.water.LifeCard
-import top.kiespro.stdu.ui.water.LifeHeader
-import top.kiespro.stdu.ui.water.LifePage
-import top.kiespro.stdu.ui.water.LifeTheme
-import top.kiespro.stdu.ui.water.ServiceKind
+import top.kiespro.stdu.ui.water.*
 
 /**
  * 校园快递取件页：

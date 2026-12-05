@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -21,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel as composeViewModel
 import kotlinx.coroutines.launch
 import top.kiespro.stdu.SyncScheduler
 import top.kiespro.stdu.data.TermCalculator
@@ -30,11 +32,15 @@ import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.discover.DiscoverScreen
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
 import top.kiespro.stdu.ui.login.WeChatQrLoginDialog
+import top.kiespro.stdu.ui.navigation.PageStack
+import top.kiespro.stdu.ui.theme.CardWhite
+import top.kiespro.stdu.ui.theme.InkDark
+import top.kiespro.stdu.ui.theme.InkGray
+import top.kiespro.stdu.ui.theme.ThemeMode
 import top.kiespro.stdu.ui.water.WaterViewModel
 import top.kiespro.stdu.ui.xuexitong.XuexitongAccountPage
 import top.kiespro.stdu.ui.xuexitong.XuexitongViewModel
-import top.kiespro.stdu.ui.theme.*
-import top.kiespro.stdu.ui.navigation.PageStack
+import androidx.lifecycle.viewmodel.compose.viewModel as composeViewModel
 
 @Composable
 fun ProfileScreen(

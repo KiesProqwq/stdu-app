@@ -1,14 +1,7 @@
 package top.kiespro.stdu.ui.misc
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.LocalLibrary
@@ -18,13 +11,9 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -35,11 +24,7 @@ import top.kiespro.stdu.data.TermCalculator
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.navigation.PageStack
-import top.kiespro.stdu.ui.profile.SettingsHint
-import top.kiespro.stdu.ui.profile.SettingsItem
-import top.kiespro.stdu.ui.profile.SettingsPage
-import top.kiespro.stdu.ui.profile.SettingsSection
-import top.kiespro.stdu.ui.profile.SettingsTheme
+import top.kiespro.stdu.ui.profile.*
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.appBackground
 

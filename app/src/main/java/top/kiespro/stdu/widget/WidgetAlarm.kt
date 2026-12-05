@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import top.kiespro.stdu.widget.Widget2x2Provider
 
 /**
  * 分钟级刷新调度：

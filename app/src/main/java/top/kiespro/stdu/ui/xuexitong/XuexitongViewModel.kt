@@ -3,25 +3,14 @@ package top.kiespro.stdu.ui.xuexitong
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import top.kiespro.stdu.TimetableApp
-import top.kiespro.stdu.data.xuexitong.HomeworkRefresh
-import top.kiespro.stdu.data.xuexitong.HomeworkStatus
-import top.kiespro.stdu.data.xuexitong.NoticeExtract
-import top.kiespro.stdu.data.xuexitong.ScheduleChange
-import top.kiespro.stdu.data.xuexitong.TaskItem
-import top.kiespro.stdu.data.xuexitong.TaskStatus
-import top.kiespro.stdu.data.xuexitong.XuexitongCourse
-import top.kiespro.stdu.data.xuexitong.XuexitongHomeworkItem
-import top.kiespro.stdu.data.xuexitong.XuexitongNotice
-import top.kiespro.stdu.data.xuexitong.XuexitongNoticeScheduler
-import top.kiespro.stdu.data.xuexitong.XuexitongNotifier
-import top.kiespro.stdu.data.xuexitong.XuexitongRefresh
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.Cookie
+import top.kiespro.stdu.TimetableApp
+import top.kiespro.stdu.data.xuexitong.*
 
 data class XuexitongUiState(
     val initialized: Boolean = false,

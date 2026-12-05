@@ -7,7 +7,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
 import java.time.temporal.ChronoField
-import java.util.Locale
+import java.util.*
 
 /** 学习通通知的纯函数解析：HTML 清洗、分类、截止时间与相对时间。 */
 object NoticeFormat {

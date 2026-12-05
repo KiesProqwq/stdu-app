@@ -6,19 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -40,13 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.PeriodTime
-import top.kiespro.stdu.ui.theme.BrandGreen
-import top.kiespro.stdu.ui.theme.CoursePalette
-import top.kiespro.stdu.ui.theme.IsDark
-import top.kiespro.stdu.ui.theme.InkDark
-import top.kiespro.stdu.ui.theme.InkGray
-import top.kiespro.stdu.ui.theme.InkMid
-import top.kiespro.stdu.ui.theme.paletteFor
+import top.kiespro.stdu.ui.theme.*
 import java.time.LocalDate
 
 private val DAY_CHARS = listOf("一", "二", "三", "四", "五", "六", "日")

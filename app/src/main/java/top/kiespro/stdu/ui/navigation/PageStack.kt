@@ -4,8 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,9 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import top.kiespro.stdu.ui.theme.appBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import top.kiespro.stdu.ui.theme.appBackground
 
 val LocalPredictiveBack = staticCompositionLocalOf { false }
 val LocalPageActive = staticCompositionLocalOf { true }

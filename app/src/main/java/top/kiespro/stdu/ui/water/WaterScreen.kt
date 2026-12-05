@@ -1,15 +1,11 @@
 package top.kiespro.stdu.ui.water
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -105,6 +101,10 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                 onQuickScan = { quickScanner.launch("扫码识别饮水机平台") },
             )
         } else {
+            val activeTmall = if (s.provider == WaterProvider.TMALL) s.activeTmallDevice else null
+            val activeTmallInPresets = activeTmall != null && s.tmallDevices.any { it.id == activeTmall.id }
+            val cooldownForProvider = if (s.provider == WaterProvider.LIFE798) s.startSeconds else 0
+
             // Compact top action bar: Direct Scan-to-Unlock + Add Preset
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -112,7 +112,7 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
             ) {
                 Button(
                     onClick = { quickScanner.launch("扫码直接解锁饮水机") },
-                    enabled = !s.busy && s.startSeconds == 0,
+                    enabled = !s.busy && cooldownForProvider == 0 && activeTmall == null,
                     modifier = Modifier.weight(1.35f).height(48.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -124,14 +124,18 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                     Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (s.startSeconds > 0) "扫码即开 · ${s.startSeconds}s" else "扫码即开",
+                        when {
+                            activeTmall != null -> "接水中"
+                            cooldownForProvider > 0 -> "扫码即开 · ${cooldownForProvider}s"
+                            else -> "扫码即开"
+                        },
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
                     )
                 }
                 FilledTonalButton(
                     onClick = { showAddDialog = true },
-                    enabled = !s.busy,
+                    enabled = !s.busy && activeTmall == null,
                     modifier = Modifier.weight(1f).height(48.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
@@ -144,6 +148,15 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                     Spacer(Modifier.width(4.dp))
                     Text("添加常用", fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 }
+            }
+
+            if (activeTmall != null && !activeTmallInPresets) {
+                ActiveQuickTmallRow(
+                    device = activeTmall,
+                    busy = s.busy,
+                    isProcessing = s.busy && s.processingDeviceId == activeTmall.id,
+                    onStop = model::stopTmallDevice,
+                )
             }
 
             if (s.provider == WaterProvider.TMALL && (s.voucherLoggedIn || !s.voucherDismissed)) {
@@ -174,7 +187,7 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                 if (s.devices.isNotEmpty() || (s.provider == WaterProvider.TMALL && !s.voucherLoggedIn && s.voucherDismissed)) {
                     TextButton(
                         onClick = { managing = !managing },
-                        enabled = !s.busy,
+                        enabled = !s.busy && activeTmall == null,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -208,14 +221,19 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     s.devices.forEach { device ->
+                        val isRunningThis = activeTmall != null && device.id == activeTmall.id
+                        val lockedByOther = activeTmall != null && device.id != activeTmall.id
                         PresetWaterDeviceRow(
                             device = device,
                             isTmall = s.provider == WaterProvider.TMALL,
-                            managing = managing,
+                            managing = managing && activeTmall == null,
                             busy = s.busy,
                             isProcessing = s.busy && s.processingDeviceId == device.id,
-                            cooldownSeconds = s.startSeconds,
+                            isRunning = isRunningThis,
+                            lockedByOther = lockedByOther,
+                            cooldownSeconds = cooldownForProvider,
                             onUnlock = { model.startDevice(device) },
+                            onStop = model::stopTmallDevice,
                             onDelete = { model.removeDevice(device.id) },
                         )
                     }
@@ -520,14 +538,70 @@ private fun DailyWaterVoucherStrip(
 }
 
 @Composable
+private fun ActiveQuickTmallRow(
+    device: WaterDevice,
+    busy: Boolean,
+    isProcessing: Boolean,
+    onStop: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "${device.name} · 正在接水",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = InkDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = device.address.ifBlank { "扫码解锁中，用完请点击结束用水" },
+                fontSize = 12.sp,
+                color = InkMid,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Button(
+            onClick = onStop,
+            enabled = !busy,
+            shape = RoundedCornerShape(20.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = Color.White,
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            modifier = Modifier.height(38.dp),
+        ) {
+            if (isProcessing) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+            } else {
+                Text("结束用水", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
 private fun PresetWaterDeviceRow(
     device: WaterDevice,
     isTmall: Boolean,
     managing: Boolean,
     busy: Boolean,
     isProcessing: Boolean,
+    isRunning: Boolean,
+    lockedByOther: Boolean,
     cooldownSeconds: Int,
     onUnlock: () -> Unit,
+    onStop: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Row(
@@ -544,11 +618,12 @@ private fun PresetWaterDeviceRow(
                 text = device.name,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = InkDark,
+                color = if (lockedByOther) InkGray else InkDark,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             val sub = when {
+                isRunning -> "正在接水 · 用完点右侧结束用水"
                 managing -> listOf(device.address, device.id).filter { it.isNotBlank() }.joinToString(" · ")
                 device.address.isNotBlank() -> device.address
                 else -> "设备号 ${device.id}"
@@ -556,7 +631,7 @@ private fun PresetWaterDeviceRow(
             Text(
                 text = sub,
                 fontSize = 12.sp,
-                color = InkGray,
+                color = if (isRunning) MaterialTheme.colorScheme.error else InkGray,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -566,10 +641,28 @@ private fun PresetWaterDeviceRow(
             IconButton(onClick = onDelete, enabled = !busy) {
                 Icon(Icons.Outlined.DeleteOutline, contentDescription = "移除设备", tint = MaterialTheme.colorScheme.error)
             }
+        } else if (isRunning) {
+            Button(
+                onClick = onStop,
+                enabled = !busy,
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = Color.White,
+                ),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                modifier = Modifier.height(40.dp),
+            ) {
+                if (isProcessing) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                    Text("结束用水", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         } else {
             Button(
                 onClick = onUnlock,
-                enabled = !busy && cooldownSeconds == 0,
+                enabled = !busy && !lockedByOther && cooldownSeconds == 0,
                 shape = RoundedCornerShape(20.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ServiceKind.Drinking.action,

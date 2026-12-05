@@ -1,10 +1,9 @@
 package top.kiespro.stdu.data.local
 
 import android.content.Context
-import top.kiespro.stdu.data.model.CourseChange
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import top.kiespro.stdu.data.model.CourseChange
 import java.io.File
 
 /**

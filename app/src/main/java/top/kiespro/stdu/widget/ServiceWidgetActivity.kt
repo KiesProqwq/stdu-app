@@ -9,8 +9,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -21,11 +25,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import top.kiespro.stdu.data.water.WaterStore
-import top.kiespro.stdu.ui.theme.*
-import top.kiespro.stdu.ui.water.*
-import top.kiespro.stdu.widget.service.*
 import kotlinx.coroutines.delay
+import top.kiespro.stdu.data.water.WaterStore
+import top.kiespro.stdu.ui.theme.InkDark
+import top.kiespro.stdu.ui.theme.InkGray
+import top.kiespro.stdu.ui.theme.InkMid
+import top.kiespro.stdu.ui.theme.TimetableTheme
+import top.kiespro.stdu.ui.water.*
+import top.kiespro.stdu.widget.service.ServiceWidgetBinding
+import top.kiespro.stdu.widget.service.ServiceWidgetStore
+import top.kiespro.stdu.widget.service.WidgetService
 
 class ServiceWidgetActivity : ComponentActivity() {
     private val water: WaterViewModel by viewModels()

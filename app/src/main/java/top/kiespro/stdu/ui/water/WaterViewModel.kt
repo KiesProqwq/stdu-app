@@ -6,17 +6,13 @@ import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import top.kiespro.stdu.data.water.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import top.kiespro.stdu.data.water.*
 import java.io.IOException
-import java.util.UUID
+import java.util.*
 
 data class WaterUiState(
     val provider: WaterProvider = WaterProvider.TMALL,
@@ -25,6 +21,7 @@ data class WaterUiState(
     val tmallAccount: String = "",
     val tmallDevices: List<WaterDevice> = emptyList(),
     val tmallSelectedId: String = "",
+    val activeTmallDevice: WaterDevice? = null,
     // 天猫校园每日 0.1 元饮水券（淘宝闪购 .ele.me 独立会话）
     val voucherLoggedIn: Boolean = false,
     val voucherDismissed: Boolean = false,
@@ -100,6 +97,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             tmallAccount = store.tmallAccountId(),
             tmallDevices = store.devicesTmall(),
             tmallSelectedId = store.selectedIdTmall(),
+            activeTmallDevice = store.activeTmallDevice(),
             voucherLoggedIn = voucherCookies.isNotEmpty(),
             voucherDismissed = store.isVoucherDismissed(),
             voucherClaimedToday = store.isVoucherClaimedToday(),
@@ -127,11 +125,13 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enter() {
         val claimedToday = store.isVoucherClaimedToday()
-        if (_state.value.voucherClaimedToday != claimedToday) {
+        val persistedActive = store.activeTmallDevice()
+        if (_state.value.voucherClaimedToday != claimedToday || _state.value.activeTmallDevice != persistedActive) {
             _state.update {
                 it.copy(
                     voucherClaimedToday = claimedToday,
                     voucherNote = if (claimedToday) store.voucherNote() else "",
+                    activeTmallDevice = persistedActive,
                 )
             }
         }
@@ -169,6 +169,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             tmallLoggedIn = false,
                             tmallAccount = "",
+                            activeTmallDevice = null,
                             refreshFailed = false,
                             lastQuickDevice = null,
                             message = "已清除天猫校园登录态",
@@ -663,32 +664,36 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             return message("已识别天猫校园饮水机（${parsed.code}），请先同步天猫校园登录态后再扫码开锁")
         }
         runAction(deviceId = parsed.code) {
-            if (store.controlCooldownRemaining() > 0) {
-                throw IOException("刚发送过解锁请求，请稍后再试")
+            if (_state.value.activeTmallDevice != null) {
+                throw IOException("当前有饮水机正在接水，请先点击「结束用水」")
             }
             val client = prepareTmallClient()
             val api = TmallWaterApi(client)
             val info = withContext(Dispatchers.IO) { api.deviceInfo(parsed.code) }
             validateTmallDeviceInfo(info)
+            val useCoupon = withContext(Dispatchers.IO) {
+                runCatching { api.availableCouponCount(info) > 0 }.getOrDefault(false)
+            }
 
-            store.markControlAttempt()
             try {
-                withContext(Dispatchers.IO) { api.start(info.resNo) }
+                withContext(Dispatchers.IO) { api.start(info.resNo, smartSelectCoupon = useCoupon) }
             } catch (_: java.net.SocketTimeoutException) {
                 throw IOException("解锁结果未确认，请查看饮水机状态，避免重复触发")
             }
             persistUpdatedTmallCookies(client)
 
             val saved = info.toSaved()
+            withContext(Dispatchers.IO) { store.saveActiveTmallDevice(saved) }
             val alreadyPreset = _state.value.tmallDevices.any { it.id == saved.id }
+            val couponSuffix = if (useCoupon) "（已智能选券）" else ""
             _state.update {
                 it.copy(
+                    activeTmallDevice = saved,
                     lastQuickDevice = if (alreadyPreset) null else saved,
-                    message = "「${saved.name}」已解锁，请按机器上的「出水」键接水",
+                    message = "「${saved.name}」已解锁$couponSuffix，按机器出水键接水，用完可点「结束用水」",
                     error = false,
                 )
             }
-            countdown(WaterStore.CONTROL_COOLDOWN_SECONDS, sms = false)
         }
     }
 
@@ -744,12 +749,52 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         runAction(deviceId = rawId) {
             val target = store.resolveWidgetTarget(widgetDeviceId, account)
                 ?: throw IOException("饮水账户已退出或设备已移除，请重新选择")
-            if (store.controlCooldownRemaining() > 0) {
-                throw IOException("刚发送过启动请求，请先确认饮水机状态")
-            }
             when (target.provider) {
-                WaterProvider.TMALL -> startTmallDevice(target.id, target.name)
-                WaterProvider.LIFE798 -> start798Device(target.id)
+                WaterProvider.TMALL -> {
+                    if (store.activeTmallDevice() != null) {
+                        throw IOException("当前有饮水机正在接水，请先点击「结束用水」")
+                    }
+                    startTmallDevice(target)
+                }
+                WaterProvider.LIFE798 -> {
+                    if (store.controlCooldownRemaining() > 0) {
+                        throw IOException("刚发送过启动请求，请先确认饮水机状态")
+                    }
+                    start798Device(target.id)
+                }
+            }
+        }
+    }
+
+    fun stopTmallDevice() {
+        val active = _state.value.activeTmallDevice ?: store.activeTmallDevice() ?: return
+        runAction(deviceId = active.id) {
+            val client = prepareTmallClient()
+            val api = TmallWaterApi(client)
+            try {
+                withContext(Dispatchers.IO) { api.stop(active.id) }
+                persistUpdatedTmallCookies(client)
+                withContext(Dispatchers.IO) { store.clearActiveTmallDevice() }
+                _state.update {
+                    it.copy(
+                        activeTmallDevice = null,
+                        message = "「${active.name}」已结束用水",
+                        error = false,
+                    )
+                }
+            } catch (e: MtopError) {
+                if (e.isSessionExpired) throw e
+                if (e.code == "NETWORK_ERROR") throw e
+                // Machine likely already auto-settled or stopped via physical button; release local lock.
+                persistUpdatedTmallCookies(client)
+                withContext(Dispatchers.IO) { store.clearActiveTmallDevice() }
+                _state.update {
+                    it.copy(
+                        activeTmallDevice = null,
+                        message = "「${active.name}」已结束（${e.human()}）",
+                        error = false,
+                    )
+                }
             }
         }
     }
@@ -787,22 +832,33 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         if (!info.canUse) throw IOException("饮水机当前不可用，请稍后再试")
     }
 
-    private suspend fun startTmallDevice(resNo: String, displayName: String) {
+    private suspend fun startTmallDevice(target: WaterDevice) {
+        val resNo = target.id
         val client = prepareTmallClient()
         val api = TmallWaterApi(client)
         val info = withContext(Dispatchers.IO) { runCatching { api.deviceInfo(resNo) }.getOrNull() }
         if (info != null) validateTmallDeviceInfo(info)
+        val useCoupon = if (info != null) {
+            withContext(Dispatchers.IO) { runCatching { api.availableCouponCount(info) > 0 }.getOrDefault(false) }
+        } else false
 
-        store.markControlAttempt()
         try {
-            withContext(Dispatchers.IO) { api.start(resNo) }
+            withContext(Dispatchers.IO) { api.start(resNo, smartSelectCoupon = useCoupon) }
         } catch (_: java.net.SocketTimeoutException) {
             throw IOException("解锁结果未确认，请查看饮水机状态，避免重复触发")
         }
         persistUpdatedTmallCookies(client)
-        val label = info?.name?.takeIf { it.isNotBlank() } ?: displayName
-        _state.update { it.copy(lastQuickDevice = null, message = "「$label」已解锁，请按机器上的「出水」键接水", error = false) }
-        countdown(WaterStore.CONTROL_COOLDOWN_SECONDS, sms = false)
+        val active = info?.toSaved() ?: target
+        withContext(Dispatchers.IO) { store.saveActiveTmallDevice(active) }
+        val couponSuffix = if (useCoupon) "（已智能选券）" else ""
+        _state.update {
+            it.copy(
+                activeTmallDevice = active,
+                lastQuickDevice = null,
+                message = "「${active.name}」已解锁$couponSuffix，按机器出水键接水，用完可点「结束用水」",
+                error = false,
+            )
+        }
     }
 
     private suspend fun start798Device(id: String) {
@@ -842,7 +898,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     private fun handleTmallExpired() {
         store.clearTmallSession()
         tmallCookies.clear()
-        _state.update { it.copy(tmallLoggedIn = false, tmallAccount = "") }
+        _state.update { it.copy(tmallLoggedIn = false, tmallAccount = "", activeTmallDevice = null) }
     }
 
     private fun handle798Expired() {

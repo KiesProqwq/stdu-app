@@ -5,9 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.Login
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,12 +24,15 @@ import top.kiespro.stdu.BuildConfig
 import top.kiespro.stdu.R
 import top.kiespro.stdu.ui.MainUiState
 import top.kiespro.stdu.ui.MainViewModel
-import top.kiespro.stdu.ui.water.*
 import top.kiespro.stdu.ui.theme.*
+import top.kiespro.stdu.ui.water.WaterLogin
+import top.kiespro.stdu.ui.water.WaterProviderSelector
+import top.kiespro.stdu.ui.water.WaterUiState
+import top.kiespro.stdu.ui.water.WaterViewModel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
+import java.util.*
 
 @Composable
 internal fun LoadingHint(text: String) {

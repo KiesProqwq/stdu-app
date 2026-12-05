@@ -4,28 +4,28 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.runtime.saveable.rememberSaveable
 import top.kiespro.stdu.data.local.AppSettings
-import top.kiespro.stdu.ui.MainViewModel
-import java.time.LocalDate
 import top.kiespro.stdu.data.model.PeriodProfile
 import top.kiespro.stdu.data.model.PeriodTime
 import top.kiespro.stdu.data.model.STDU_CAMPUSES
 import top.kiespro.stdu.data.model.defaultPeriodTimes
+import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.theme.*
+import java.time.LocalDate
 
 private val TIME_REGEX = Regex("""^([01]?\d|2[0-3]):([0-5]\d)$""")
 

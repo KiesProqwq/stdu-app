@@ -13,7 +13,9 @@ import android.view.View
 import android.widget.RemoteViews
 import top.kiespro.stdu.R
 import top.kiespro.stdu.data.water.WaterStore
-import top.kiespro.stdu.widget.service.*
+import top.kiespro.stdu.widget.service.ServiceWidgetStore
+import top.kiespro.stdu.widget.service.WidgetOperation
+import top.kiespro.stdu.widget.service.WidgetService
 
 abstract class ServiceWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =

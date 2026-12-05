@@ -1,25 +1,15 @@
 package top.kiespro.stdu.ui.discover
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,13 +28,11 @@ import top.kiespro.stdu.data.model.CourseChange
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.stats.StatsContent
 import top.kiespro.stdu.ui.theme.InkDark
-import top.kiespro.stdu.ui.theme.IsDark
 import top.kiespro.stdu.ui.theme.InkGray
-import top.kiespro.stdu.ui.theme.InkMid
+import top.kiespro.stdu.ui.theme.IsDark
 import top.kiespro.stdu.ui.theme.appBackground
 import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.*
 
 /** 卡片底色：与统计区包裹框一致 */
 private val CARD: Color get() = if (IsDark) Color(0xFF1C1C20) else Color(0xFFFFFFFF)

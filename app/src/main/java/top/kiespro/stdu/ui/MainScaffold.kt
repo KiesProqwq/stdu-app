@@ -14,40 +14,16 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Widgets
-import top.kiespro.stdu.ui.misc.MiscScreen
-import top.kiespro.stdu.ui.misc.MiscViewModel
-import top.kiespro.stdu.ui.service.ServiceScreen
-import top.kiespro.stdu.ui.water.WaterViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -70,21 +46,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import top.kiespro.stdu.ui.glass.DampedDragAnimation
-import top.kiespro.stdu.ui.glass.GlassElevation
-import top.kiespro.stdu.ui.glass.liquidGlassSurface
-import top.kiespro.stdu.ui.glass.InteractiveHighlight
-import top.kiespro.stdu.ui.profile.ProfileScreen
-import top.kiespro.stdu.ui.navigation.LocalPredictiveBack
-import top.kiespro.stdu.ui.navigation.LocalPageActive
-import top.kiespro.stdu.ui.schedule.ScheduleScreen
-import top.kiespro.stdu.ui.theme.BarCenterVeil
-import top.kiespro.stdu.ui.theme.BarScrim
-import top.kiespro.stdu.ui.theme.BarTopGlint
-import top.kiespro.stdu.ui.theme.BrandGreen
-import top.kiespro.stdu.ui.theme.IsDark
-import top.kiespro.stdu.ui.theme.SageBg
-import top.kiespro.stdu.ui.theme.appBackground
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -96,6 +58,22 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.launch
+import top.kiespro.stdu.ui.glass.DampedDragAnimation
+import top.kiespro.stdu.ui.glass.GlassElevation
+import top.kiespro.stdu.ui.glass.InteractiveHighlight
+import top.kiespro.stdu.ui.glass.liquidGlassSurface
+import top.kiespro.stdu.ui.misc.MiscScreen
+import top.kiespro.stdu.ui.misc.MiscViewModel
+import top.kiespro.stdu.ui.navigation.LocalPageActive
+import top.kiespro.stdu.ui.navigation.LocalPredictiveBack
+import top.kiespro.stdu.ui.profile.ProfileScreen
+import top.kiespro.stdu.ui.schedule.ScheduleScreen
+import top.kiespro.stdu.ui.service.ServiceScreen
+import top.kiespro.stdu.ui.theme.BarCenterVeil
+import top.kiespro.stdu.ui.theme.BarScrim
+import top.kiespro.stdu.ui.theme.BarTopGlint
+import top.kiespro.stdu.ui.theme.appBackground
+import top.kiespro.stdu.ui.water.WaterViewModel
 import kotlin.math.abs
 import kotlin.math.sign
 
@@ -184,9 +162,18 @@ fun MainScaffold(viewModel: MainViewModel) {
         }
     }
 
-    // 检查更新：冷启动在后台静默查一次（12 小时内不重复），命中就弹窗
+    // 检查更新：每次打开/回到前台都检查更新（仅在「推迟 12 小时」期内跳过）
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(Unit) { viewModel.autoCheckUpdate() }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                viewModel.autoCheckUpdate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     state.updateAvailable?.let { info ->
         top.kiespro.stdu.ui.update.UpdateDialog(
             info = info,
@@ -194,7 +181,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                 top.kiespro.stdu.ui.update.openUpdateUrl(context, url)
             },
             onLater = { viewModel.dismissUpdatePrompt() },
-            onSkipVersion = { viewModel.skipUpdateVersion(info.version) },
+            onSnooze12Hours = { viewModel.snoozeUpdate12Hours() },
         )
     }
 }

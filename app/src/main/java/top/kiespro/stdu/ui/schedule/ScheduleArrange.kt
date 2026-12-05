@@ -1,26 +1,10 @@
 package top.kiespro.stdu.ui.schedule
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -45,14 +29,7 @@ import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.CustomCourse
 import top.kiespro.stdu.data.model.PeriodTime
-import top.kiespro.stdu.ui.theme.BrandGreen
-import top.kiespro.stdu.ui.theme.GlassControlColor
-import top.kiespro.stdu.ui.theme.GlassEdge
-import top.kiespro.stdu.ui.theme.IsDark
-import top.kiespro.stdu.ui.theme.InkDark
-import top.kiespro.stdu.ui.theme.InkGray
-import top.kiespro.stdu.ui.theme.InkMid
-import top.kiespro.stdu.ui.theme.SheetColor
+import top.kiespro.stdu.ui.theme.*
 
 /**
  * 画布排课模式（对照 demo 的方案 A）。
