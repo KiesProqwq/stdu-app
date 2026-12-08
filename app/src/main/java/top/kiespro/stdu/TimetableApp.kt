@@ -6,8 +6,11 @@ import androidx.work.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import top.kiespro.stdu.data.ScheduleRepository
 import top.kiespro.stdu.data.StduAcademicClient
+import top.kiespro.stdu.data.StduCardClient
 import top.kiespro.stdu.data.StduLibraryClient
+import top.kiespro.stdu.data.StduOutingClient
 import top.kiespro.stdu.data.local.*
+import top.kiespro.stdu.data.update.AppApkDownloader
 import top.kiespro.stdu.data.xuexitong.XuexitongRepository
 import java.time.Duration
 
@@ -18,12 +21,17 @@ class AppContainer(context: Context) {
     val cache = ScheduleCache(appContext)
     val gradesCache = GradesCache(appContext)
     val libraryStatsCache = LibraryStatsCache(appContext)
+    val campusCardStore = CampusCardStore(appContext)
+    val outingStore = OutingStore(appContext)
     val changes = CourseChangeStore(appContext)
     val notes = CourseNoteStore(appContext)
     val academicClient = StduAcademicClient()
     val libraryClient = StduLibraryClient(sharedClientProvider = academicClient::sessionClientFor)
+    val cardClient = StduCardClient(sharedClientProvider = academicClient::sessionClientFor)
+    val outingClient = StduOutingClient(sharedClientProvider = academicClient::sessionClientFor)
     val repository = ScheduleRepository(appContext, settings, cache, changes, academicClient)
     val xuexitong = XuexitongRepository(appContext)
+    val apkDownloader = AppApkDownloader(appContext)
     // 展示本进程内最近的后台同步结果，不改变原任务或持久化结构。
     val backgroundSyncError = MutableStateFlow<String?>(null)
 }

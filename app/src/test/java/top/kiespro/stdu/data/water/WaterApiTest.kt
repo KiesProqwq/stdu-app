@@ -243,9 +243,20 @@ class WaterApiTest {
         assertEquals(250, info.maxOutWaterAmount)
         server.takeRequest()
 
-        reply("""{"ret":["SUCCESS::调用成功"],"data":{"data":{"response":{"canUseList":[{"activityInstanceId":"c1"}]}}}}""")
-        assertEquals(1, tmall.availableCouponCount(info))
+        reply(
+            """{"ret":["SUCCESS::调用成功"],"data":{"data":{"response":{"canUseList":[{
+                "activityInstanceId":"inst_1","activityId":"act_1","activityName":"0.1元饮水使用券",
+                "activityBizCode":"BIZ_WATER","activitySourceType":"SRC","outActivityInstanceId":"out_1",
+                "toolCode":"TOOL","activityCouponReverseType":"EXCHANGE_COUPON","exchangeType":"FIXED_AMOUNT",
+                "userPayAmount":10,"userPayAmountYuan":"0.1","singleDiscountMoney":200,"singleDiscountMoneyYuan":"2"
+            }]}}}}""",
+        )
+        val coupons = tmall.fetchUsableCoupons(info)
+        assertEquals(1, coupons.size)
+        assertTrue(coupons[0].isExchange)
+        assertEquals("0.1元饮水使用券", coupons[0].name)
         val couponReq = server.takeRequest()
+        assertEquals(MtopClient.FRONT_APP_VER, couponReq.getHeader("front-app-ver"))
         assertTrue(couponReq.path!!.startsWith("/h5/${TmallWaterApi.API_WATER_COUPON_LIST}/1.0/?"))
         val couponData = JSONObject(couponReq.requestUrl!!.queryParameter("data")!!)
         assertEquals("WATER_COUPON_INSTANCE_LIST", couponData.getString("requestType"))
@@ -256,18 +267,27 @@ class WaterApiTest {
         assertEquals(250, innerJson.getInt("maxOutWaterAmount"))
 
         reply("""{"ret":["SUCCESS::调用成功"],"data":{"isvOrderId":"o1","shareServiceInfoId":"s1"}}""")
-        tmall.start(info.resNo, smartSelectCoupon = true)
+        tmall.start(info.resNo, source = "", promotionDetail = coupons[0].promotionDetail)
         val startReq = server.takeRequest()
+        assertEquals(MtopClient.FRONT_APP_VER, startReq.getHeader("front-app-ver"))
         val startData = JSONObject(startReq.requestUrl!!.queryParameter("data")!!)
         assertEquals("630102040", startData.getString("deviceId"))
-        assertTrue(startData.getBoolean("smartSelectCoupon"))
-        assertEquals("FAST_START", startData.getString("deviceConsumeSourceStr"))
+        assertFalse(startData.has("deviceConsumeSourceStr"))
+        val promoArr = org.json.JSONArray(startData.getString("promotionDetailDTOListStr"))
+        assertEquals(1, promoArr.length())
+        val promo = promoArr.getJSONObject(0)
+        assertEquals("inst_1", promo.getString("promotionInstanceId"))
+        assertEquals("act_1", promo.getString("promotionActivityId"))
+        assertEquals(10L, promo.getLong("promotionFee"))
+        assertEquals("EXCHANGE_COUPON", promo.getString("couponReverseType"))
+        assertEquals("FIXED_AMOUNT", promo.getString("exchangeType"))
 
-        // Without coupon, smartSelectCoupon is omitted
+        // Without coupon, neither promotionDetailDTOListStr nor smartSelectCoupon is sent
         reply("""{"ret":["SUCCESS::调用成功"],"data":{"isvOrderId":"o2","shareServiceInfoId":"s2"}}""")
         tmall.start(info.resNo, smartSelectCoupon = false)
         val startNoCouponData = JSONObject(server.takeRequest().requestUrl!!.queryParameter("data")!!)
         assertFalse(startNoCouponData.has("smartSelectCoupon"))
+        assertFalse(startNoCouponData.has("promotionDetailDTOListStr"))
 
         // Stop matches official H5 payload {"deviceId": resNo}
         reply("""{"ret":["SUCCESS::调用成功"],"data":{}}""")

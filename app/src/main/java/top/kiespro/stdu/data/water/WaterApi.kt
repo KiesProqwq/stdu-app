@@ -69,6 +69,13 @@ data class StartResult(
     val raw: String,
 )
 
+data class WaterCoupon(
+    val instanceId: String,
+    val name: String,
+    val isExchange: Boolean,
+    val promotionDetail: Map<String, Any?>,
+)
+
 /** Protocol adapted from lmc2007/TMallKey (MIT); see THIRD_PARTY_NOTICES.md. */
 class TmallWaterApi(private val client: MtopClient) {
 
@@ -121,10 +128,10 @@ class TmallWaterApi(private val client: MtopClient) {
     }
 
     /**
-     * Checks whether the user currently holds any usable water coupon for this machine
-     * via `mtop.tmall.campus.share.water.coupon.list.get` (same check as official H5 page).
+     * Fetches usable water coupons for this machine via `mtop.tmall.campus.share.water.coupon.list.get`
+     * and converts each item into the exact `promotionDetailDTOListStr` entry used by official H5 `en(e)`.
      */
-    fun availableCouponCount(info: WaterDeviceInfo): Int {
+    fun fetchUsableCoupons(info: WaterDeviceInfo): List<WaterCoupon> {
         val inner = linkedMapOf<String, Any?>(
             "businessType" to BUSINESS_TYPE,
             "orderTypeCode" to "SERVICE_ORDER",
@@ -144,21 +151,37 @@ class TmallWaterApi(private val client: MtopClient) {
             ),
         )
         val rootData = JSONObject(body).optJSONObject("data")
-        val response = rootData?.optJSONObject("data")?.optJSONObject("response")
-            ?: rootData?.optJSONObject("response")
-        return response?.optJSONArray("canUseList")?.length() ?: 0
+        val innerData = rootData?.optJSONObject("data")
+        val canUse = innerData?.optJSONObject("response")?.optJSONArray("canUseList")
+            ?: rootData?.optJSONObject("response")?.optJSONArray("canUseList")
+            ?: innerData?.optJSONArray("canUseList")
+            ?: rootData?.optJSONArray("canUseList")
+            ?: return emptyList()
+
+        return buildList {
+            for (i in 0 until canUse.length()) {
+                val item = canUse.optJSONObject(i) ?: continue
+                add(parseCoupon(item))
+            }
+        }
     }
 
     fun start(
         resNo: String,
         source: String = "FAST_START",
         smartSelectCoupon: Boolean = false,
+        promotionDetail: Map<String, Any?>? = null,
     ): StartResult {
         val payload = linkedMapOf<String, Any?>(
             "deviceId" to resNo,
             "paymentChannel" to PAYMENT_CHANNEL,
         )
-        if (smartSelectCoupon) payload["smartSelectCoupon"] = true
+        when {
+            promotionDetail != null && promotionDetail.isNotEmpty() ->
+                payload["promotionDetailDTOListStr"] = WaterJson.stringify(listOf(promotionDetail))
+            smartSelectCoupon ->
+                payload["smartSelectCoupon"] = true
+        }
         if (source.isNotBlank()) payload["deviceConsumeSourceStr"] = source
         val body = client.call(API_WATER_START, payload)
         val data = JSONObject(body).optJSONObject("data")
@@ -167,6 +190,61 @@ class TmallWaterApi(private val client: MtopClient) {
             serviceInfoId = data?.optString("shareServiceInfoId").orEmpty(),
             raw = body,
         )
+    }
+
+    private fun parseCoupon(e: JSONObject): WaterCoupon {
+        val reverseType = optNonNull(e, "activityCouponReverseType") as? String
+        val isExchange = reverseType == "EXCHANGE_COUPON"
+        val detail = linkedMapOf<String, Any?>()
+        fun putIfPresent(dstKey: String, value: Any?) {
+            if (value != null && value !== JSONObject.NULL) detail[dstKey] = value
+        }
+        putIfPresent("activitySourceType", optNonNull(e, "activitySourceType"))
+        putIfPresent("outActivityInstanceId", optNonNull(e, "outActivityInstanceId"))
+        putIfPresent("promotionActivityId", optNonNull(e, "activityId"))
+        putIfPresent("promotionBizCode", optNonNull(e, "activityBizCode"))
+        putIfPresent("promotionFee", if (isExchange) calcExchangePromotionFeeFen(e) else optNonNull(e, "couponStartFee"))
+        putIfPresent("promotionInstanceId", optNonNull(e, "activityInstanceId"))
+        putIfPresent("promotionName", optNonNull(e, "activityName"))
+        putIfPresent("promotionTool", optNonNull(e, "toolCode"))
+        if (isExchange) {
+            putIfPresent("couponReverseType", reverseType)
+            putIfPresent("exchangeType", optNonNull(e, "exchangeType"))
+            putIfPresent("userPayAmount", optNonNull(e, "userPayAmount"))
+            putIfPresent("userPayAmountYuan", optNonNull(e, "userPayAmountYuan"))
+            putIfPresent("singleDiscountMoney", optNonNull(e, "singleDiscountMoney"))
+            putIfPresent("singleDiscountMoneyYuan", optNonNull(e, "singleDiscountMoneyYuan"))
+        }
+        return WaterCoupon(
+            instanceId = e.optString("activityInstanceId"),
+            name = e.optString("activityName").ifBlank { "饮水券" },
+            isExchange = isExchange,
+            promotionDetail = detail,
+        )
+    }
+
+    private fun optNonNull(obj: JSONObject, key: String): Any? =
+        if (!obj.has(key) || obj.isNull(key)) null else obj.opt(key)
+
+    /** Port of module 80357 `bl(e)` for EXCHANGE_COUPON promotionFee (in fen). */
+    private fun calcExchangePromotionFeeFen(e: JSONObject): Long {
+        if (e.optString("exchangeType") == "ALL_FREE") return 0L
+        fun yuanToFen(key: String): Long? {
+            val raw = optNonNull(e, key)?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val v = raw.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+            return Math.round(v * 100.0)
+        }
+        fun rawFen(key: String): Long? {
+            val raw = optNonNull(e, key)?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val v = raw.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+            return Math.round(v)
+        }
+        return yuanToFen("userPayAmountYuan")
+            ?: rawFen("userPayAmount")
+            ?: yuanToFen("displayStartFee")
+            ?: yuanToFen("couponStartFeeYuan")
+            ?: rawFen("couponStartFee")
+            ?: 1L
     }
 
     /** Stops active drinking session (`mtop.tmall.campus.share.applet.device.water.stop`, official payload `{"deviceId": resNo}`). */

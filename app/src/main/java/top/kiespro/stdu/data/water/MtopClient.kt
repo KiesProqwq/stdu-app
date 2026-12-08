@@ -135,6 +135,7 @@ class MtopClient(
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Referer", "https://share.confong.cn/")
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("front-app-ver", FRONT_APP_VER)
                 if (cookies.isNotEmpty()) setRequestProperty("Cookie", cookieHeader())
             }
         } catch (e: Throwable) {
@@ -185,6 +186,7 @@ class MtopClient(
     companion object {
         const val APP_KEY = "12574478"
         const val CONFONG_DOMAIN = "confong.cn"
+        const val FRONT_APP_VER = "1.1.0"
         private const val GATEWAY_PREFIX = "https://h5api.m.taobao.com/h5/"
         private const val TOKEN_COOKIE = "_m_h5_tk"
         const val USER_AGENT =

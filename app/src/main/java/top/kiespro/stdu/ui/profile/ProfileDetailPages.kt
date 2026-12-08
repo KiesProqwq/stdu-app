@@ -102,6 +102,8 @@ internal fun AboutPage(
     state: MainUiState,
     onCheckUpdate: () -> Unit,
     onOpenUpdate: (top.kiespro.stdu.data.update.UpdateInfo) -> Unit,
+    onCheckTmcampusUpdate: () -> Unit,
+    onOpenTmcampusUpdate: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,9 +117,24 @@ internal fun AboutPage(
         hint = state.updateHint,
         hintError = state.updateHintError,
         onCheck = {
-            // 已经查到新版本时再点一次，是「去看更新内容」而不是重新检查
+            // 已经查到新版本时再点一次，打开应用内更新弹窗而不是重新检查
             val found = state.updateAvailable
             if (found != null) onOpenUpdate(found) else onCheckUpdate()
+        },
+    )
+    top.kiespro.stdu.ui.update.TmcampusUpdateRow(
+        checking = state.tmcampusChecking,
+        installedVersion = state.tmcampusInstalledVersion,
+        latest = state.tmcampusUpdate,
+        hint = state.tmcampusHint,
+        hintError = state.tmcampusHintError,
+        onCheckOrOpen = {
+            val found = state.tmcampusUpdate
+            if (found != null && found.status != top.kiespro.stdu.data.update.TmcampusUpdateStatus.UP_TO_DATE) {
+                onOpenTmcampusUpdate()
+            } else {
+                onCheckTmcampusUpdate()
+            }
         },
     )
     SettingsSection { SettingsItem("开源许可", Icons.Outlined.Description, onClick = openLicenses) }

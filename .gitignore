@@ -9,6 +9,7 @@ water.properties
 reference/
 .workbuddy/
 *.apk
+*.zip
 cache_tmp.json
 _patch*.py
 _del.py

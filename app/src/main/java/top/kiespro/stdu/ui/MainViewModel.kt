@@ -65,6 +65,17 @@ data class MainUiState(
     val updateHint: String? = null,
     /** 一次性提示是否为错误色 */
     val updateHintError: Boolean = false,
+    /** 正在检查天猫校园配套版更新 */
+    val tmcampusChecking: Boolean = false,
+    /** 本机已安装的天猫校园版本号（通过 PackageManager 读取） */
+    val tmcampusInstalledVersion: String? = null,
+    /** 天猫校园配套版远端比对结果 */
+    val tmcampusUpdate: top.kiespro.stdu.data.update.TmcampusUpdateInfo? = null,
+    /** 是否展示天猫校园配套版下载弹窗 */
+    val tmcampusDialogVisible: Boolean = false,
+    /** 天猫校园检查更新一次性提示（显示在关于页） */
+    val tmcampusHint: String? = null,
+    val tmcampusHintError: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -74,12 +85,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(MainUiState())
     val state: StateFlow<MainUiState> = _state.asStateFlow()
 
+    val apkDownloadState: StateFlow<top.kiespro.stdu.data.update.ApkDownloadState>
+        get() = container.apkDownloader.state
+
     private val today: LocalDate = TermCalculator.today()
     private var manualTermSelection = false
 
     init {
         bootstrap()
         observeStoredSettings()
+        refreshInstalledTmcampus()
         viewModelScope.launch {
             container.backgroundSyncError.collect { error ->
                 _state.update { it.copy(backgroundSyncError = error) }
@@ -410,9 +425,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             container.settings.logout()
             container.cache.clear()
             container.gradesCache.clear()
+            container.campusCardStore.clearCache()
+            container.outingStore.clearRecords()
             if (prevAccount.isNotBlank()) {
                 container.academicClient.invalidateSession(prevAccount)
                 container.libraryClient.invalidateSessions(prevAccount)
+                container.cardClient.invalidateSessions(prevAccount)
+                container.outingClient.invalidateSessions(prevAccount)
             }
             _state.update {
                 MainUiState(
@@ -745,13 +764,126 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 关掉更新弹窗（「以后再说」），不记住任何东西，下次打开仍会提示 */
-    fun dismissUpdatePrompt() = _state.update { it.copy(updateAvailable = null) }
+    fun dismissUpdatePrompt() {
+        _state.update { it.copy(updateAvailable = null) }
+        container.apkDownloader.resetIfFinished()
+    }
 
     /** 用户选择「推迟 12 小时」：12 小时内不再自动弹窗，手动点「检查更新」仍会弹出 */
     fun snoozeUpdate12Hours() {
         _state.update { it.copy(updateAvailable = null) }
+        container.apkDownloader.resetIfFinished()
         val until = System.currentTimeMillis() + UPDATE_SNOOZE_MS
         viewModelScope.launch { runCatching { container.settings.setUpdateSnoozeUntil(until) } }
+    }
+
+    /** 重新打开已发现的新版本弹窗（关于页点击「更新」时使用） */
+    fun showAppUpdateDialog(info: top.kiespro.stdu.data.update.UpdateInfo) {
+        _state.update { it.copy(updateAvailable = info) }
+    }
+
+    /** 应用内下载铁大通主程序安装包 */
+    fun startAppApkDownload(info: top.kiespro.stdu.data.update.UpdateInfo, url: String) {
+        container.apkDownloader.startDownload(
+            targetId = top.kiespro.stdu.data.update.AppApkDownloader.TARGET_APP,
+            label = "铁大通 ${info.version}",
+            url = url,
+            fileName = info.apkFileName,
+            expectedSha256 = info.sha256,
+        )
+    }
+
+    /** 应用内下载天猫校园配套版安装包 */
+    fun startTmcampusApkDownload(info: top.kiespro.stdu.data.update.TmcampusUpdateInfo, url: String) {
+        container.apkDownloader.startDownload(
+            targetId = top.kiespro.stdu.data.update.AppApkDownloader.TARGET_TMCAMPUS,
+            label = "${info.name} ${info.remoteVersion}",
+            url = url,
+            fileName = info.fileName,
+            expectedSha256 = null,
+        )
+    }
+
+    fun cancelApkDownload() = container.apkDownloader.cancel()
+
+    fun installDownloadedApk(context: android.content.Context) {
+        container.apkDownloader.triggerInstall(context)
+    }
+
+    fun resumePendingInstall(context: android.content.Context) {
+        container.apkDownloader.resumePendingInstallIfPermitted(context)
+    }
+
+    /** 刷新本机已安装的天猫校园版本号（例如用户刚安装完返回前台时立即同步状态） */
+    fun refreshInstalledTmcampus() {
+        val installed = top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
+        _state.update { st ->
+            val updatedInfo = st.tmcampusUpdate?.let { old ->
+                val installedVer = installed.versionName?.let(top.kiespro.stdu.data.update.UpdateChecker::normalizeVersion)
+                    ?.takeIf { it.isNotBlank() }
+                val newStatus = when {
+                    !installed.installed || installedVer == null ->
+                        top.kiespro.stdu.data.update.TmcampusUpdateStatus.NOT_INSTALLED
+                    top.kiespro.stdu.data.update.UpdateChecker.isNewer(old.remoteVersion, installedVer) ->
+                        top.kiespro.stdu.data.update.TmcampusUpdateStatus.OUTDATED
+                    else ->
+                        top.kiespro.stdu.data.update.TmcampusUpdateStatus.UP_TO_DATE
+                }
+                old.copy(installedVersion = installed.versionName, status = newStatus)
+            }
+            st.copy(
+                tmcampusInstalledVersion = installed.versionName,
+                tmcampusUpdate = updatedInfo,
+            )
+        }
+    }
+
+    /** 检查天猫校园饮水配套版更新，并与本机已安装的 com.tmall.campus.and 版本比对 */
+    fun checkTmcampusUpdate(manual: Boolean = false) {
+        if (_state.value.tmcampusChecking) return
+        _state.update { it.copy(tmcampusChecking = true, tmcampusHint = if (manual) null else it.tmcampusHint) }
+        viewModelScope.launch {
+            val checker = top.kiespro.stdu.data.update.TmcampusUpdateChecker()
+            val result = checker.check(getApplication())
+            val info = result.getOrNull()
+            _state.update { st ->
+                if (info == null) {
+                    st.copy(
+                        tmcampusChecking = false,
+                        tmcampusHint = if (manual) "检查天猫校园更新失败，请检查网络后重试" else st.tmcampusHint,
+                        tmcampusHintError = manual,
+                    )
+                } else {
+                    val hint = when {
+                        !manual -> st.tmcampusHint
+                        info.status == top.kiespro.stdu.data.update.TmcampusUpdateStatus.UP_TO_DATE ->
+                            "本机已装 ${info.installedVersion ?: info.remoteVersion}，已是最新配套版"
+                        else -> null
+                    }
+                    st.copy(
+                        tmcampusChecking = false,
+                        tmcampusInstalledVersion = info.installedVersion,
+                        tmcampusUpdate = info,
+                        tmcampusDialogVisible = manual && info.status != top.kiespro.stdu.data.update.TmcampusUpdateStatus.UP_TO_DATE,
+                        tmcampusHint = hint,
+                        tmcampusHintError = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun openTmcampusUpdateDialog() {
+        if (_state.value.tmcampusUpdate != null) {
+            _state.update { it.copy(tmcampusDialogVisible = true) }
+        } else {
+            checkTmcampusUpdate(manual = true)
+        }
+    }
+
+    fun dismissTmcampusDialog() {
+        _state.update { it.copy(tmcampusDialogVisible = false) }
+        container.apkDownloader.resetIfFinished()
     }
 
     /** 每次打开应用进入前台时自动检查更新（仅在「推迟 12 小时」有效期内跳过） */

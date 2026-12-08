@@ -58,6 +58,9 @@ import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.launch
+import top.kiespro.stdu.ui.card.CampusCardViewModel
+import top.kiespro.stdu.ui.card.IdentityQrDialog
+import top.kiespro.stdu.ui.outing.OutingViewModel
 import top.kiespro.stdu.ui.glass.DampedDragAnimation
 import top.kiespro.stdu.ui.glass.GlassElevation
 import top.kiespro.stdu.ui.glass.InteractiveHighlight
@@ -101,14 +104,23 @@ val LocalTabPressScale = staticCompositionLocalOf<() -> Float> { { 1f } }
 /** 画布排课模式开关：开启时底栏让位，把底部空间还给排课表单 */
 val LocalArrangeMode = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
+/** 全局随时调取全屏门禁身份码弹窗 */
+val LocalOpenIdentityQr = staticCompositionLocalOf<() -> Unit> { {} }
+
 /** 主框架：内容 + 悬浮液态玻璃底栏（backdrop 实时折射课程内容） */
 @Composable
 fun MainScaffold(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val waterModel: WaterViewModel = viewModel()
     val miscModel: MiscViewModel = viewModel()
+    val cardModel: CampusCardViewModel = viewModel()
+    val outingModel: OutingViewModel = viewModel()
     val xuexitongModel: top.kiespro.stdu.ui.xuexitong.XuexitongViewModel = viewModel()
     top.kiespro.stdu.ui.xuexitong.XuexitongNotificationPermissionEffect(xuexitongModel)
+    LaunchedEffect(state.settings.account) {
+        cardModel.hydrateForAccount(state.settings.account)
+    }
+    var showIdentityQr by remember { mutableStateOf(false) }
     val tabStateHolder = rememberSaveableStateHolder()
     val backdrop = rememberLayerBackdrop()
     // 画布排课模式：底栏让位，否则会压住底部的排课表单（demo 也是这么处理的）
@@ -131,10 +143,15 @@ fun MainScaffold(viewModel: MainViewModel) {
                 label = "tab",
             ) { tab ->
                 tabStateHolder.SaveableStateProvider(tab) {
-                    CompositionLocalProvider(LocalPredictiveBack provides state.settings.predictiveBack, LocalPageActive provides (tab == state.selectedTab), LocalArrangeMode provides { on: Boolean -> arrangeActive = on }) {
+                    CompositionLocalProvider(
+                        LocalPredictiveBack provides state.settings.predictiveBack,
+                        LocalPageActive provides (tab == state.selectedTab),
+                        LocalArrangeMode provides { on: Boolean -> arrangeActive = on },
+                        LocalOpenIdentityQr provides { showIdentityQr = true },
+                    ) {
                     when (tab) {
                         1 -> ServiceScreen(waterModel)
-                        2 -> MiscScreen(viewModel, miscModel)
+                        2 -> MiscScreen(viewModel, miscModel, cardModel, outingModel)
                         3 -> ProfileScreen(viewModel, waterModel, xuexitongModel)
                         else -> ScheduleScreen(viewModel, xuexitongModel)
                     }
@@ -164,24 +181,63 @@ fun MainScaffold(viewModel: MainViewModel) {
 
     // 检查更新：每次打开/回到前台都检查更新（仅在「推迟 12 小时」期内跳过）
     val context = androidx.compose.ui.platform.LocalContext.current
+    val downloadState by viewModel.apkDownloadState.collectAsStateWithLifecycle()
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
-                viewModel.autoCheckUpdate()
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> viewModel.autoCheckUpdate()
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    viewModel.resumePendingInstall(context)
+                    viewModel.refreshInstalledTmcampus()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
+    // 应用内下载完成且尚未拉起过安装器时，自动调起系统安装界面
+    LaunchedEffect(downloadState) {
+        val ready = downloadState as? top.kiespro.stdu.data.update.ApkDownloadState.ReadyToInstall
+        if (ready != null && !ready.autoLaunched) {
+            viewModel.installDownloadedApk(context)
+        }
+    }
+
     state.updateAvailable?.let { info ->
         top.kiespro.stdu.ui.update.UpdateDialog(
             info = info,
-            onDownloadUrl = { url ->
-                top.kiespro.stdu.ui.update.openUpdateUrl(context, url)
-            },
+            downloadState = downloadState,
+            onStartDownload = { url -> viewModel.startAppApkDownload(info, url) },
+            onCancelDownload = { viewModel.cancelApkDownload() },
+            onInstallReady = { viewModel.installDownloadedApk(context) },
+            onOpenBrowser = { url -> top.kiespro.stdu.ui.update.openUpdateUrl(context, url) },
             onLater = { viewModel.dismissUpdatePrompt() },
             onSnooze12Hours = { viewModel.snoozeUpdate12Hours() },
+        )
+    }
+
+    if (state.tmcampusDialogVisible) {
+        state.tmcampusUpdate?.let { tmInfo ->
+            top.kiespro.stdu.ui.update.TmcampusUpdateDialog(
+                info = tmInfo,
+                downloadState = downloadState,
+                onStartDownload = { url -> viewModel.startTmcampusApkDownload(tmInfo, url) },
+                onCancelDownload = { viewModel.cancelApkDownload() },
+                onInstallReady = { viewModel.installDownloadedApk(context) },
+                onOpenBrowser = { url -> top.kiespro.stdu.ui.update.openUpdateUrl(context, url) },
+                onDismiss = { viewModel.dismissTmcampusDialog() },
+            )
+        }
+    }
+    if (showIdentityQr) {
+        IdentityQrDialog(
+            cardViewModel = cardModel,
+            fallbackAccount = state.settings.account,
+            fallbackName = state.schedule?.student?.name.orEmpty(),
+            onDismiss = { showIdentityQr = false },
         )
     }
 }

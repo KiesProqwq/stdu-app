@@ -531,7 +531,7 @@ private fun processCameraFrame(
  * 2. Downsampled Bitmap + 48px white quiet-zone border (fixes tight screenshot crops with no margin)
  * 3. Color-inverted Bitmap + quiet-zone border (fixes dark-mode / white-on-black QR codes)
  */
-private suspend fun decodeQrFromUri(context: Context, uri: Uri): String? {
+internal suspend fun decodeQrFromUri(context: Context, uri: Uri): String? {
     val scanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
     )

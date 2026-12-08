@@ -1,5 +1,6 @@
 package top.kiespro.stdu.ui.misc
 
+import android.content.ClipData
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,9 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import top.kiespro.stdu.data.model.*
 import top.kiespro.stdu.ui.theme.*
 import java.text.SimpleDateFormat
@@ -766,7 +768,8 @@ private fun BookHoldingsSheet(
     holdings: List<LibraryHoldingItem>,
     onRetry: () -> Unit,
 ) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -799,8 +802,10 @@ private fun BookHoldingsSheet(
                         .clip(RoundedCornerShape(8.dp))
                         .background(BrandGreenSoft)
                         .clickable {
-                            clipboard.setText(AnnotatedString(book.callNo))
-                            copied = true
+                            scope.launch {
+                                clipboard.setClipEntry(ClipData.newPlainText("索书号", book.callNo).toClipEntry())
+                                copied = true
+                            }
                         }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,

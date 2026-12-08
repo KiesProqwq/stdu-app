@@ -4,8 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Icon
@@ -20,25 +23,47 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import top.kiespro.stdu.data.StduAcademicClient
 import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.data.model.CAMPUS_LONGSHAN
 import top.kiespro.stdu.data.model.campusById
+import top.kiespro.stdu.ui.LocalOpenIdentityQr
 import top.kiespro.stdu.ui.MainViewModel
+import top.kiespro.stdu.ui.card.CampusCardPanel
+import top.kiespro.stdu.ui.card.CampusCardViewModel
+import top.kiespro.stdu.ui.login.StduWebLoginDialog
 import top.kiespro.stdu.ui.navigation.PageStack
+import top.kiespro.stdu.ui.outing.OutingPanel
+import top.kiespro.stdu.ui.outing.OutingViewModel
 import top.kiespro.stdu.ui.profile.*
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.appBackground
+import java.net.URLEncoder
+import java.util.Locale
 
 internal enum class MiscPage(val title: String) {
     HOME("杂项"),
     EMPTY_CLASSROOM("空教室"),
     GRADES("成绩查询"),
     LIBRARY("图书系统"),
+    CAMPUS_CARD("校园卡"),
+    OUTING("龙山外出登记"),
 }
 
 @Composable
-fun MiscScreen(mainViewModel: MainViewModel, miscViewModel: MiscViewModel) {
+fun MiscScreen(
+    mainViewModel: MainViewModel,
+    miscViewModel: MiscViewModel,
+    cardViewModel: CampusCardViewModel,
+    outingViewModel: OutingViewModel,
+) {
     val mainState by mainViewModel.state.collectAsStateWithLifecycle()
     val miscState by miscViewModel.state.collectAsStateWithLifecycle()
+    val cardState by cardViewModel.state.collectAsStateWithLifecycle()
+    val outingState by outingViewModel.state.collectAsStateWithLifecycle()
+    val openIdentityQr = LocalOpenIdentityQr.current
+    var showPortalVerify by rememberSaveable { mutableStateOf(false) }
+    var xgxtVerifyUrl by rememberSaveable { mutableStateOf<String?>(null) }
     val currentTerm = mainState.term ?: TermCalculator.autoTerm()
     val scheduleHasLongshan = mainState.schedule?.courses?.takeIf { it.isNotEmpty() }?.any { "龙山" in it.campus }
     val preferredCampusId = mainState.settings.effectiveCampusId(scheduleHasLongshan)
@@ -83,6 +108,21 @@ fun MiscScreen(mainViewModel: MainViewModel, miscViewModel: MiscViewModel) {
                                     value = if (miscState.grades.isNotEmpty()) "${miscState.grades.size} 门" else null,
                                 ) { go(MiscPage.GRADES) }
                             }
+                            if (preferredCampusId == CAMPUS_LONGSHAN) {
+                                SettingsSection("学工办事") {
+                                    SettingsItem(
+                                        title = "龙山外出登记",
+                                        icon = Icons.AutoMirrored.Outlined.DirectionsWalk,
+                                        subtitle = "当日外出快速报备，自动获得龙山及校本部门禁权限",
+                                        value = outingState.records.firstOrNull()?.let { rec ->
+                                            listOf(rec.departTime.take(5), rec.returnTime.take(5))
+                                                .filter { it.isNotBlank() }
+                                                .joinToString("–")
+                                                .takeIf { it.isNotBlank() }
+                                        },
+                                    ) { go(MiscPage.OUTING) }
+                                }
+                            }
                             SettingsSection("图书系统") {
                                 SettingsItem(
                                     title = "馆藏检索与借阅",
@@ -90,6 +130,21 @@ fun MiscScreen(mainViewModel: MainViewModel, miscViewModel: MiscViewModel) {
                                     subtitle = "馆藏书目查询与借阅统计",
                                     value = miscState.libraryStats?.let { "在借 ${it.borrowCount} 册" },
                                 ) { go(MiscPage.LIBRARY) }
+                            }
+                            SettingsSection("校园卡") {
+                                SettingsItem(
+                                    title = "一卡通查询",
+                                    icon = Icons.Outlined.CreditCard,
+                                    subtitle = "门户公网直查余额、消费流水与近 6 月趋势",
+                                    value = cardState.info?.let { "¥${String.format(Locale.US, "%.2f", it.balance)}" },
+                                    divider = true,
+                                ) { go(MiscPage.CAMPUS_CARD) }
+                                SettingsItem(
+                                    title = "门禁身份码",
+                                    icon = Icons.Outlined.QrCode2,
+                                    subtitle = "随行校园门禁二维码，一次绑定离线秒开",
+                                    value = if (cardState.identityProfile != null) "已绑定" else "去绑定",
+                                ) { openIdentityQr() }
                             }
                             SettingsHint("默认校区可在「我的 → 所在校区」中切换；快递取件已移至「服务 → 快递」。")
                         }
@@ -172,9 +227,106 @@ fun MiscScreen(mainViewModel: MainViewModel, miscViewModel: MiscViewModel) {
                             )
                         }
                     }
+
+                    MiscPage.CAMPUS_CARD -> {
+                        LaunchedEffect(mainState.settings.account) {
+                            cardViewModel.ensureEntered(mainState.settings.account)
+                        }
+                        MiscSubPage(
+                            title = page.title,
+                            onBack = ::back,
+                            trailing = {
+                                IconButton(onClick = openIdentityQr) {
+                                    Icon(Icons.Outlined.QrCode2, "门禁身份码", tint = InkDark, modifier = Modifier.size(22.dp))
+                                }
+                                IconButton(
+                                    onClick = cardViewModel::refreshAll,
+                                    enabled = !cardState.loading,
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, "刷新校园卡", tint = InkDark, modifier = Modifier.size(22.dp))
+                                }
+                            },
+                        ) {
+                            CampusCardPanel(
+                                state = cardState,
+                                onRefresh = cardViewModel::refreshAll,
+                                onOpenIdentityQr = openIdentityQr,
+                                onOpenPortalVerify = { showPortalVerify = true },
+                                onSelectTrendMonths = cardViewModel::selectTrendMonths,
+                                onSelectRangeDays = cardViewModel::selectRangeDays,
+                                onSelectTransactionType = cardViewModel::selectTransactionType,
+                                onLoadMoreTransactions = cardViewModel::loadMoreTransactions,
+                            )
+                        }
+                    }
+
+                    MiscPage.OUTING -> {
+                        LaunchedEffect(mainState.settings.account) {
+                            outingViewModel.enter(mainState.settings.account)
+                        }
+                        MiscSubPage(
+                            title = page.title,
+                            onBack = ::back,
+                            trailing = {
+                                IconButton(onClick = openIdentityQr) {
+                                    Icon(Icons.Outlined.QrCode2, "门禁身份码", tint = InkDark, modifier = Modifier.size(22.dp))
+                                }
+                                IconButton(
+                                    onClick = outingViewModel::refreshAll,
+                                    enabled = !outingState.loading,
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, "刷新表单", tint = InkDark, modifier = Modifier.size(22.dp))
+                                }
+                            },
+                        ) {
+                            OutingPanel(
+                                state = outingState,
+                                onRefresh = outingViewModel::refreshAll,
+                                onOpenXgxtVerify = {
+                                    xgxtVerifyUrl = "${StduAcademicClient.SSO_XGXT_URL}?service=${URLEncoder.encode("https://xgxt.stdu.edu.cn/information/1/wcdj", "UTF-8")}"
+                                },
+                                onOpenLeaveApply = { leaveUrl ->
+                                    xgxtVerifyUrl = "${StduAcademicClient.SSO_XGXT_URL}?service=${URLEncoder.encode(leaveUrl, "UTF-8")}"
+                                },
+                                onOpenIdentityQr = openIdentityQr,
+                                onSelectPreset = outingViewModel::applyPreset,
+                                onSavePreset = outingViewModel::saveCurrentAsPreset,
+                                onDeletePreset = outingViewModel::deletePreset,
+                                onDepartTimeChange = outingViewModel::setDepartTime,
+                                onReturnTimeChange = outingViewModel::setReturnTime,
+                                onQuickDuration = outingViewModel::applyQuickDuration,
+                                onReturnBeforeCurfew = outingViewModel::applyReturnBeforeCurfew,
+                                onReasonChange = outingViewModel::setReason,
+                                onDestinationChange = outingViewModel::setDestination,
+                                onSubmit = outingViewModel::submit,
+                                onDismissSubmitSuccess = outingViewModel::dismissSubmitSuccess,
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showPortalVerify) {
+        StduWebLoginDialog(
+            initialEntryUrl = StduAcademicClient.SSO_PORTAL_URL,
+            onDismiss = { showPortalVerify = false },
+            onConfirmCookies = { cookies ->
+                mainViewModel.completeWebViewLogin(cookies, mainState.settings.baseUrl, syncAfter = false)
+                    .onSuccess { cardViewModel.refreshAll() }
+            },
+        )
+    }
+    xgxtVerifyUrl?.let { targetUrl ->
+        StduWebLoginDialog(
+            initialEntryUrl = targetUrl,
+            onDismiss = { xgxtVerifyUrl = null },
+            onConfirmCookies = { cookies ->
+                mainViewModel.completeWebViewLogin(cookies, mainState.settings.baseUrl, syncAfter = false)
+                    .onSuccess { outingViewModel.refreshAll() }
+            },
+        )
     }
 }
 

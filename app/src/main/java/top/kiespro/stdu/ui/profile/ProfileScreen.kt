@@ -270,7 +270,9 @@ fun ProfileScreen(
                     openLicenses = { go(ProfilePage.LICENSES) },
                     state = state,
                     onCheckUpdate = { viewModel.checkUpdate(manual = true) },
-                    onOpenUpdate = { top.kiespro.stdu.ui.update.openUpdatePage(context, it) },
+                    onOpenUpdate = { viewModel.showAppUpdateDialog(it) },
+                    onCheckTmcampusUpdate = { viewModel.checkTmcampusUpdate(manual = true) },
+                    onOpenTmcampusUpdate = { viewModel.openTmcampusUpdateDialog() },
                 )
                 ProfilePage.LICENSES -> LicensesPage(infoModel)
                 ProfilePage.INSIGHTS -> Unit

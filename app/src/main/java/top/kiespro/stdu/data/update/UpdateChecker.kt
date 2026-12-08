@@ -9,7 +9,7 @@ import java.io.IOException
 import java.net.IDN
 import java.util.concurrent.TimeUnit
 
-/** 检查更新结果（支持 GitHub Release + 自建镜像双线路下载）。 */
+/** 检查更新结果（支持 GitHub Release + 自建镜像双线路下载与内置校验）。 */
 data class UpdateInfo(
     /** 去掉前缀 v 的版本号，如 1.2.0 */
     val version: String,
@@ -23,11 +23,24 @@ data class UpdateInfo(
     val apkUrl: String?,
     /** 自建镜像线路地址（优先直连 APK，否则为镜像下载页） */
     val mirrorUrl: String? = null,
+    /** 自建镜像站精确 APK 直链（可用于应用内直下） */
+    val mirrorApkUrl: String? = null,
+    /** 安装包 SHA-256（来自镜像站 latest.json，用于应用内下载完整性校验） */
+    val sha256: String? = null,
+    /** 安装包大小（字节） */
+    val sizeBytes: Long? = null,
     /** 是否比当前安装的版本新 */
     val newer: Boolean,
 ) {
     /** GitHub 线路实际打开地址 */
     val githubDownloadUrl: String get() = apkUrl ?: pageUrl
+
+    /** 用于应用内下载的建议文件名 */
+    val apkFileName: String
+        get() = listOfNotNull(mirrorApkUrl, apkUrl)
+            .map { it.substringAfterLast('/').substringBefore('?') }
+            .firstOrNull { it.endsWith(".apk", ignoreCase = true) }
+            ?: "tiedatong-v$version-arm64.apk"
 }
 
 /**
@@ -50,12 +63,24 @@ class UpdateChecker(
         .build()
 
     suspend fun check(): Result<UpdateInfo> = withContext(Dispatchers.IO) {
-        val githubResult = runCatching { fetchFromGitHub() }
-        if (githubResult.isSuccess) return@withContext githubResult
-
         val normalizedMirror = normalizeMirrorBase(mirrorBaseUrl)
+        val githubResult = runCatching { fetchFromGitHub() }
+        if (githubResult.isSuccess) {
+            val ghInfo = githubResult.getOrThrow()
+            // 顺手补拉镜像站 latest.json，若同版本已就绪则补全国内直连 APK 与 SHA-256 供应用内下载
+            val enriched = if (normalizedMirror != null) {
+                runCatching { fetchFromMirror(normalizedMirror, fast = true) }
+                    .getOrNull()
+                    ?.let { mirrorInfo -> mergeMirrorIntoGitHub(ghInfo, mirrorInfo) }
+                    ?: ghInfo
+            } else {
+                ghInfo
+            }
+            return@withContext Result.success(enriched)
+        }
+
         if (normalizedMirror != null) {
-            val mirrorResult = runCatching { fetchFromMirror(normalizedMirror) }
+            val mirrorResult = runCatching { fetchFromMirror(normalizedMirror, fast = false) }
             if (mirrorResult.isSuccess) return@withContext mirrorResult
         }
         githubResult
@@ -88,14 +113,22 @@ class UpdateChecker(
         )
     }
 
-    private fun fetchFromMirror(normalizedMirrorBase: String): UpdateInfo {
+    private fun fetchFromMirror(normalizedMirrorBase: String, fast: Boolean = false): UpdateInfo {
+        val client = if (fast) {
+            http.newBuilder()
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+        } else {
+            http
+        }
         val request = Request.Builder()
             .url(toAsciiUrl("${normalizedMirrorBase}latest.json"))
             .header("Accept", "application/json")
             .header("Cache-Control", "no-cache")
             .header("User-Agent", "stdu-app/$currentVersion")
             .build()
-        val body = http.newCall(request).execute().use { response ->
+        val body = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("镜像返回 ${response.code}")
             response.body?.string().orEmpty()
         }
@@ -179,6 +212,9 @@ class UpdateChecker(
             val githubPage = json.optString("githubUrl").trim()
                 .ifBlank { "https://github.com/$owner/$repo/releases/tag/v$version" }
             val githubApk = json.optString("githubApkUrl").trim().takeIf { it.isNotBlank() }
+            val mirrorApkAscii = mirrorApk?.let(::toAsciiUrl)
+            val sha256 = json.optString("sha256").trim().lowercase().takeIf { it.length == 64 }
+            val sizeBytes = json.optLong("size", -1L).takeIf { it > 0L }
             return UpdateInfo(
                 version = version,
                 title = json.optString("title").ifBlank { "铁大通 $version" },
@@ -186,7 +222,24 @@ class UpdateChecker(
                 pageUrl = githubPage,
                 apkUrl = githubApk,
                 mirrorUrl = (mirrorApk ?: mirrorPage ?: base)?.let(::toAsciiUrl),
+                mirrorApkUrl = mirrorApkAscii,
+                sha256 = sha256,
+                sizeBytes = sizeBytes,
                 newer = newer,
+            )
+        }
+
+        /** 将同版本镜像站直链与 SHA-256 合并到 GitHub Release 结果中；若镜像更新则直接采用镜像结果。 */
+        internal fun mergeMirrorIntoGitHub(github: UpdateInfo, mirror: UpdateInfo): UpdateInfo {
+            if (isNewer(mirror.version, github.version)) {
+                return mirror.copy(apkUrl = mirror.apkUrl ?: github.apkUrl)
+            }
+            if (mirror.version != github.version) return github
+            return github.copy(
+                mirrorUrl = mirror.mirrorApkUrl ?: mirror.mirrorUrl ?: github.mirrorUrl,
+                mirrorApkUrl = mirror.mirrorApkUrl,
+                sha256 = mirror.sha256 ?: github.sha256,
+                sizeBytes = mirror.sizeBytes ?: github.sizeBytes,
             )
         }
 

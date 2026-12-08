@@ -55,49 +55,7 @@ class WaterStore(context: Context) {
     }
 
     fun clearTmallSession() {
-        prefsTmall.edit()
-            .remove("cookies")
-            .remove("account_id")
-            .remove("saved_at")
-            .remove("active_device_id")
-            .remove("active_device_name")
-            .remove("active_device_address")
-            .remove("active_device_at")
-            .apply()
-    }
-
-    fun activeTmallDevice(): WaterDevice? {
-        val id = prefsTmall.getString("active_device_id", "").orEmpty()
-        if (id.isBlank()) return null
-        val startedAt = prefsTmall.getLong("active_device_at", 0L)
-        if (System.currentTimeMillis() - startedAt > ACTIVE_TMALL_TTL_MS) {
-            clearActiveTmallDevice()
-            return null
-        }
-        return WaterDevice(
-            id = id,
-            name = prefsTmall.getString("active_device_name", "").orEmpty().ifBlank { "饮水机 $id" },
-            address = prefsTmall.getString("active_device_address", "").orEmpty(),
-            provider = WaterProvider.TMALL,
-        )
-    }
-
-    fun saveActiveTmallDevice(device: WaterDevice) {
-        prefsTmall.edit()
-            .putString("active_device_id", device.id)
-            .putString("active_device_name", device.name)
-            .putString("active_device_address", device.address)
-            .putLong("active_device_at", System.currentTimeMillis())
-            .apply()
-    }
-
-    fun clearActiveTmallDevice() {
-        prefsTmall.edit()
-            .remove("active_device_id")
-            .remove("active_device_name")
-            .remove("active_device_address")
-            .remove("active_device_at")
-            .apply()
+        prefsTmall.edit().remove("cookies").remove("account_id").remove("saved_at").apply()
     }
 
     fun selectedIdTmall(): String = prefsTmall.getString("selected", "").orEmpty()
@@ -229,10 +187,21 @@ class WaterStore(context: Context) {
         (CONTROL_COOLDOWN_MS - (System.currentTimeMillis() - prefs798.getLong("last_control_attempt", 0L)))
             .coerceIn(0L, CONTROL_COOLDOWN_MS)
 
+    fun markTmallControlAttempt() {
+        check(prefsTmall.edit().putLong("last_tmall_control_attempt", System.currentTimeMillis()).commit()) {
+            "解锁状态保存失败"
+        }
+    }
+
+    fun tmallCooldownRemaining(): Long =
+        (TMALL_COOLDOWN_MS - (System.currentTimeMillis() - prefsTmall.getLong("last_tmall_control_attempt", 0L)))
+            .coerceIn(0L, TMALL_COOLDOWN_MS)
+
     companion object {
         const val CONTROL_COOLDOWN_SECONDS = 15
         const val CONTROL_COOLDOWN_MS = CONTROL_COOLDOWN_SECONDS * 1000L
-        private const val ACTIVE_TMALL_TTL_MS = 15 * 60 * 1000L
+        const val TMALL_COOLDOWN_SECONDS = 5
+        const val TMALL_COOLDOWN_MS = TMALL_COOLDOWN_SECONDS * 1000L
     }
 
     data class WidgetWaterOption(
