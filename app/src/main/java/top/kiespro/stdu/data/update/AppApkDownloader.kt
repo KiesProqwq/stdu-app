@@ -3,11 +3,11 @@ package top.kiespro.stdu.data.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -24,6 +25,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /** 应用内 APK 下载与安装状态（主程序与天猫校园配套版共用）。 */
 sealed interface ApkDownloadState {
@@ -72,23 +74,38 @@ sealed interface ApkDownloadState {
  * - 校验 ZIP/APK 文件头魔数（防止错误 HTML 页被当成 APK）与可选 SHA-256；
  * - 通过 `FileProvider` 拉起系统安装器，并在 Android 8+ 未授权「安装未知应用」时引导授权、返回后自动续装。
  */
-class AppApkDownloader(
-    private val appContext: Context,
+class AppApkDownloader internal constructor(
+    private val updatesDirProvider: () -> File,
+    private val canInstallProvider: () -> Boolean,
+    private val http: OkHttpClient = defaultHttpClient(),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .retryOnConnectionFailure(true)
-        .build()
+    constructor(appContext: Context) : this(
+        updatesDirProvider = { File(appContext.cacheDir, "updates") },
+        canInstallProvider = { canInstallPackages(appContext) },
+    )
 
     private val _state = MutableStateFlow<ApkDownloadState>(ApkDownloadState.Idle)
     val state: StateFlow<ApkDownloadState> = _state.asStateFlow()
 
+    private val generation = AtomicLong(0L)
+    private val jobLock = Any()
+
     @Volatile
     private var activeJob: Job? = null
+
+    @Volatile
+    private var activeCall: Call? = null
+
+    private fun isCurrent(gen: Long): Boolean = generation.get() == gen
+
+    private fun updateStateIfCurrent(gen: Long, next: ApkDownloadState) {
+        synchronized(jobLock) {
+            if (generation.get() == gen) {
+                _state.value = next
+            }
+        }
+    }
 
     fun startDownload(
         targetId: String,
@@ -97,37 +114,18 @@ class AppApkDownloader(
         fileName: String,
         expectedSha256: String? = null,
     ) {
-        activeJob?.cancel()
         val safeName = sanitizeApkFileName(fileName)
         val cleanSha = expectedSha256?.trim()?.lowercase()?.takeIf { it.length == 64 }
         val safeUrl = UpdateChecker.toAsciiUrl(url.trim())
 
-        activeJob = scope.launch {
-            val updatesDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
-            val targetFile = File(updatesDir, safeName)
-            val partFile = File(updatesDir, "$safeName.part")
-
-            // 已有同文件且 SHA-256 完全匹配时直接复用，跳过重复下载
-            if (cleanSha != null && targetFile.isFile && hasApkZipMagic(targetFile)) {
-                _state.value = ApkDownloadState.Verifying(targetId, label)
-                if (computeFileSha256(targetFile).equals(cleanSha, ignoreCase = true)) {
-                    _state.value = ApkDownloadState.ReadyToInstall(
-                        targetId = targetId,
-                        label = label,
-                        filePath = targetFile.absolutePath,
-                        needsUnknownSourcePermission = !canInstallPackages(appContext),
-                        autoLaunched = false,
-                    )
-                    return@launch
-                }
-            }
-
-            // 清理旧的缓存包，避免占用空间
-            updatesDir.listFiles()?.forEach { file ->
-                if (file.name != safeName) runCatching { file.delete() }
-            }
-            if (partFile.exists()) runCatching { partFile.delete() }
-
+        val previousJob: Job?
+        val previousCall: Call?
+        val newJob: Job
+        synchronized(jobLock) {
+            val gen = generation.incrementAndGet()
+            previousJob = activeJob
+            previousCall = activeCall
+            activeCall = null
             _state.value = ApkDownloadState.Downloading(
                 targetId = targetId,
                 label = label,
@@ -137,61 +135,157 @@ class AppApkDownloader(
                 downloadedBytes = 0L,
                 totalBytes = -1L,
             )
+            newJob = scope.launch(start = CoroutineStart.LAZY) {
+                runDownload(
+                    gen = gen,
+                    previousJob = previousJob,
+                    targetId = targetId,
+                    label = label,
+                    safeUrl = safeUrl,
+                    safeName = safeName,
+                    cleanSha = cleanSha,
+                )
+            }
+            activeJob = newJob
+        }
 
-            try {
-                val request = Request.Builder()
-                    .url(safeUrl)
-                    .header("User-Agent", "stdu-app-downloader")
-                    .build()
-                val call = http.newCall(request)
-                call.execute().use { response ->
-                    if (!response.isSuccessful) {
-                        throw IOException("下载失败（HTTP ${response.code}）")
-                    }
-                    val body = response.body ?: throw IOException("服务器未返回安装包内容")
-                    val contentType = response.header("Content-Type").orEmpty().lowercase()
-                    if ("text/html" in contentType) {
-                        throw IOException("链接返回的是网页而非 APK 安装包，请切换线路或用浏览器打开")
-                    }
-                    val total = body.contentLength()
-                    val digest = if (cleanSha != null) MessageDigest.getInstance("SHA-256") else null
-                    var downloaded = 0L
-                    var magicChecked = false
-                    var lastReportMs = SystemClock.elapsedRealtime()
-                    var lastReportBytes = 0L
-                    val buffer = ByteArray(16 * 1024)
+        previousCall?.cancel()
+        previousJob?.cancel()
+        newJob.start()
+    }
 
-                    body.byteStream().use { input ->
-                        FileOutputStream(partFile).use { output ->
-                            while (true) {
-                                if (!isActive) {
-                                    call.cancel()
-                                    throw CancellationException("用户取消下载")
-                                }
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                if (read == 0) continue
+    private suspend fun runDownload(
+        gen: Long,
+        previousJob: Job?,
+        targetId: String,
+        label: String,
+        safeUrl: String,
+        safeName: String,
+        cleanSha: String?,
+    ) {
+        // 等待旧任务彻底退出后再操作共享目录与目标文件，避免旧任务误删或覆盖新任务产物
+        runCatching { previousJob?.join() }
+        if (!isCurrent(gen)) return
 
-                                if (!magicChecked) {
-                                    if (downloaded == 0L && read >= 2) {
-                                        if (!isApkZipMagic(buffer[0], buffer[1])) {
-                                            throw IOException("下载内容不是有效的 APK 安装包")
-                                        }
-                                        magicChecked = true
+        val updatesDir = updatesDirProvider().apply { mkdirs() }
+        val targetFile = File(updatesDir, safeName)
+        val partFile = File(updatesDir, "$safeName.$gen.part")
+
+        // 已有同文件且 SHA-256 完全匹配时直接复用，跳过重复下载
+        if (cleanSha != null && targetFile.isFile && hasApkZipMagic(targetFile)) {
+            updateStateIfCurrent(gen, ApkDownloadState.Verifying(targetId, label))
+            if (computeFileSha256(targetFile).equals(cleanSha, ignoreCase = true)) {
+                updateStateIfCurrent(
+                    gen,
+                    ApkDownloadState.ReadyToInstall(
+                        targetId = targetId,
+                        label = label,
+                        filePath = targetFile.absolutePath,
+                        needsUnknownSourcePermission = !canInstallProvider(),
+                        autoLaunched = false,
+                    ),
+                )
+                return
+            }
+            if (!isCurrent(gen)) return
+            updateStateIfCurrent(
+                gen,
+                ApkDownloadState.Downloading(
+                    targetId = targetId,
+                    label = label,
+                    url = safeUrl,
+                    fileName = safeName,
+                    expectedSha256 = cleanSha,
+                    downloadedBytes = 0L,
+                    totalBytes = -1L,
+                ),
+            )
+        }
+
+        // 清理旧的缓存包与残留临时文件，避免占用空间（不碰当前任务自身的临时文件）
+        if (!isCurrent(gen)) return
+        updatesDir.listFiles()?.forEach { file ->
+            if (file.name != safeName && file.name != partFile.name) {
+                runCatching { file.delete() }
+            }
+        }
+        if (partFile.exists()) runCatching { partFile.delete() }
+
+        var call: Call? = null
+        try {
+            val request = Request.Builder()
+                .url(safeUrl)
+                .header("User-Agent", "stdu-app-downloader")
+                .build()
+            val createdCall = http.newCall(request)
+            val registered = synchronized(jobLock) {
+                if (generation.get() == gen) {
+                    activeCall = createdCall
+                    true
+                } else {
+                    false
+                }
+            }
+            if (!registered) {
+                createdCall.cancel()
+                throw CancellationException("下载任务已切换")
+            }
+            call = createdCall
+
+            createdCall.execute().use { response ->
+                if (!isCurrent(gen)) {
+                    createdCall.cancel()
+                    throw CancellationException("下载任务已切换")
+                }
+                if (!response.isSuccessful) {
+                    throw IOException("下载失败（HTTP ${response.code}）")
+                }
+                val body = response.body ?: throw IOException("服务器未返回安装包内容")
+                val contentType = response.header("Content-Type").orEmpty().lowercase()
+                if ("text/html" in contentType) {
+                    throw IOException("链接返回的是网页而非 APK 安装包，请切换线路或用浏览器打开")
+                }
+                val total = body.contentLength()
+                val digest = if (cleanSha != null) MessageDigest.getInstance("SHA-256") else null
+                var downloaded = 0L
+                var magicChecked = false
+                var lastReportMs = monotonicMillis()
+                var lastReportBytes = 0L
+                val buffer = ByteArray(16 * 1024)
+
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        while (true) {
+                            if (!scope.isActive || !isCurrent(gen)) {
+                                createdCall.cancel()
+                                throw CancellationException("用户取消下载")
+                            }
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read == 0) continue
+
+                            if (!magicChecked) {
+                                if (downloaded == 0L && read >= 2) {
+                                    if (!isApkZipMagic(buffer[0], buffer[1])) {
+                                        throw IOException("下载内容不是有效的 APK 安装包")
                                     }
+                                    magicChecked = true
                                 }
-                                output.write(buffer, 0, read)
-                                digest?.update(buffer, 0, read)
-                                downloaded += read
+                            }
+                            output.write(buffer, 0, read)
+                            digest?.update(buffer, 0, read)
+                            downloaded += read
 
-                                val now = SystemClock.elapsedRealtime()
-                                val elapsed = now - lastReportMs
-                                if (elapsed >= 150L) {
-                                    val deltaBytes = downloaded - lastReportBytes
-                                    val speed = if (elapsed > 0) (deltaBytes * 1000L / elapsed) else 0L
-                                    lastReportMs = now
-                                    lastReportBytes = downloaded
-                                    _state.value = ApkDownloadState.Downloading(
+                            val now = monotonicMillis()
+                            val elapsed = now - lastReportMs
+                            if (elapsed >= 150L) {
+                                val deltaBytes = downloaded - lastReportBytes
+                                val speed = if (elapsed > 0) (deltaBytes * 1000L / elapsed) else 0L
+                                lastReportMs = now
+                                lastReportBytes = downloaded
+                                updateStateIfCurrent(
+                                    gen,
+                                    ApkDownloadState.Downloading(
                                         targetId = targetId,
                                         label = label,
                                         url = safeUrl,
@@ -200,71 +294,102 @@ class AppApkDownloader(
                                         downloadedBytes = downloaded,
                                         totalBytes = total,
                                         speedBytesPerSec = speed,
-                                    )
-                                }
+                                    ),
+                                )
                             }
-                            output.flush()
                         }
-                    }
-
-                    if (downloaded <= 0L || !hasApkZipMagic(partFile)) {
-                        throw IOException("安装包不完整，请重试")
-                    }
-                    if (total > 0L && downloaded != total) {
-                        throw IOException("下载中断（已收 ${formatBytes(downloaded)} / ${formatBytes(total)}）")
-                    }
-                    if (digest != null && cleanSha != null) {
-                        _state.value = ApkDownloadState.Verifying(targetId, label)
-                        val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-                        if (!actualSha.equals(cleanSha, ignoreCase = true)) {
-                            throw IOException("安装包校验失败（SHA-256 不匹配），请重试或切换线路")
-                        }
+                        output.flush()
                     }
                 }
 
-                if (targetFile.exists()) targetFile.delete()
-                if (!partFile.renameTo(targetFile)) {
-                    partFile.copyTo(targetFile, overwrite = true)
-                    partFile.delete()
+                if (!isCurrent(gen)) throw CancellationException("下载任务已切换")
+                if (downloaded <= 0L || !hasApkZipMagic(partFile)) {
+                    throw IOException("安装包不完整，请重试")
                 }
+                if (total > 0L && downloaded != total) {
+                    throw IOException("下载中断（已收 ${formatBytes(downloaded)} / ${formatBytes(total)}）")
+                }
+                if (digest != null && cleanSha != null) {
+                    updateStateIfCurrent(gen, ApkDownloadState.Verifying(targetId, label))
+                    val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (!actualSha.equals(cleanSha, ignoreCase = true)) {
+                        throw IOException("安装包校验失败（SHA-256 不匹配），请重试或切换线路")
+                    }
+                }
+            }
 
-                _state.value = ApkDownloadState.ReadyToInstall(
+            if (!isCurrent(gen)) throw CancellationException("下载任务已切换")
+            if (targetFile.exists()) targetFile.delete()
+            if (!partFile.renameTo(targetFile)) {
+                partFile.copyTo(targetFile, overwrite = true)
+                partFile.delete()
+            }
+
+            updateStateIfCurrent(
+                gen,
+                ApkDownloadState.ReadyToInstall(
                     targetId = targetId,
                     label = label,
                     filePath = targetFile.absolutePath,
-                    needsUnknownSourcePermission = !canInstallPackages(appContext),
+                    needsUnknownSourcePermission = !canInstallProvider(),
                     autoLaunched = false,
-                )
-            } catch (ce: CancellationException) {
-                runCatching { partFile.delete() }
-                if (_state.value is ApkDownloadState.Downloading || _state.value is ApkDownloadState.Verifying) {
+                ),
+            )
+        } catch (ce: CancellationException) {
+            runCatching { partFile.delete() }
+            synchronized(jobLock) {
+                if (generation.get() == gen &&
+                    (_state.value is ApkDownloadState.Downloading || _state.value is ApkDownloadState.Verifying)
+                ) {
                     _state.value = ApkDownloadState.Idle
                 }
-                throw ce
-            } catch (t: Throwable) {
-                runCatching { partFile.delete() }
-                _state.value = ApkDownloadState.Failed(
+            }
+            throw ce
+        } catch (t: Throwable) {
+            runCatching { partFile.delete() }
+            // 旧任务因取消打断 OkHttp Call 抛出 IOException 时，绝不覆盖新任务或 Idle 状态
+            if (!isCurrent(gen)) return
+            updateStateIfCurrent(
+                gen,
+                ApkDownloadState.Failed(
                     targetId = targetId,
                     label = label,
                     url = safeUrl,
                     fileName = safeName,
                     expectedSha256 = cleanSha,
                     message = t.message?.takeIf { it.isNotBlank() } ?: "下载失败，请检查网络后重试",
-                )
+                ),
+            )
+        } finally {
+            synchronized(jobLock) {
+                if (call != null && activeCall === call) {
+                    activeCall = null
+                }
             }
         }
     }
 
     fun cancel() {
-        activeJob?.cancel()
-        activeJob = null
-        _state.value = ApkDownloadState.Idle
+        val previousJob: Job?
+        val previousCall: Call?
+        synchronized(jobLock) {
+            generation.incrementAndGet()
+            previousJob = activeJob
+            previousCall = activeCall
+            activeJob = null
+            activeCall = null
+            _state.value = ApkDownloadState.Idle
+        }
+        previousCall?.cancel()
+        previousJob?.cancel()
     }
 
     fun resetIfFinished() {
-        val current = _state.value
-        if (current is ApkDownloadState.ReadyToInstall || current is ApkDownloadState.Failed) {
-            _state.value = ApkDownloadState.Idle
+        synchronized(jobLock) {
+            val current = _state.value
+            if (current is ApkDownloadState.ReadyToInstall || current is ApkDownloadState.Failed) {
+                _state.value = ApkDownloadState.Idle
+            }
         }
     }
 
@@ -307,6 +432,16 @@ class AppApkDownloader(
     companion object {
         const val TARGET_APP = "app"
         const val TARGET_TMCAMPUS = "tmcampus"
+
+        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .build()
+
+        private fun monotonicMillis(): Long = System.nanoTime() / 1_000_000L
 
         fun canInstallPackages(context: Context): Boolean =
             runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(true)

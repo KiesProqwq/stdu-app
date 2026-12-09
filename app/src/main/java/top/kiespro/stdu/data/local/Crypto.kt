@@ -17,9 +17,15 @@ object Crypto {
     private const val KEY_ALIAS = "timetable_master_key"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
-    private fun secretKey(): SecretKey {
+    private fun secretKey(forceRegenerate: Boolean = false): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        if (forceRegenerate) {
+            runCatching { ks.deleteEntry(KEY_ALIAS) }
+        } else {
+            runCatching { ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry }
+                .getOrNull()?.let { return it.secretKey }
+            runCatching { ks.deleteEntry(KEY_ALIAS) }
+        }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -34,9 +40,16 @@ object Crypto {
         return generator.generateKey()
     }
 
-    fun encrypt(plain: String): String {
+    fun encrypt(plain: String): String = try {
+        encryptWith(plain, secretKey(forceRegenerate = false))
+    } catch (_: Exception) {
+        // Recover automatically when Android Keystore key is permanently invalidated.
+        encryptWith(plain, secretKey(forceRegenerate = true))
+    }
+
+    private fun encryptWith(plain: String, key: SecretKey): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv
         val cipherText = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         return Base64.encodeToString(iv + cipherText, Base64.NO_WRAP)

@@ -298,4 +298,85 @@ class WaterApiTest {
         assertEquals("630102040", stopData.getString("deviceId"))
         assertEquals(1, stopData.length())
     }
+
+    @Test
+    fun mtopExtractsLowercaseSetCookieAndReportsExactCampusProbeFailure() {
+        val extracted = MtopClient.extractSetCookies(
+            mapOf(
+                null to listOf("HTTP/2 200"),
+                "set-cookie" to listOf("_m_h5_tk=lower_123; Path=/"),
+                "Set-Cookie" to listOf("other=1; Path=/"),
+            ),
+        )
+        assertEquals(2, extracted.size)
+
+        val mtop = MtopClient(
+            cookies = linkedMapOf("cookie2" to "cm-sess"),
+            gatewayPrefix = server.url("/h5").toString(),
+        )
+        server.enqueue(
+            MockResponse()
+                .addHeader("set-cookie", "_m_h5_tk=bootTok_1700000000000; Path=/; Domain=.taobao.com")
+                .addHeader("set-cookie", "cookie2=; Path=/; Domain=.confong.cn")
+                .setBody("""{"ret":["FAIL_SYS_TOKEN_EMPTY::令牌为空"],"data":{}}"""),
+        )
+        reply("""{"ret":["SUCCESS::调用成功"],"data":{"campusId":"1"}}""")
+        val ok = TmallWaterApi(mtop).probeCampusSession()
+        assertTrue(ok is CampusProbeResult.Ok)
+        assertEquals("bootTok", mtop.token())
+        assertEquals("cm-sess", mtop.export()["cookie2"])
+        server.takeRequest()
+        server.takeRequest()
+
+        reply("""{"ret":["CM_FAIL_BIZ_USER_NOT_LOG_IN::未登录"],"data":{}}""")
+        val failed = TmallWaterApi(mtop).probeCampusSession()
+        assertTrue(failed is CampusProbeResult.Failed)
+        val detail = failed as CampusProbeResult.Failed
+        assertEquals("CM_FAIL_BIZ_USER_NOT_LOG_IN", detail.code)
+        assertTrue(detail.guide.contains("confong.cn"))
+    }
+
+    @Test
+    fun cookiePullerReportsExactStagesWithoutNewlineDependency() {
+        fun serveOnce(responseBody: String): Int {
+            val srv = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+            val port = srv.localPort
+            Thread {
+                srv.use { ss ->
+                    ss.accept().use { sock ->
+                        sock.getInputStream().bufferedReader().readLine()
+                        sock.getOutputStream().write(responseBody.toByteArray(Charsets.UTF_8))
+                        sock.getOutputStream().flush()
+                    }
+                }
+            }.start()
+            return port
+        }
+
+        // 1) "null" without trailing newline -> EMPTY_OR_NULL (port reachable)
+        val nullRes = CookiePuller.pullDetailed(port = serveOnce("null"), retryOnTimeout = false)
+        assertTrue(nullRes is CookiePullResult.Failed)
+        assertEquals(PullFailureStage.EMPTY_OR_NULL, (nullRes as CookiePullResult.Failed).stage)
+        assertTrue(nullRes.portReachable)
+
+        // 2) JSON missing cookie2 -> MISSING_COOKIE2
+        val missingRes = CookiePuller.pullDetailed(port = serveOnce("""{"cookies":{"unb":"12345"}}"""), retryOnTimeout = false)
+        assertEquals(PullFailureStage.MISSING_COOKIE2, (missingRes as CookiePullResult.Failed).stage)
+
+        // 3) Valid envelope without trailing newline -> Success
+        val okRes = CookiePuller.pullDetailed(
+            port = serveOnce("""{"cookies":{"cookie2":"cm_tok_1234567890","munb":"998877"}}"""),
+            retryOnTimeout = false,
+        )
+        assertTrue(okRes is CookiePullResult.Success)
+        val ok = okRes as CookiePullResult.Success
+        assertEquals("cm_tok_1234567890", ok.cookies["cookie2"])
+        assertEquals(listOf("cookie2", "munb"), ok.keyNames)
+
+        // 4) Closed port -> CONNECT_REFUSED (port not reachable)
+        val closedPort = java.net.ServerSocket(0).use { it.localPort }
+        val refused = CookiePuller.pullDetailed(port = closedPort, retryOnTimeout = false)
+        assertEquals(PullFailureStage.CONNECT_REFUSED, (refused as CookiePullResult.Failed).stage)
+        assertFalse(refused.portReachable)
+    }
 }

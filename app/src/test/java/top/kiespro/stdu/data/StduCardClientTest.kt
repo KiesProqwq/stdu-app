@@ -4,6 +4,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -233,6 +234,55 @@ class StduCardClientTest {
 
             store.clearIdentity("20264043")
             assertNull(store.loadIdentity("20264043"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun campusCardStore_encryptsIdentityMigratesLegacyPlaintextAndClearsAll() {
+        val dir = Files.createTempDirectory("card_store_enc_test").toFile()
+        try {
+            val sample = "zj6C6C2E6A24262420222622256A242624202724262E2725242124266A2727202620246A276A53572755265522216A266AAEC9C6D4F8CC6A"
+            val profile = CampusCardQrCodec.decode(sample)!!.toProfile()
+            val encode: (String) -> String = { plain ->
+                java.util.Base64.getEncoder().encodeToString(plain.toByteArray(Charsets.UTF_8))
+            }
+            val decode: (String) -> String = { enc ->
+                String(java.util.Base64.getDecoder().decode(enc), Charsets.UTF_8)
+            }
+
+            // 1. 加密落盘：磁盘文件内容带 ENC1: 前缀，不暴露明文字段
+            val encryptedStore = CampusCardStore(dir, encryptIdentity = encode, decryptIdentity = decode)
+            encryptedStore.saveIdentity("20264043", profile)
+            val identityFile = java.io.File(dir, "campus_card_identity.json")
+            val rawEncrypted = identityFile.readText()
+            assertTrue(rawEncrypted.startsWith(CampusCardStore.ENCRYPTED_PREFIX))
+            assertFalse(rawEncrypted.contains("116062"))
+            assertFalse(rawEncrypted.contains("EA1C0C47"))
+            assertEquals("116062", encryptedStore.loadIdentity("20264043")?.cardAccount)
+
+            // 2. 退出全部清空：无参 clearIdentity() 彻底删除磁盘文件
+            encryptedStore.clearIdentity()
+            assertFalse(identityFile.exists())
+            assertNull(encryptedStore.loadIdentity("20264043"))
+
+            // 3. 老版本明文兼容迁移：读取后自动原地重加密
+            val legacyStore = CampusCardStore(dir)
+            legacyStore.saveIdentity("20264043", profile)
+            assertTrue(identityFile.readText().contains("116062"))
+            assertEquals("116062", encryptedStore.loadIdentity("20264043")?.cardAccount)
+            val migratedText = identityFile.readText()
+            assertTrue(migratedText.startsWith(CampusCardStore.ENCRYPTED_PREFIX))
+            assertFalse(migratedText.contains("116062"))
+
+            // 4. 损坏/密钥变更导致无法解密时安全返回 null，不崩溃
+            val brokenStore = CampusCardStore(
+                dir,
+                encryptIdentity = encode,
+                decryptIdentity = { throw IllegalStateException("keystore reset") },
+            )
+            assertNull(brokenStore.loadIdentity("20264043"))
         } finally {
             dir.deleteRecursively()
         }

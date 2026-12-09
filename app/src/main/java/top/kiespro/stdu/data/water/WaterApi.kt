@@ -76,6 +76,17 @@ data class WaterCoupon(
     val promotionDetail: Map<String, Any?>,
 )
 
+sealed class CampusProbeResult {
+    data class Ok(val tokenPresent: Boolean) : CampusProbeResult()
+    data class Failed(
+        val code: String,
+        val detail: String,
+        val tokenPresent: Boolean,
+        val setCookieCount: Int,
+        val guide: String,
+    ) : CampusProbeResult()
+}
+
 /** Protocol adapted from lmc2007/TMallKey (MIT); see THIRD_PARTY_NOTICES.md. */
 class TmallWaterApi(private val client: MtopClient) {
 
@@ -251,10 +262,40 @@ class TmallWaterApi(private val client: MtopClient) {
     fun stop(resNo: String): String =
         client.call(API_WATER_STOP, mapOf("deviceId" to resNo))
 
-    fun campusProbeOk(): Boolean = runCatching {
+    fun probeCampusSession(): CampusProbeResult = try {
         client.call(API_CAMPUS_USER, emptyMap())
-        true
-    }.getOrDefault(false)
+        CampusProbeResult.Ok(tokenPresent = client.token().isNotBlank())
+    } catch (e: MtopError) {
+        val guide = when (e.code) {
+            "NETWORK_ERROR" ->
+                "网络请求失败（${e.detail.ifBlank { "请检查网络或关闭代理/VPN" }}），请确认联网正常后重试。"
+            "FAIL_SYS_TOKEN_EMPTY", "FAIL_SYS_TOKEN_EXOIRED", "FAIL_SYS_TOKEN_EXPIRED" ->
+                "mtop 令牌握手失败（_m_h5_tk 未成功下发，收到 Set-Cookie=${client.lastSetCookieCount} 条），请关闭代理或稍后重试。"
+            "CM_FAIL_BIZ_USER_NOT_LOG_IN", "GET_CAMPUS_USER_ERROR" ->
+                "已读到淘宝登录态，但缺少 .confong.cn 校园身份 cookie2。请在配套版天猫校园里点开一次「饮水」或「宿舍」页面等待加载完成，再切回铁大通点击同步。"
+            "FAIL_SYS_SESSION_EXPIRED" ->
+                "天猫校园登录态已过期，请切回配套版天猫校园重新登录并点开饮水页后再同步。"
+            else ->
+                "校园接口返回 ${e.code}（${e.human()}），请在配套版天猫校园重新进入饮水页后再试。"
+        }
+        CampusProbeResult.Failed(
+            code = e.code,
+            detail = e.detail.ifBlank { e.human() },
+            tokenPresent = client.token().isNotBlank(),
+            setCookieCount = client.lastSetCookieCount,
+            guide = guide,
+        )
+    } catch (e: Throwable) {
+        CampusProbeResult.Failed(
+            code = e.javaClass.simpleName,
+            detail = e.message.orEmpty(),
+            tokenPresent = client.token().isNotBlank(),
+            setCookieCount = client.lastSetCookieCount,
+            guide = "校园身份校验发生异常，请稍后重试。",
+        )
+    }
+
+    fun campusProbeOk(): Boolean = probeCampusSession() is CampusProbeResult.Ok
 
     companion object {
         const val ISV = "CAMPUS"

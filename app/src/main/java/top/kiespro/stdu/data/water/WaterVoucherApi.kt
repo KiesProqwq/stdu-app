@@ -262,7 +262,7 @@ class WaterVoucherApi(
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            val setCookies = conn.headerFields["Set-Cookie"] ?: emptyList()
+            val setCookies = MtopClient.extractSetCookies(conn.headerFields)
             if (body.isBlank()) throw MtopError(listOf("NETWORK_ERROR::HTTP $code 空响应"))
             body to setCookies
         } catch (e: MtopError) {

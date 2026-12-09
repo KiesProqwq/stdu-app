@@ -83,6 +83,10 @@ class MtopClient(
     private val timeoutMs: Int = 15_000,
     private val gatewayPrefix: String = GATEWAY_PREFIX,
 ) {
+    @Volatile
+    var lastSetCookieCount: Int = 0
+        private set
+
     fun token(): String = parseToken(cookies[TOKEN_COOKIE])
     fun export(): Map<String, String> = LinkedHashMap(cookies)
 
@@ -146,7 +150,9 @@ class MtopClient(
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            val setCookies = conn.headerFields["Set-Cookie"] ?: emptyList()
+            // Case-insensitive lookup: HTTP/2 responses on Android often expose lowercase "set-cookie".
+            val setCookies = extractSetCookies(conn.headerFields)
+            lastSetCookieCount = setCookies.size
             if (body.isBlank()) throw MtopError(listOf("NETWORK_ERROR::HTTP $code 空响应"))
             body to setCookies
         } catch (e: MtopError) {
@@ -167,8 +173,9 @@ class MtopClient(
             val first = raw.substringBefore(';')
             val name = first.substringBefore('=', "").trim()
             if (name.isEmpty() || !first.contains('=')) continue
-            if (name == "cookie2" && cookies.containsKey("cookie2") && !isConfongScoped(raw)) continue
-            cookies[name] = first.substringAfter('=', "")
+            val value = first.substringAfter('=', "").trim()
+            if (name == "cookie2" && !cookies["cookie2"].isNullOrBlank() && (value.isEmpty() || !isConfongScoped(raw))) continue
+            cookies[name] = value
         }
     }
 
@@ -234,5 +241,10 @@ class MtopClient(
             val arr = JSONObject(body).optJSONArray("ret") ?: return emptyList()
             (0 until arr.length()).map { arr.optString(it) }
         }.getOrDefault(emptyList())
+
+        internal fun extractSetCookies(headerFields: Map<String?, List<String>>): List<String> =
+            headerFields.entries
+                .filter { it.key.equals("set-cookie", ignoreCase = true) }
+                .flatMap { it.value }
     }
 }

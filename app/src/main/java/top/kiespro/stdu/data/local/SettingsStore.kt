@@ -464,6 +464,29 @@ class SettingsStore(private val context: Context) {
         it[Keys.lastUpdateCheckAt] = at
     }
 
+    /**
+     * 校验本地密文凭据是否可被当前设备 Keystore 解密；
+     * 若密钥已重置或由旧备份恢复导致无法解密，自动清除损坏密文以免界面误判为仍有有效凭据。
+     */
+    suspend fun purgeUndecryptableCredentials(
+        canDecrypt: (String) -> Boolean = { encoded -> runCatching { Crypto.decrypt(encoded) }.isSuccess },
+    ): Boolean {
+        var purged = false
+        context.dataStore.edit { p ->
+            val pw = p[Keys.passwordEnc].orEmpty()
+            if (pw.isNotBlank() && !canDecrypt(pw)) {
+                p.remove(Keys.passwordEnc)
+                purged = true
+            }
+            val cookies = p[Keys.stduCookiesEnc].orEmpty()
+            if (cookies.isNotBlank() && !canDecrypt(cookies)) {
+                p.remove(Keys.stduCookiesEnc)
+                purged = true
+            }
+        }
+        return purged
+    }
+
     suspend fun logout() = context.dataStore.edit {
         it.remove(Keys.account)
         it.remove(Keys.passwordEnc)

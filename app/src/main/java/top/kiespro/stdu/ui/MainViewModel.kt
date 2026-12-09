@@ -175,6 +175,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) { container.notes.addImageBytes(bytes) }
 
     private fun bootstrap() = viewModelScope.launch {
+        val purgedCredentials = withContext(Dispatchers.IO) {
+            runCatching { container.settings.purgeUndecryptableCredentials() }.getOrDefault(false)
+        }
         var s = container.settings.first()
         val cached = withContext(Dispatchers.IO) { container.cache.load() }
         if (!s.welcomeInitialized) {
@@ -187,6 +190,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val schedule = listOfNotNull(currentCache?.takeIf { it.courses.isNotEmpty() }, cached)
             .maxWithOrNull(compareBy { schedule: CachedSchedule -> TermSpec(schedule.xnm, schedule.term).rank })
         val term = schedule?.let { TermSpec(it.xnm, it.term) } ?: calendarTerm
+        val staleCredsNotice = if (purgedCredentials && s.account.isNotBlank() && !s.hasAuthCredential) {
+            "本地安全凭据已失效，请重新登录以恢复同步"
+        } else null
         _state.update {
             it.copy(
                 bootstrapped = true,
@@ -195,11 +201,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 term = term,
                 week = TermCalculator.weekOf(termStartOf(s, term), today).coerceIn(1, s.termWeeks),
                 schedule = schedule,
+                syncMessage = staleCredsNotice ?: it.syncMessage,
             )
         }
         if (s.account.isNotBlank()) {
             SyncScheduler.ensure(getApplication())
-            if (s.autoSync) sync()
+            if (s.autoSync && (!purgedCredentials || s.hasAuthCredential)) sync()
         }
         refreshWidgets()
     }
@@ -423,10 +430,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             container.backgroundSyncError.value = null
             val prevAccount = _state.value.settings.account
             container.settings.logout()
-            container.cache.clear()
-            container.gradesCache.clear()
-            container.campusCardStore.clearCache()
-            container.outingStore.clearRecords()
+            withContext(Dispatchers.IO) {
+                container.cache.clear()
+                container.gradesCache.clear()
+                container.libraryStatsCache.clear()
+                container.changes.clear()
+                container.campusCardStore.clearCache()
+                container.campusCardStore.clearIdentity()
+                container.outingStore.clearRecords()
+            }
             if (prevAccount.isNotBlank()) {
                 container.academicClient.invalidateSession(prevAccount)
                 container.libraryClient.invalidateSessions(prevAccount)
@@ -437,7 +449,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 MainUiState(
                     bootstrapped = true,
                     loggedIn = false,
-                    settings = it.settings.copy(account = "", passwordEnc = ""),
+                    settings = it.settings.copy(
+                        account = "",
+                        passwordEnc = "",
+                        stduCookiesEnc = "",
+                        loginChannel = "password",
+                        lastXnm = 0,
+                        lastTerm = 0,
+                        lastSyncAt = 0L,
+                    ),
                 )
             }
             refreshWidgets()

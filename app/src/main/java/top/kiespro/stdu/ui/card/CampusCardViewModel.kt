@@ -74,6 +74,11 @@ class CampusCardViewModel(app: Application) : AndroidViewModel(app) {
         val clean = account.trim()
         if (loadedAccount == clean && _state.value.account == clean) return
         loadedAccount = clean
+        if (clean.isBlank()) {
+            refreshJob?.cancel()
+            trendJob?.cancel()
+            transactionsJob?.cancel()
+        }
         viewModelScope.launch {
             val cached = withContext(Dispatchers.IO) { container.campusCardStore.loadCache(clean) }
             val identity = withContext(Dispatchers.IO) { container.campusCardStore.loadIdentity(clean) }
@@ -81,17 +86,22 @@ class CampusCardViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     account = clean,
                     info = cached?.info,
+                    loading = false,
                     trendMonths = cached?.trendMonths?.takeIf { m -> m in listOf(3, 6, 12) } ?: 6,
                     trend = cached?.trend.orEmpty(),
+                    trendLoading = false,
                     transactions = cached?.transactions.orEmpty(),
                     transactionsTotal = cached?.transactionsTotal ?: 0,
                     transactionTypes = cached?.transactionTypes.orEmpty(),
                     transactionsPage = 1,
+                    transactionsLoading = false,
+                    transactionsLoadingMore = false,
                     attempted = false,
                     error = null,
                     humanVerifyBlocked = false,
                     transactionsError = null,
                     identityProfile = identity,
+                    identityMessage = null,
                 )
             }
         }
@@ -323,7 +333,12 @@ class CampusCardViewModel(app: Application) : AndroidViewModel(app) {
         val profile = decoded.toProfile()
         val key = fallbackAccount.trim().ifBlank { _state.value.account }.ifBlank { profile.studentId }
         viewModelScope.launch(Dispatchers.IO) {
-            container.campusCardStore.saveIdentity(key, profile)
+            runCatching { container.campusCardStore.saveIdentity(key, profile) }
+                .onFailure {
+                    _state.update {
+                        it.copy(identityMessage = "身份码加密保存失败，本次可用但重启后可能需要重新导入")
+                    }
+                }
         }
         _state.update {
             it.copy(
@@ -340,7 +355,10 @@ class CampusCardViewModel(app: Application) : AndroidViewModel(app) {
         val updated = current.copy(clockOffsetSeconds = offsetSeconds.coerceIn(-3600L, 3600L))
         val key = _state.value.account.ifBlank { updated.studentId }
         viewModelScope.launch(Dispatchers.IO) {
-            container.campusCardStore.saveIdentity(key, updated)
+            runCatching { container.campusCardStore.saveIdentity(key, updated) }
+                .onFailure {
+                    _state.update { it.copy(identityMessage = "时钟偏移加密保存失败，请重试") }
+                }
         }
         _state.update { it.copy(identityProfile = updated) }
     }

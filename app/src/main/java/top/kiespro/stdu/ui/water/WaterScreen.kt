@@ -1,5 +1,9 @@
 package top.kiespro.stdu.ui.water
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -16,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -772,6 +777,11 @@ private fun TmallWaterLogin(
         Text("登录态仅加密保存在本机，与慧生活798账户互不干扰", color = InkGray, fontSize = 12.sp)
     }
 
+    s.tmallSyncDiag?.let { diag ->
+        Spacer(Modifier.height(10.dp))
+        TmallSyncDiagnosticCard(diag)
+    }
+
     if (showPaste) {
         var raw by rememberSaveable { mutableStateOf("") }
         AlertDialog(
@@ -798,6 +808,89 @@ private fun TmallWaterLogin(
             dismissButton = { TextButton(onClick = { showPaste = false }) { Text("取消") } },
             containerColor = CardWhite,
         )
+    }
+}
+
+@Composable
+private fun TmallSyncDiagnosticCard(diag: TmallSyncDiagnostic) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(CardWhite)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "导入步骤诊断（${diag.source}）",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = InkDark,
+            )
+            TextButton(
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("tmall_sync_diag", diag.formatReport()))
+                    Toast.makeText(context, "已复制诊断信息（不含敏感凭证）", Toast.LENGTH_SHORT).show()
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.height(28.dp),
+            ) {
+                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("复制诊断", fontSize = 12.sp)
+            }
+        }
+
+        diag.steps.forEach { step ->
+            val iconTint = if (step.passed) Color(0xFF07C160) else MaterialTheme.colorScheme.error
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = if (step.passed) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.padding(top = 1.dp).size(16.dp),
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "步骤 ${step.index}/5 · ${step.name}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (step.passed) InkDark else MaterialTheme.colorScheme.error,
+                    )
+                    Text(
+                        text = step.detail,
+                        fontSize = 11.5.sp,
+                        color = InkMid,
+                        lineHeight = 16.sp,
+                    )
+                }
+            }
+        }
+
+        if (diag.guide.isNotBlank()) {
+            Text(
+                text = "建议：${diag.guide}",
+                fontSize = 12.sp,
+                color = InkDark,
+                lineHeight = 17.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ServiceKind.Drinking.soft)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 

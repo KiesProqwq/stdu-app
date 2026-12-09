@@ -13,10 +13,18 @@ import java.nio.file.StandardCopyOption
 /**
  * 校园卡本地持久化：
  * 1. `campus_card_cache.json`：余额、消费趋势与最近流水缓存（外网人机校验或离线时回退展示）；
- * 2. `campus_card_identity.json`：按学号索引保存的门禁身份码固定模板（一次导入，永久离线出码）。
+ * 2. `campus_card_identity.json`：按学号索引保存的门禁身份码固定模板（AES-GCM 加密落盘，退出登录清空）。
  */
-class CampusCardStore(directory: File) {
-    constructor(context: Context) : this(context.filesDir)
+class CampusCardStore(
+    directory: File,
+    private val encryptIdentity: ((String) -> String)? = null,
+    private val decryptIdentity: ((String) -> String)? = null,
+) {
+    constructor(context: Context) : this(
+        directory = context.filesDir,
+        encryptIdentity = Crypto::encrypt,
+        decryptIdentity = Crypto::decrypt,
+    )
 
     private val cacheFile = File(directory, "campus_card_cache.json")
     private val identityFile = File(directory, "campus_card_identity.json")
@@ -42,6 +50,7 @@ class CampusCardStore(directory: File) {
     @Synchronized
     fun clearCache() {
         runCatching { cacheFile.delete() }
+        runCatching { File(cacheFile.parentFile, "${cacheFile.name}.tmp").delete() }
     }
 
     @Synchronized
@@ -50,7 +59,7 @@ class CampusCardStore(directory: File) {
         if (key.isBlank()) return
         val current = loadIdentityMap().toMutableMap()
         current[key] = profile
-        writeAtomically(identityFile, json.encodeToString(identityMapSerializer, current))
+        writeAtomically(identityFile, encodeIdentityMap(current))
     }
 
     @Synchronized
@@ -68,22 +77,48 @@ class CampusCardStore(directory: File) {
     fun clearIdentity(account: String? = null) {
         val key = account?.trim().orEmpty()
         if (key.isBlank()) {
-            runCatching { identityFile.delete() }
+            deleteIdentityFiles()
             return
         }
         val current = loadIdentityMap().toMutableMap()
         current.remove(key)
         if (current.isEmpty()) {
-            runCatching { identityFile.delete() }
+            deleteIdentityFiles()
         } else {
-            writeAtomically(identityFile, json.encodeToString(identityMapSerializer, current))
+            writeAtomically(identityFile, encodeIdentityMap(current))
         }
     }
 
-    private fun loadIdentityMap(): Map<String, CampusCardIdentityProfile> = runCatching {
+    private fun deleteIdentityFiles() {
+        runCatching { identityFile.delete() }
+        runCatching { File(identityFile.parentFile, "${identityFile.name}.tmp").delete() }
+    }
+
+    private fun encodeIdentityMap(map: Map<String, CampusCardIdentityProfile>): String {
+        val plain = json.encodeToString(identityMapSerializer, map)
+        val encrypt = encryptIdentity ?: return plain
+        return ENCRYPTED_PREFIX + encrypt(plain)
+    }
+
+    private fun loadIdentityMap(): Map<String, CampusCardIdentityProfile> {
         if (!identityFile.exists()) return emptyMap()
-        json.decodeFromString(identityMapSerializer, identityFile.readText())
-    }.getOrDefault(emptyMap())
+        val raw = runCatching { identityFile.readText() }.getOrNull()?.trim().orEmpty()
+        if (raw.isEmpty()) return emptyMap()
+        if (raw.startsWith(ENCRYPTED_PREFIX)) {
+            val decrypt = decryptIdentity ?: return emptyMap()
+            val plain = runCatching { decrypt(raw.removePrefix(ENCRYPTED_PREFIX)) }.getOrNull()
+                ?: return emptyMap()
+            return runCatching { json.decodeFromString(identityMapSerializer, plain) }
+                .getOrDefault(emptyMap())
+        }
+        // 兼容旧版明文 JSON：读取后立即原地加密回写，老用户升级无需重新导入
+        val legacy = runCatching { json.decodeFromString(identityMapSerializer, raw) }
+            .getOrNull() ?: return emptyMap()
+        if (encryptIdentity != null && legacy.isNotEmpty()) {
+            runCatching { writeAtomically(identityFile, encodeIdentityMap(legacy)) }
+        }
+        return legacy
+    }
 
     private fun writeAtomically(target: File, content: String) {
         target.parentFile?.mkdirs()
@@ -94,5 +129,9 @@ class CampusCardStore(directory: File) {
         } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
+    }
+
+    companion object {
+        internal const val ENCRYPTED_PREFIX = "ENC1:"
     }
 }

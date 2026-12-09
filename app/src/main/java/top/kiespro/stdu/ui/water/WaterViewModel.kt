@@ -14,6 +14,28 @@ import top.kiespro.stdu.data.water.*
 import java.io.IOException
 import java.util.*
 
+data class TmallSyncStep(
+    val index: Int,
+    val name: String,
+    val passed: Boolean,
+    val detail: String,
+)
+
+data class TmallSyncDiagnostic(
+    val source: String,
+    val steps: List<TmallSyncStep>,
+    val guide: String,
+    val succeeded: Boolean,
+) {
+    fun formatReport(): String = buildString {
+        appendLine("[铁大通 · 天猫校园导入诊断] 方式=$source 结果=${if (succeeded) "成功" else "失败"}")
+        steps.forEach { s ->
+            appendLine("${if (s.passed) "✓" else "✗"} 步骤${s.index} ${s.name}: ${s.detail}")
+        }
+        if (guide.isNotBlank()) appendLine("处理建议: $guide")
+    }.trim()
+}
+
 data class WaterUiState(
     val provider: WaterProvider = WaterProvider.TMALL,
     // 天猫校园
@@ -21,6 +43,7 @@ data class WaterUiState(
     val tmallAccount: String = "",
     val tmallDevices: List<WaterDevice> = emptyList(),
     val tmallSelectedId: String = "",
+    val tmallSyncDiag: TmallSyncDiagnostic? = null,
     // 天猫校园每日 0.1 元饮水券（淘宝闪购 .ele.me 独立会话）
     val voucherLoggedIn: Boolean = false,
     val voucherDismissed: Boolean = false,
@@ -148,11 +171,94 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.busy) return
         // Silently sync from patched Tmall Campus if running in background.
         viewModelScope.launch {
-            val pulled = withContext(Dispatchers.IO) { CookiePuller.pull() }
-            if (pulled != null && !_state.value.busy && (!_state.value.tmallLoggedIn || pulled != tmallCookies)) {
-                val ok = withContext(Dispatchers.IO) { TmallWaterApi(MtopClient(LinkedHashMap(pulled))).campusProbeOk() }
-                if (ok && !_state.value.busy) {
-                    adoptTmallCookies(pulled, "已自动同步天猫校园登录态")
+            val pull = withContext(Dispatchers.IO) { CookiePuller.pullDetailed() }
+            if (_state.value.busy) return@launch
+            when (pull) {
+                is CookiePullResult.Success -> {
+                    val pulled = pull.cookies
+                    if (!_state.value.tmallLoggedIn || pulled != tmallCookies) {
+                        val client = MtopClient(LinkedHashMap(pulled))
+                        val probe = withContext(Dispatchers.IO) { TmallWaterApi(client).probeCampusSession() }
+                        if (_state.value.busy) return@launch
+                        when (probe) {
+                            is CampusProbeResult.Ok -> {
+                                runCatching { adoptTmallCookies(client.export(), "已自动同步天猫校园登录态") }
+                                    .onFailure { err ->
+                                        if (!_state.value.tmallLoggedIn) {
+                                            val installed = withContext(Dispatchers.IO) {
+                                                top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
+                                            }
+                                            _state.update {
+                                                it.copy(
+                                                    tmallSyncDiag = TmallSyncDiagnostic(
+                                                        source = "自动同步",
+                                                        steps = listOf(
+                                                            stepInstalled(installed),
+                                                            TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}（${pull.elapsedMs}ms）"),
+                                                            TmallSyncStep(3, "读取并解析 Cookie", true, "共 ${pull.keyNames.size} 项，含 cookie2"),
+                                                            TmallSyncStep(4, "校园身份校验", true, "通过（_m_h5_tk=${if (probe.tokenPresent) "正常" else "空"}）"),
+                                                            TmallSyncStep(5, "本机加密保存", false, "${err.javaClass.simpleName}: ${err.message ?: "保存失败"}"),
+                                                        ),
+                                                        guide = "本机加密存储写入失败，请重试或重启应用后再同步。",
+                                                        succeeded = false,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
+                            }
+                            is CampusProbeResult.Failed -> {
+                                if (!_state.value.tmallLoggedIn) {
+                                    val installed = withContext(Dispatchers.IO) {
+                                        top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
+                                    }
+                                    _state.update {
+                                        it.copy(
+                                            tmallSyncDiag = TmallSyncDiagnostic(
+                                                source = "自动同步",
+                                                steps = listOf(
+                                                    stepInstalled(installed),
+                                                    TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}（${pull.elapsedMs}ms）"),
+                                                    TmallSyncStep(3, "读取并解析 Cookie", true, "共 ${pull.keyNames.size} 项，键=${pull.keyNames.take(8).joinToString(",")}"),
+                                                    TmallSyncStep(4, "校园身份校验", false, "${probe.code}：${probe.detail}（Set-Cookie=${probe.setCookieCount}）"),
+                                                ),
+                                                guide = probe.guide,
+                                                succeeded = false,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                is CookiePullResult.Failed -> {
+                    // Only surface silent-sync diagnostics when patched Tmall Campus port was actually reachable
+                    // (e.g. user opened patched Tmall Campus and switched back, but cookie wasn't ready yet).
+                    if (!_state.value.tmallLoggedIn && pull.portReachable) {
+                        val installed = withContext(Dispatchers.IO) {
+                            top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
+                        }
+                        val steps = buildList {
+                            add(stepInstalled(installed))
+                            if (pull.stage == PullFailureStage.READ_TIMEOUT) {
+                                add(TmallSyncStep(2, "连接本地同步端口", false, "${pull.summary}（${pull.detail}）"))
+                            } else {
+                                add(TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}"))
+                                add(TmallSyncStep(3, "读取并解析 Cookie", false, "${pull.summary}（${pull.detail}）"))
+                            }
+                        }
+                        _state.update {
+                            it.copy(
+                                tmallSyncDiag = TmallSyncDiagnostic(
+                                    source = "自动同步",
+                                    steps = steps,
+                                    guide = pull.guide,
+                                    succeeded = false,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -211,27 +317,136 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncFromTmall() {
         runAction {
-            val pulled = withContext(Dispatchers.IO) { CookiePuller.pull() }
-                ?: throw IOException("未检测到天猫校园同步服务，请先打开并登录天猫校园后再试")
-            verifyAndAdoptTmall(pulled, "已同步天猫校园登录态")
+            val steps = mutableListOf<TmallSyncStep>()
+            val installed = withContext(Dispatchers.IO) {
+                top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
+            }
+            steps += stepInstalled(installed)
+            if (!installed.installed) {
+                val guide = "未检测到天猫校园（com.tmall.campus.and），请先点击上方卡片下载安装「天猫校园饮水配套版」，打开登录后再同步。"
+                _state.update { it.copy(tmallSyncDiag = TmallSyncDiagnostic("本地同步", steps, guide, false)) }
+                throw IOException("步骤 1/5 失败：未安装天猫校园")
+            }
+
+            val pull = withContext(Dispatchers.IO) { CookiePuller.pullDetailed() }
+            when (pull) {
+                is CookiePullResult.Failed -> {
+                    when (pull.stage) {
+                        PullFailureStage.CONNECT_REFUSED,
+                        PullFailureStage.READ_TIMEOUT,
+                        PullFailureStage.SOCKET_ERROR,
+                        -> {
+                            steps += TmallSyncStep(2, "连接本地同步端口", false, "${pull.summary}（${pull.detail}）")
+                            _state.update { it.copy(tmallSyncDiag = TmallSyncDiagnostic("本地同步", steps, pull.guide, false)) }
+                            throw IOException("步骤 2/5 失败：${pull.summary}")
+                        }
+                        else -> {
+                            steps += TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}")
+                            steps += TmallSyncStep(3, "读取并解析 Cookie", false, "${pull.summary}（${pull.detail}）")
+                            _state.update { it.copy(tmallSyncDiag = TmallSyncDiagnostic("本地同步", steps, pull.guide, false)) }
+                            throw IOException("步骤 3/5 失败：${pull.summary}")
+                        }
+                    }
+                }
+                is CookiePullResult.Success -> {
+                    steps += TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}（${pull.elapsedMs}ms）")
+                    steps += TmallSyncStep(
+                        3,
+                        "读取并解析 Cookie",
+                        true,
+                        "共 ${pull.keyNames.size} 项（含 cookie2，键=${pull.keyNames.take(8).joinToString(",")}）",
+                    )
+                    verifyAndAdoptTmall(
+                        jar = pull.cookies,
+                        successMessage = "已同步天猫校园登录态",
+                        source = "本地同步",
+                        priorSteps = steps,
+                    )
+                }
+            }
         }
     }
 
     fun importManual(raw: String) {
         val jar = WaterSessionImport.parseManualCookies(raw)
-            ?: return message("未识别到有效的 cookie2 或 Cookie JSON")
+        if (jar == null) {
+            val steps = listOf(
+                TmallSyncStep(3, "解析手动输入", false, "未识别到 cookie2（长度=${raw.trim().length}）"),
+            )
+            _state.update {
+                it.copy(
+                    tmallSyncDiag = TmallSyncDiagnostic(
+                        source = "手动导入",
+                        steps = steps,
+                        guide = "请粘贴 .confong.cn 域的 cookie2 值、完整 Cookie 请求头或 JSON。",
+                        succeeded = false,
+                    ),
+                )
+            }
+            return message("步骤 3/5 失败：未识别到有效的 cookie2 或 Cookie JSON")
+        }
         runAction {
-            verifyAndAdoptTmall(jar, "已导入天猫校园登录态")
+            val keys = jar.keys.sorted()
+            val prior = listOf(
+                TmallSyncStep(3, "解析手动输入", true, "共 ${keys.size} 项（键=${keys.take(8).joinToString(",")}）"),
+            )
+            verifyAndAdoptTmall(jar, "已导入天猫校园登录态", source = "手动导入", priorSteps = prior)
         }
     }
 
-    private suspend fun verifyAndAdoptTmall(jar: Map<String, String>, successMessage: String) {
-        val client = MtopClient(LinkedHashMap(jar))
-        val ok = withContext(Dispatchers.IO) { TmallWaterApi(client).campusProbeOk() }
-        if (!ok) {
-            throw IOException("该登录态未通过校园身份校验（缺少 .confong.cn 的有效 cookie2），请重新登录后再试")
+    private fun stepInstalled(installed: top.kiespro.stdu.data.update.InstalledTmcampus): TmallSyncStep =
+        if (installed.installed) {
+            TmallSyncStep(1, "检测天猫校园安装", true, "已安装 v${installed.versionName ?: "未知"}")
+        } else {
+            TmallSyncStep(1, "检测天猫校园安装", false, "未检测到 com.tmall.campus.and")
         }
-        adoptTmallCookies(client.export(), successMessage)
+
+    private suspend fun verifyAndAdoptTmall(
+        jar: Map<String, String>,
+        successMessage: String,
+        source: String = "本地同步",
+        priorSteps: List<TmallSyncStep> = emptyList(),
+    ) {
+        val steps = priorSteps.toMutableList()
+        val client = MtopClient(LinkedHashMap(jar))
+        when (val probe = withContext(Dispatchers.IO) { TmallWaterApi(client).probeCampusSession() }) {
+            is CampusProbeResult.Failed -> {
+                steps += TmallSyncStep(
+                    4,
+                    "校园身份校验",
+                    false,
+                    "${probe.code}：${probe.detail}（_m_h5_tk=${if (probe.tokenPresent) "已获取" else "空"}，Set-Cookie=${probe.setCookieCount}）",
+                )
+                _state.update { it.copy(tmallSyncDiag = TmallSyncDiagnostic(source, steps, probe.guide, false)) }
+                throw IOException("步骤 4/5 失败：校园身份校验未通过（${probe.code}）")
+            }
+            is CampusProbeResult.Ok -> {
+                steps += TmallSyncStep(
+                    4,
+                    "校园身份校验",
+                    true,
+                    "通过（_m_h5_tk=${if (probe.tokenPresent) "已获取" else "无需刷新"}）",
+                )
+            }
+        }
+        try {
+            adoptTmallCookies(client.export(), successMessage)
+            steps += TmallSyncStep(5, "本机加密保存", true, "已写入 Keystore 加密存储")
+            _state.update { it.copy(tmallSyncDiag = null) }
+        } catch (e: Throwable) {
+            steps += TmallSyncStep(5, "本机加密保存", false, "${e.javaClass.simpleName}: ${e.message ?: "存储失败"}")
+            _state.update {
+                it.copy(
+                    tmallSyncDiag = TmallSyncDiagnostic(
+                        source = source,
+                        steps = steps,
+                        guide = "本机加密存储写入失败，请重试；若反复出现请尝试重启手机或清除铁大通缓存后重试。",
+                        succeeded = false,
+                    ),
+                )
+            }
+            throw IOException("步骤 5/5 失败：${e.message ?: "本机加密保存失败"}")
+        }
     }
 
     private suspend fun adoptTmallCookies(jar: Map<String, String>, notice: String) {
@@ -242,6 +457,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 tmallLoggedIn = true,
                 tmallAccount = account,
+                tmallSyncDiag = null,
                 refreshFailed = false,
                 message = notice,
                 error = false,
