@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS `app_users` (
     `campus` VARCHAR(16) NOT NULL DEFAULT 'longshan',
     `ux_opt_in` TINYINT(1) NOT NULL DEFAULT 0,
     `ux_settings` VARCHAR(160) NOT NULL DEFAULT '',
+    `admin_note` VARCHAR(120) NOT NULL DEFAULT '',
+    `is_pinned` TINYINT(1) NOT NULL DEFAULT 0,
     `is_banned` TINYINT(1) NOT NULL DEFAULT 0,
     `ban_reason` VARCHAR(120) NOT NULL DEFAULT '',
     `first_seen_at` DATETIME NOT NULL,
@@ -13,7 +15,8 @@ CREATE TABLE IF NOT EXISTS `app_users` (
     PRIMARY KEY (`user_id`),
     KEY `idx_last_seen` (`last_seen_at`),
     KEY `idx_banned` (`is_banned`),
-    KEY `idx_campus` (`campus`)
+    KEY `idx_campus` (`campus`),
+    KEY `idx_pin_seen` (`is_pinned`, `last_seen_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `daily_active` (

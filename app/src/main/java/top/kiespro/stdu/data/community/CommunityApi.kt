@@ -80,7 +80,7 @@ class CommunityApi(
                 .put("user_id", userId)
                 .put("campus", campus)
                 .put("ux_opt_in", uxOptIn)
-                .put("app_version", if (uxOptIn) appVersion else "")
+                .put("app_version", appVersion)
                 .put("device_model", if (uxOptIn) deviceModel else "")
                 .put("ux_settings", if (uxOptIn) uxSettings else "")
             val json = postJson("ping", payload)

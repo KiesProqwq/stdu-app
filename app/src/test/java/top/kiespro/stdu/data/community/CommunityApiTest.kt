@@ -48,12 +48,12 @@ class CommunityApiTest {
         assertTrue(reqBody.contains("\"ux_opt_in\":true"))
         assertTrue(reqBody.contains("\"device_model\":\"Pixel\""))
 
-        // When uxOptIn is false, device model, app version, and settings must be stripped.
+        // When uxOptIn is false, device model and settings must be stripped while app_version stays reported.
         api.ping("stdu_1234567890ab", "1.0.4", "Pixel", "benbu", uxOptIn = false, uxSettings = "外观:浅色").getOrThrow()
         val minimalBody = server.takeRequest().body.readUtf8()
         assertTrue(minimalBody.contains("\"ux_opt_in\":false"))
+        assertTrue(minimalBody.contains("\"app_version\":\"1.0.4\""))
         assertTrue(minimalBody.contains("\"device_model\":\"\""))
-        assertTrue(minimalBody.contains("\"app_version\":\"\""))
         assertTrue(minimalBody.contains("\"ux_settings\":\"\""))
     }
 

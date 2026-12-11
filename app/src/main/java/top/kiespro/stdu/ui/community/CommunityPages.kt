@@ -426,7 +426,7 @@ internal fun FeedbackPage(model: CommunityViewModel, defaultCampusId: String, ux
             supportingText = {
                 Text(
                     if (uxOptIn) "${content.length} / 1000（已开启改进计划，将附带版本号与机型，不含学号密码）"
-                    else "${content.length} / 1000（未开启改进计划，仅提交你填写的内容）",
+                    else "${content.length} / 1000（未开启改进计划，仅附带版本号，不收集机型与系统信息）",
                     color = InkGray,
                     fontSize = 11.sp,
                 )

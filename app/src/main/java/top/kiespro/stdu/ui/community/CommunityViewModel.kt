@@ -106,7 +106,7 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
             val uid = requireUserId()
             container.communityApi.ping(
                 userId = uid,
-                appVersion = if (uxOptIn) BuildConfig.VERSION_NAME else "",
+                appVersion = BuildConfig.VERSION_NAME,
                 deviceModel = if (uxOptIn) deviceModelText() else "",
                 campus = campus,
                 uxOptIn = uxOptIn,
@@ -233,7 +233,7 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
                 userId = uid,
                 nickname = cleanNick,
                 content = cleanContent,
-                appVersion = if (optedIn) BuildConfig.VERSION_NAME else "",
+                appVersion = BuildConfig.VERSION_NAME,
                 deviceModel = if (optedIn) deviceModelText() else "",
             ).fold(
                 onSuccess = { created ->
@@ -330,7 +330,7 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
                 category = category,
                 content = cleanContent,
                 contact = contact.trim().take(80),
-                appVersion = if (optedIn) BuildConfig.VERSION_NAME else "",
+                appVersion = BuildConfig.VERSION_NAME,
                 deviceInfo = if (optedIn) deviceInfoText() else "",
             ).fold(
                 onSuccess = {

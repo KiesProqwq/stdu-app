@@ -164,6 +164,18 @@ try {{
         $pdo->exec("ALTER TABLE `app_users` ADD COLUMN `ux_settings` VARCHAR(160) NOT NULL DEFAULT '' AFTER `ux_opt_in`");
         $migrated[] = 'app_users.ux_settings';
     }}
+    if (!$hasCol('app_users', 'admin_note')) {{
+        $pdo->exec("ALTER TABLE `app_users` ADD COLUMN `admin_note` VARCHAR(120) NOT NULL DEFAULT '' AFTER `ux_settings`");
+        $migrated[] = 'app_users.admin_note';
+    }}
+    if (!$hasCol('app_users', 'is_pinned')) {{
+        $pdo->exec("ALTER TABLE `app_users` ADD COLUMN `is_pinned` TINYINT(1) NOT NULL DEFAULT 0 AFTER `admin_note`");
+        $migrated[] = 'app_users.is_pinned';
+    }}
+    if (!$hasIdx('app_users', 'idx_pin_seen')) {{
+        $pdo->exec("ALTER TABLE `app_users` ADD KEY `idx_pin_seen` (`is_pinned`, `last_seen_at`)");
+        $migrated[] = 'app_users.idx_pin_seen';
+    }}
     $tables = $pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
     echo json_encode(['ok' => true, 'tables' => $tables, 'migrated' => $migrated], JSON_UNESCAPED_UNICODE);
 }} catch (Throwable $e) {{

@@ -200,6 +200,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $flash = $next ? "已封禁用户 {$uid}" : "已解封用户 {$uid}";
                         }
                         break;
+
+                    case 'save_user_note':
+                        $uid = trim((string)($_POST['user_id'] ?? ''));
+                        $note = clip_text((string)($_POST['admin_note'] ?? ''), 120);
+                        if (!valid_user_id($uid)) {
+                            throw new RuntimeException('无效用户 ID');
+                        }
+                        // Adding a note automatically pins the user; clearing it unpins.
+                        $pinned = $note !== '' ? 1 : 0;
+                        $pdo->prepare('UPDATE app_users SET admin_note = ?, is_pinned = ? WHERE user_id = ?')
+                            ->execute([$note, $pinned, $uid]);
+                        $flash = $note !== '' ? "已保存 {$uid} 的备注并默认置顶" : "已清空 {$uid} 的备注并取消置顶";
+                        break;
+
+                    case 'toggle_pin_user':
+                        $uid = trim((string)($_POST['user_id'] ?? ''));
+                        if (!valid_user_id($uid)) {
+                            throw new RuntimeException('无效用户 ID');
+                        }
+                        $pdo->prepare('UPDATE app_users SET is_pinned = 1 - is_pinned WHERE user_id = ?')
+                            ->execute([$uid]);
+                        $flash = "已切换用户 {$uid} 置顶状态";
+                        break;
                 }
             } catch (Throwable $e) {
                 $flash = $e->getMessage();
@@ -219,7 +242,65 @@ if ($prefillTarget !== '' && !valid_user_id($prefillTarget)) {
 }
 $fbFilter = (string)($_GET['fb_status'] ?? 'all');
 $campusFilter = (string)($_GET['campus'] ?? 'all');
+$userQuery = clip_text((string)($_GET['q'] ?? ''), 64);
 $showDeleted = !empty($_GET['show_deleted']);
+$page = max(1, (int)($_GET['page'] ?? 1));
+$perPage = (int)($_GET['per_page'] ?? 50);
+if (!in_array($perPage, [20, 50, 100, 200], true)) {
+    $perPage = 50;
+}
+
+/**
+ * Render unlimited pagination bar with direct page jump.
+ *
+ * @param array<string, string|int> $params
+ */
+function render_pager(int $page, int $totalPages, int $totalItems, array $params): void
+{
+    if ($totalItems <= 0) {
+        return;
+    }
+    $buildUrl = static function (int $p) use ($params): string {
+        $q = $params;
+        $q['page'] = $p;
+        return '?' . http_build_query($q);
+    };
+    $start = max(1, $page - 2);
+    $end = min($totalPages, $page + 2);
+    echo '<div class="pager">';
+    echo '<span class="pager-info">共 ' . $totalItems . ' 条 · 第 ' . $page . ' / ' . $totalPages . ' 页</span>';
+    if ($totalPages > 1) {
+        echo '<div class="pager-links">';
+        if ($page > 1) {
+            echo '<a class="btn btn-ghost btn-sm" href="' . h($buildUrl(1)) . '">首页</a>';
+            echo '<a class="btn btn-ghost btn-sm" href="' . h($buildUrl($page - 1)) . '">上一页</a>';
+        }
+        if ($start > 1) {
+            echo '<span class="pager-dots">…</span>';
+        }
+        for ($i = $start; $i <= $end; $i++) {
+            $cls = $i === $page ? 'btn btn-sm' : 'btn btn-ghost btn-sm';
+            echo '<a class="' . $cls . '" href="' . h($buildUrl($i)) . '">' . $i . '</a>';
+        }
+        if ($end < $totalPages) {
+            echo '<span class="pager-dots">…</span>';
+        }
+        if ($page < $totalPages) {
+            echo '<a class="btn btn-ghost btn-sm" href="' . h($buildUrl($page + 1)) . '">下一页</a>';
+            echo '<a class="btn btn-ghost btn-sm" href="' . h($buildUrl($totalPages)) . '">末页</a>';
+        }
+        echo '<form method="get" class="pager-jump">';
+        foreach ($params as $k => $v) {
+            if ($k === 'page') continue;
+            echo '<input type="hidden" name="' . h((string)$k) . '" value="' . h((string)$v) . '">';
+        }
+        echo '<input type="number" name="page" min="1" max="' . $totalPages . '" value="' . $page . '" aria-label="页码">';
+        echo '<button type="submit" class="btn-ghost btn-sm">跳转</button>';
+        echo '</form>';
+        echo '</div>';
+    }
+    echo '</div>';
+}
 ?>
 <!doctype html>
 <html lang="zh-CN">
@@ -233,7 +314,7 @@ $showDeleted = !empty($_GET['show_deleted']);
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
 header{background:var(--brand);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
 header h1{margin:0;font-size:18px;font-weight:700}
-.wrap{max-width:1080px;margin:0 auto;padding:18px 16px 60px}
+.wrap{max-width:1280px;margin:0 auto;padding:18px 16px 60px}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .tab{padding:8px 14px;border-radius:10px;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);font-size:14px;font-weight:500}
 .tab.active{background:var(--brand);color:#fff;border-color:var(--brand)}
@@ -249,23 +330,35 @@ header h1{margin:0;font-size:18px;font-weight:700}
 .flash.err{background:#fdecea;color:var(--danger);border-color:#f5c6cb}
 input[type=text],input[type=password],textarea{width:100%;padding:9px 11px;border:1px solid #cfd5de;border-radius:8px;font:inherit;font-size:14px;margin-bottom:10px}
 textarea{min-height:82px;resize:vertical}
-button,.btn{display:inline-block;padding:7px 13px;border-radius:8px;border:none;background:var(--brand);color:#fff;font-size:13px;font-weight:500;cursor:pointer;text-decoration:none}
+button,.btn{display:inline-block;padding:7px 13px;border-radius:8px;border:none;background:var(--brand);color:#fff;font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap;flex-shrink:0}
 .btn-ghost{background:var(--brand-soft);color:var(--brand)}
 .btn-danger{background:#fdecea;color:var(--danger)}
 .btn-sm{padding:5px 10px;font-size:12px}
 table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th,td{text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{color:var(--muted);font-weight:600;white-space:nowrap}
 .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;word-break:break-all}
-.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--brand-soft);color:var(--brand)}
+.nowrap{white-space:nowrap;word-break:normal}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--brand-soft);color:var(--brand);white-space:nowrap;line-height:1.4}
 .tag.red{background:#fdecea;color:var(--danger)}
 .tag.green{background:#e8f5e9;color:var(--ok)}
+.tag.amber{background:#fef3c7;color:#b45309}
 .tag.gray{background:#eceef2;color:#555}
+.tags-row{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
 .item{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
 .item.deleted{opacity:.6;background:#fafafa}
 .meta{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
 .inline-form{display:inline}
+.note-form{display:inline-flex;gap:5px;align-items:center;flex-wrap:nowrap}
+.note-form input[type=text]{width:104px;min-width:104px;margin:0;padding:5px 7px;font-size:12px}
+.row-pinned{background:#fffbeb}
+.pager{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.pager-info{font-size:12px;color:var(--muted)}
+.pager-links{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pager-dots{color:var(--muted);font-size:12px;padding:0 2px}
+.pager-jump{display:inline-flex;gap:4px;align-items:center;margin-left:4px}
+.pager-jump input[type=number]{width:66px;padding:4px 6px;border:1px solid #cfd5de;border-radius:6px;font-size:12px;margin:0}
 .login-box{max-width:380px;margin:80px auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
 .bar{height:8px;background:var(--brand);border-radius:4px;min-width:4px}
 @media(max-width:640px){table{font-size:12px}th,td{padding:7px 5px}}
@@ -451,15 +544,21 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
         </div>
 
         <div class="card">
-            <h2>已发送消息（最近 60 条）</h2>
             <?php
+            $msgTotal = (int)$pdo->query('SELECT COUNT(*) FROM direct_messages')->fetchColumn();
+            $msgTotalPages = max(1, (int)ceil($msgTotal / $perPage));
+            $msgPage = min($page, $msgTotalPages);
+            $msgOffset = ($msgPage - 1) * $perPage;
             $msgs = $pdo->query(
-                'SELECT m.*, (SELECT COUNT(*) FROM message_reads r WHERE r.message_id = m.id) AS broadcast_reads
+                "SELECT m.*, u.admin_note AS target_note,
+                        (SELECT COUNT(*) FROM message_reads r WHERE r.message_id = m.id) AS broadcast_reads
                  FROM direct_messages m
+                 LEFT JOIN app_users u ON u.user_id = m.target_user_id
                  ORDER BY m.id DESC
-                 LIMIT 60'
+                 LIMIT {$perPage} OFFSET {$msgOffset}"
             )->fetchAll();
             ?>
+            <h2>已发送消息（共 <?= $msgTotal ?> 条）</h2>
             <?php if (!$msgs): ?>
                 <p style="color:var(--muted);font-size:13px">暂无已发送消息。</p>
             <?php else: foreach ($msgs as $m): $isBc = $m['target_user_id'] === null; ?>
@@ -469,6 +568,7 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                         <strong><?= h((string)$m['title']) ?></strong>
                         <?php if (!$isBc): ?>
                             <span class="mono">→ <?= h((string)$m['target_user_id']) ?></span>
+                            <?php if (!empty($m['target_note'])): ?><span class="tag amber"><?= h((string)$m['target_note']) ?></span><?php endif; ?>
                             <span class="tag <?= !empty($m['is_read']) ? 'gray' : 'red' ?>"><?= !empty($m['is_read']) ? '已读' : '未读' ?></span>
                         <?php else: ?>
                             <span class="tag gray"><?= (int)$m['broadcast_reads'] ?> 人已读</span>
@@ -486,28 +586,53 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                     </div>
                 </div>
             <?php endforeach; endif; ?>
+            <?php render_pager($msgPage, $msgTotalPages, $msgTotal, ['tab' => 'messages', 'per_page' => $perPage]); ?>
         </div>
 
     <?php elseif ($tab === 'feedbacks'): ?>
         <div class="card">
+            <?php
+            if (in_array($fbFilter, ['open', 'replied', 'closed'], true)) {
+                $cntStmt = $pdo->prepare('SELECT COUNT(*) FROM feedbacks WHERE status = ?');
+                $cntStmt->execute([$fbFilter]);
+                $fbTotal = (int)$cntStmt->fetchColumn();
+            } else {
+                $fbTotal = (int)$pdo->query('SELECT COUNT(*) FROM feedbacks')->fetchColumn();
+            }
+            $fbTotalPages = max(1, (int)ceil($fbTotal / $perPage));
+            $fbPage = min($page, $fbTotalPages);
+            $fbOffset = ($fbPage - 1) * $perPage;
+
+            if (in_array($fbFilter, ['open', 'replied', 'closed'], true)) {
+                $stmt = $pdo->prepare(
+                    "SELECT f.*, u.admin_note AS user_note
+                     FROM feedbacks f
+                     LEFT JOIN app_users u ON u.user_id = f.user_id
+                     WHERE f.status = ?
+                     ORDER BY f.id DESC
+                     LIMIT {$perPage} OFFSET {$fbOffset}"
+                );
+                $stmt->execute([$fbFilter]);
+                $fbs = $stmt->fetchAll();
+            } else {
+                $fbs = $pdo->query(
+                    "SELECT f.*, u.admin_note AS user_note
+                     FROM feedbacks f
+                     LEFT JOIN app_users u ON u.user_id = f.user_id
+                     ORDER BY f.id DESC
+                     LIMIT {$perPage} OFFSET {$fbOffset}"
+                )->fetchAll();
+            }
+            $catMap = ['bug' => '问题反馈', 'suggestion' => '功能建议', 'other' => '其他'];
+            ?>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-                <h2 style="margin:0">用户反馈列表</h2>
+                <h2 style="margin:0">用户反馈列表（共 <?= $fbTotal ?> 条）</h2>
                 <div style="display:flex;gap:6px">
                     <a class="btn btn-sm <?= $fbFilter === 'all' ? '' : 'btn-ghost' ?>" href="?tab=feedbacks&fb_status=all">全部</a>
                     <a class="btn btn-sm <?= $fbFilter === 'open' ? '' : 'btn-ghost' ?>" href="?tab=feedbacks&fb_status=open">待处理</a>
                     <a class="btn btn-sm <?= $fbFilter === 'replied' ? '' : 'btn-ghost' ?>" href="?tab=feedbacks&fb_status=replied">已回复</a>
                 </div>
             </div>
-            <?php
-            if (in_array($fbFilter, ['open', 'replied', 'closed'], true)) {
-                $stmt = $pdo->prepare('SELECT * FROM feedbacks WHERE status = ? ORDER BY id DESC LIMIT 80');
-                $stmt->execute([$fbFilter]);
-                $fbs = $stmt->fetchAll();
-            } else {
-                $fbs = $pdo->query('SELECT * FROM feedbacks ORDER BY id DESC LIMIT 80')->fetchAll();
-            }
-            $catMap = ['bug' => '问题反馈', 'suggestion' => '功能建议', 'other' => '其他'];
-            ?>
             <?php if (!$fbs): ?>
                 <p style="color:var(--muted);font-size:13px">暂无反馈。</p>
             <?php else: foreach ($fbs as $f): ?>
@@ -522,6 +647,7 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                             <?= $f['status'] === 'open' ? '待处理' : ($f['status'] === 'replied' ? '已回复' : '已关闭') ?>
                         </span>
                         <span class="mono"><?= h((string)$f['user_id']) ?></span>
+                        <?php if (!empty($f['user_note'])): ?><span class="tag amber"><?= h((string)$f['user_note']) ?></span><?php endif; ?>
                         <?php if ($f['app_version'] !== ''): ?><span>v<?= h((string)$f['app_version']) ?></span><?php endif; ?>
                         <?php if ($f['device_info'] !== ''): ?><span><?= h((string)$f['device_info']) ?></span><?php endif; ?>
                         <span><?= h((string)$f['created_at']) ?></span>
@@ -557,6 +683,7 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                     <?php endif; ?>
                 </div>
             <?php endforeach; endif; ?>
+            <?php render_pager($fbPage, $fbTotalPages, $fbTotal, ['tab' => 'feedbacks', 'fb_status' => $fbFilter, 'per_page' => $perPage]); ?>
         </div>
 
     <?php elseif ($tab === 'guestbook'): ?>
@@ -585,7 +712,7 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                 <input type="text" name="words" placeholder="输入自定义屏蔽词（多个词用逗号分隔）" style="flex:1;min-width:220px;margin-bottom:0" required>
                 <button type="submit">添加屏蔽词</button>
             </form>
-            <?php $customWords = $pdo->query('SELECT id, word FROM blocked_words ORDER BY id DESC LIMIT 200')->fetchAll(); ?>
+            <?php $customWords = $pdo->query('SELECT id, word FROM blocked_words ORDER BY id DESC')->fetchAll(); ?>
             <?php if (!$customWords): ?>
                 <div style="font-size:12px;color:var(--muted)">暂无额外自定义屏蔽词（内置词库与网址拦截已生效）。</div>
             <?php else: ?>
@@ -603,23 +730,27 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
         </div>
 
         <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-                <h2 style="margin:0">留言管理（最近 100 条）</h2>
-                <a class="btn btn-ghost btn-sm" href="?tab=guestbook&show_deleted=<?= $showDeleted ? '0' : '1' ?>">
-                    <?= $showDeleted ? '隐藏已删除' : '显示已删除' ?>
-                </a>
-            </div>
             <?php
             $where = $showDeleted ? '1=1' : 'g.is_deleted = 0';
+            $gbTotal = (int)$pdo->query("SELECT COUNT(*) FROM guestbook_posts g WHERE {$where}")->fetchColumn();
+            $gbTotalPages = max(1, (int)ceil($gbTotal / $perPage));
+            $gbPage = min($page, $gbTotalPages);
+            $gbOffset = ($gbPage - 1) * $perPage;
             $posts = $pdo->query(
-                "SELECT g.*, COALESCE(u.is_banned, 0) AS user_banned
+                "SELECT g.*, COALESCE(u.is_banned, 0) AS user_banned, COALESCE(u.admin_note, '') AS user_note
                  FROM guestbook_posts g
                  LEFT JOIN app_users u ON u.user_id = g.user_id
                  WHERE {$where}
                  ORDER BY g.is_pinned DESC, g.id DESC
-                 LIMIT 100"
+                 LIMIT {$perPage} OFFSET {$gbOffset}"
             )->fetchAll();
             ?>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+                <h2 style="margin:0">留言管理（共 <?= $gbTotal ?> 条）</h2>
+                <a class="btn btn-ghost btn-sm" href="?tab=guestbook&show_deleted=<?= $showDeleted ? '0' : '1' ?>">
+                    <?= $showDeleted ? '隐藏已删除' : '显示已删除' ?>
+                </a>
+            </div>
             <?php if (!$posts): ?>
                 <p style="color:var(--muted);font-size:13px">暂无留言。</p>
             <?php else: foreach ($posts as $p): ?>
@@ -631,6 +762,7 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                         <?php if (!empty($p['is_deleted'])): ?><span class="tag red">已删除</span><?php endif; ?>
                         <?php if (!empty($p['user_banned'])): ?><span class="tag red">用户已封禁</span><?php endif; ?>
                         <span class="mono"><?= h((string)$p['user_id']) ?></span>
+                        <?php if (!empty($p['user_note'])): ?><span class="tag amber"><?= h((string)$p['user_note']) ?></span><?php endif; ?>
                         <?php if ($p['client_ip'] !== ''): ?><span class="mono"><?= h((string)$p['client_ip']) ?></span><?php endif; ?>
                         <span><?= h((string)$p['created_at']) ?></span>
                     </div>
@@ -665,61 +797,128 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                     </div>
                 </div>
             <?php endforeach; endif; ?>
+            <?php render_pager($gbPage, $gbTotalPages, $gbTotal, ['tab' => 'guestbook', 'show_deleted' => $showDeleted ? 1 : 0, 'per_page' => $perPage]); ?>
         </div>
 
     <?php elseif ($tab === 'users'): ?>
         <div class="card">
+            <?php
+            $conds = [];
+            $binds = [];
+            if ($campusFilter === 'benbu') {
+                $conds[] = 'campus = "benbu"';
+            } elseif ($campusFilter === 'longshan') {
+                $conds[] = 'campus <> "benbu"';
+            }
+            if ($userQuery !== '') {
+                $conds[] = '(user_id LIKE ? OR nickname LIKE ? OR admin_note LIKE ?)';
+                $like = '%' . $userQuery . '%';
+                $binds[] = $like;
+                $binds[] = $like;
+                $binds[] = $like;
+            }
+            $uWhere = $conds ? ('WHERE ' . implode(' AND ', $conds)) : '';
+            $uCntStmt = $pdo->prepare("SELECT COUNT(*) FROM app_users {$uWhere}");
+            $uCntStmt->execute($binds);
+            $uTotal = (int)$uCntStmt->fetchColumn();
+            $uTotalPages = max(1, (int)ceil($uTotal / $perPage));
+            $uPage = min($page, $uTotalPages);
+            $uOffset = ($uPage - 1) * $perPage;
+
+            $uStmt = $pdo->prepare(
+                "SELECT * FROM app_users {$uWhere}
+                 ORDER BY is_pinned DESC, last_seen_at DESC
+                 LIMIT {$perPage} OFFSET {$uOffset}"
+            );
+            $uStmt->execute($binds);
+            $users = $uStmt->fetchAll();
+            ?>
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
-                <h2 style="margin:0">最近活跃用户（最多 100 位）</h2>
-                <div style="display:flex;gap:6px">
-                    <a class="btn btn-sm <?= $campusFilter === 'all' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=all">全部 (<?= $totalUsers ?>)</a>
-                    <a class="btn btn-sm <?= $campusFilter === 'benbu' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=benbu">本部 (<?= $benbuUsers ?>)</a>
-                    <a class="btn btn-sm <?= $campusFilter === 'longshan' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=longshan">龙山 (<?= $longshanUsers ?>)</a>
+                <h2 style="margin:0">用户列表（共 <?= $uTotal ?> 位）</h2>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <form method="get" style="display:inline-flex;gap:6px;align-items:center">
+                        <input type="hidden" name="tab" value="users">
+                        <input type="hidden" name="campus" value="<?= h($campusFilter) ?>">
+                        <input type="hidden" name="per_page" value="<?= $perPage ?>">
+                        <input type="text" name="q" value="<?= h($userQuery) ?>" placeholder="搜 ID / 昵称 / 备注" style="width:170px;margin:0;padding:5px 9px;font-size:12px">
+                        <button type="submit" class="btn-ghost btn-sm">搜索</button>
+                    </form>
+                    <a class="btn btn-sm <?= $campusFilter === 'all' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=all&per_page=<?= $perPage ?>">全部 (<?= $totalUsers ?>)</a>
+                    <a class="btn btn-sm <?= $campusFilter === 'benbu' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=benbu&per_page=<?= $perPage ?>">本部 (<?= $benbuUsers ?>)</a>
+                    <a class="btn btn-sm <?= $campusFilter === 'longshan' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=longshan&per_page=<?= $perPage ?>">龙山 (<?= $longshanUsers ?>)</a>
                 </div>
             </div>
-            <?php
-            if ($campusFilter === 'benbu') {
-                $users = $pdo->query('SELECT * FROM app_users WHERE campus = "benbu" ORDER BY last_seen_at DESC LIMIT 100')->fetchAll();
-            } elseif ($campusFilter === 'longshan') {
-                $users = $pdo->query('SELECT * FROM app_users WHERE campus <> "benbu" ORDER BY last_seen_at DESC LIMIT 100')->fetchAll();
-            } else {
-                $users = $pdo->query('SELECT * FROM app_users ORDER BY last_seen_at DESC LIMIT 100')->fetchAll();
-            }
-            ?>
             <?php if (!$users): ?>
                 <p style="color:var(--muted);font-size:13px">暂无用户记录。</p>
             <?php else: ?>
                 <div style="overflow-x:auto">
                 <table>
-                    <thead><tr><th>用户 ID</th><th>校区</th><th>改进计划</th><th>昵称</th><th>版本 / 机型 / 设置</th><th>首次 / 最近活跃</th><th>状态</th><th>操作</th></tr></thead>
+                    <thead><tr><th>用户 / 昵称</th><th>备注</th><th>校区 / 状态</th><th>版本 / 机型 / 设置</th><th>首次 / 最近活跃</th><th>操作</th></tr></thead>
                     <tbody>
-                    <?php foreach ($users as $u): $isBenbu = ((string)($u['campus'] ?? '')) === 'benbu'; $opted = !empty($u['ux_opt_in']); ?>
-                        <tr>
-                            <td class="mono"><?= h((string)$u['user_id']) ?></td>
-                            <td><span class="tag <?= $isBenbu ? 'green' : '' ?>"><?= $isBenbu ? '本部' : '龙山' ?></span></td>
-                            <td><span class="tag <?= $opted ? 'green' : 'gray' ?>"><?= $opted ? '已授权' : '仅计数' ?></span></td>
-                            <td><?= h((string)($u['nickname'] ?: '—')) ?></td>
-                            <td>
-                                <?php if ($opted): ?>
-                                    <?= h((string)($u['app_version'] ?: '—')) ?>
-                                    <?php if (!empty($u['device_model'])): ?><br><span style="color:var(--muted)"><?= h((string)$u['device_model']) ?></span><?php endif; ?>
-                                    <?php if (!empty($u['ux_settings'])): ?><br><span style="color:var(--muted);font-size:11px"><?= h((string)$u['ux_settings']) ?></span><?php endif; ?>
-                                <?php else: ?>
-                                    <span style="color:var(--muted)">未授权收集</span>
-                                <?php endif; ?>
+                    <?php foreach ($users as $u):
+                        $isBenbu = ((string)($u['campus'] ?? '')) === 'benbu';
+                        $opted = !empty($u['ux_opt_in']);
+                        $pinned = !empty($u['is_pinned']);
+                        $note = (string)($u['admin_note'] ?? '');
+                        $nick = trim((string)($u['nickname'] ?? ''));
+                    ?>
+                        <tr class="<?= $pinned ? 'row-pinned' : '' ?>">
+                            <td class="nowrap">
+                                <div class="mono nowrap"><?= h((string)$u['user_id']) ?></div>
+                                <div class="tags-row" style="margin-top:4px">
+                                    <?php if ($nick !== ''): ?><span style="font-size:12px;color:var(--ink);font-weight:500"><?= h($nick) ?></span><?php endif; ?>
+                                    <?php if ($pinned): ?><span class="tag amber">置顶</span><?php endif; ?>
+                                </div>
                             </td>
-                            <td class="mono"><?= h((string)$u['first_seen_at']) ?><br><?= h((string)$u['last_seen_at']) ?></td>
-                            <td><?= !empty($u['is_banned']) ? '<span class="tag red">已封禁</span>' : '<span class="tag green">正常</span>' ?></td>
-                            <td style="white-space:nowrap">
-                                <a class="btn btn-ghost btn-sm" href="?tab=messages&target=<?= urlencode((string)$u['user_id']) ?>">发消息</a>
-                                <form method="post" class="inline-form">
-                                    <input type="hidden" name="op" value="toggle_ban">
+                            <td class="nowrap">
+                                <form method="post" class="note-form">
+                                    <input type="hidden" name="op" value="save_user_note">
                                     <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                                     <input type="hidden" name="user_id" value="<?= h((string)$u['user_id']) ?>">
-                                    <button type="submit" class="<?= !empty($u['is_banned']) ? 'btn-ghost' : 'btn-danger' ?> btn-sm">
-                                        <?= !empty($u['is_banned']) ? '解封' : '封禁' ?>
-                                    </button>
+                                    <input type="text" name="admin_note" value="<?= h($note) ?>" placeholder="备注…" maxlength="120" title="填写备注保存后自动置顶">
+                                    <button type="submit" class="btn-ghost btn-sm">保存</button>
                                 </form>
+                            </td>
+                            <td class="nowrap">
+                                <div class="tags-row">
+                                    <span class="tag <?= $isBenbu ? 'green' : '' ?>"><?= $isBenbu ? '本部' : '龙山' ?></span>
+                                    <span class="tag <?= $opted ? 'green' : 'gray' ?>"><?= $opted ? '已授权' : '仅计数' ?></span>
+                                    <?= !empty($u['is_banned']) ? '<span class="tag red">已封禁</span>' : '<span class="tag green">正常</span>' ?>
+                                </div>
+                            </td>
+                            <td style="min-width:220px">
+                                <div>
+                                    <strong><?= h((string)($u['app_version'] ?: '—')) ?></strong>
+                                    <?php if ($opted && !empty($u['device_model'])): ?> · <span style="color:var(--muted)"><?= h((string)$u['device_model']) ?></span><?php endif; ?>
+                                </div>
+                                <?php if ($opted): ?>
+                                    <?php if (!empty($u['ux_settings'])): ?><div style="color:var(--muted);font-size:11px;margin-top:2px"><?= h((string)$u['ux_settings']) ?></div><?php endif; ?>
+                                <?php else: ?>
+                                    <div style="color:var(--muted);font-size:11px;margin-top:2px">机型与设置未授权收集</div>
+                                <?php endif; ?>
+                            </td>
+                            <td class="mono nowrap" style="font-size:11px;color:var(--muted)">
+                                <div>首：<?= h((string)$u['first_seen_at']) ?></div>
+                                <div>近：<?= h((string)$u['last_seen_at']) ?></div>
+                            </td>
+                            <td class="nowrap">
+                                <div class="tags-row" style="flex-wrap:nowrap">
+                                    <a class="btn btn-ghost btn-sm" href="?tab=messages&target=<?= urlencode((string)$u['user_id']) ?>">发消息</a>
+                                    <form method="post" class="inline-form">
+                                        <input type="hidden" name="op" value="toggle_pin_user">
+                                        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                                        <input type="hidden" name="user_id" value="<?= h((string)$u['user_id']) ?>">
+                                        <button type="submit" class="btn-ghost btn-sm"><?= $pinned ? '取消置顶' : '置顶' ?></button>
+                                    </form>
+                                    <form method="post" class="inline-form">
+                                        <input type="hidden" name="op" value="toggle_ban">
+                                        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                                        <input type="hidden" name="user_id" value="<?= h((string)$u['user_id']) ?>">
+                                        <button type="submit" class="<?= !empty($u['is_banned']) ? 'btn-ghost' : 'btn-danger' ?> btn-sm">
+                                            <?= !empty($u['is_banned']) ? '解封' : '封禁' ?>
+                                        </button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -727,6 +926,13 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                 </table>
                 </div>
             <?php endif; ?>
+            <?php
+            $uParams = ['tab' => 'users', 'campus' => $campusFilter, 'per_page' => $perPage];
+            if ($userQuery !== '') {
+                $uParams['q'] = $userQuery;
+            }
+            render_pager($uPage, $uTotalPages, $uTotal, $uParams);
+            ?>
         </div>
     <?php endif; ?>
 </div>

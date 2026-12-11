@@ -25,7 +25,7 @@ try {
                 json_err('无效的用户标识');
             }
             $uxOptIn = array_key_exists('ux_opt_in', $body) ? (bool)$body['ux_opt_in'] : null;
-            $ver = $uxOptIn === false ? '' : (string)($body['app_version'] ?? '');
+            $ver = (string)($body['app_version'] ?? '');
             $dev = $uxOptIn === false ? '' : (string)($body['device_model'] ?? '');
             $uxSettings = $uxOptIn === true ? (string)($body['ux_settings'] ?? '') : '';
             $campus = (string)($body['campus'] ?? '');

@@ -169,20 +169,20 @@ function ensure_user(
     $settingsText = $uxOptIn === true ? clip_text($uxSettings, 160) : '';
 
     if ($uxOptIn === false) {
-        // User declined or turned off UX improvement plan: only keep anonymous count & campus, clear device/settings.
+        // User declined or turned off UX improvement plan: keep anonymous count, campus & app_version; clear device/settings.
         $stmt = $pdo->prepare(
             'INSERT INTO app_users (user_id, nickname, app_version, device_model, campus, ux_opt_in, ux_settings, first_seen_at, last_seen_at)
-             VALUES (?, ?, "", "", ?, 0, "", ?, ?)
+             VALUES (?, ?, ?, "", ?, 0, "", ?, ?)
              ON DUPLICATE KEY UPDATE
                last_seen_at = VALUES(last_seen_at),
-               app_version = "",
+               app_version = IF(VALUES(app_version) <> "", VALUES(app_version), app_version),
                device_model = "",
                ux_opt_in = 0,
                ux_settings = "",
                nickname = IF(VALUES(nickname) <> "", VALUES(nickname), nickname),
                campus = IF(? <> "", ?, campus)'
         );
-        $stmt->execute([$userId, $nick, $insertCampus, $now, $now, $normCampus, $normCampus]);
+        $stmt->execute([$userId, $nick, $ver, $insertCampus, $now, $now, $normCampus, $normCampus]);
     } elseif ($uxOptIn === true) {
         $stmt = $pdo->prepare(
             'INSERT INTO app_users (user_id, nickname, app_version, device_model, campus, ux_opt_in, ux_settings, first_seen_at, last_seen_at)
@@ -230,26 +230,15 @@ function record_daily_active(PDO $pdo, string $userId, string $appVersion = '', 
 {
     $normCampus = normalize_campus($campus);
     $insertCampus = $normCampus !== '' ? $normCampus : 'longshan';
-    $ver = $uxOptIn === false ? '' : clip_text($appVersion, 32);
-    if ($uxOptIn === false) {
-        $stmt = $pdo->prepare(
-            'INSERT INTO daily_active (active_date, user_id, app_version, campus, created_at)
-             VALUES (?, ?, "", ?, ?)
-             ON DUPLICATE KEY UPDATE
-               app_version = "",
-               campus = IF(? <> "", ?, campus)'
-        );
-        $stmt->execute([today_str(), $userId, $insertCampus, now_str(), $normCampus, $normCampus]);
-    } else {
-        $stmt = $pdo->prepare(
-            'INSERT INTO daily_active (active_date, user_id, app_version, campus, created_at)
-             VALUES (?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-               app_version = IF(VALUES(app_version) <> "", VALUES(app_version), app_version),
-               campus = IF(? <> "", ?, campus)'
-        );
-        $stmt->execute([today_str(), $userId, $ver, $insertCampus, now_str(), $normCampus, $normCampus]);
-    }
+    $ver = clip_text($appVersion, 32);
+    $stmt = $pdo->prepare(
+        'INSERT INTO daily_active (active_date, user_id, app_version, campus, created_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           app_version = IF(VALUES(app_version) <> "", VALUES(app_version), app_version),
+           campus = IF(? <> "", ?, campus)'
+    );
+    $stmt->execute([today_str(), $userId, $ver, $insertCampus, now_str(), $normCampus, $normCampus]);
 }
 
 function check_rate_limit(PDO $pdo, string $bucketKey, int $cooldownSec, int $maxInWindow, int $windowSec): ?string
