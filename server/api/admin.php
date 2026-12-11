@@ -1,0 +1,734 @@
+<?php
+declare(strict_types=1);
+
+define('STDU_API_BOOT', true);
+require_once __DIR__ . '/common.php';
+
+$cfg = app_config();
+$siteName = (string)($cfg['site_name'] ?? '铁大通后台管理');
+$adminToken = (string)($cfg['admin_token'] ?? '');
+
+session_name('STDU_ADMIN_SID');
+session_set_cookie_params([
+    'lifetime' => 86400 * 7,
+    'path' => '',
+    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
+session_start();
+
+header('Content-Type: text/html; charset=utf-8');
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: no-referrer');
+
+$pdo = db();
+$flash = '';
+$flashErr = false;
+
+if (empty($_SESSION['csrf'])) {
+    $_SESSION['csrf'] = bin2hex(random_bytes(20));
+}
+$csrf = (string)$_SESSION['csrf'];
+$authed = !empty($_SESSION['stdu_admin_authed']);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $op = (string)($_POST['op'] ?? '');
+    if ($op === 'login') {
+        $input = trim((string)($_POST['token'] ?? ''));
+        $limitErr = check_rate_limit($pdo, 'adm_login:' . client_ip(), 1, 15, 600);
+        if ($limitErr !== null) {
+            $flash = $limitErr;
+            $flashErr = true;
+        } elseif ($adminToken !== '' && hash_equals($adminToken, $input)) {
+            session_regenerate_id(true);
+            $_SESSION['stdu_admin_authed'] = true;
+            $_SESSION['csrf'] = bin2hex(random_bytes(20));
+            header('Location: admin.php');
+            exit;
+        } else {
+            $flash = '管理口令不正确';
+            $flashErr = true;
+        }
+    } elseif ($authed) {
+        $postedCsrf = (string)($_POST['csrf'] ?? '');
+        if (!hash_equals($csrf, $postedCsrf)) {
+            $flash = '表单已过期，请重试';
+            $flashErr = true;
+        } else {
+            try {
+                switch ($op) {
+                    case 'logout':
+                        $_SESSION = [];
+                        session_destroy();
+                        header('Location: admin.php');
+                        exit;
+
+                    case 'send_message':
+                        $target = trim((string)($_POST['target_user_id'] ?? ''));
+                        $title = clip_text((string)($_POST['title'] ?? ''), 80);
+                        $content = clip_text((string)($_POST['content'] ?? ''), 2000);
+                        if ($target !== '' && !valid_user_id($target)) {
+                            throw new RuntimeException('目标用户 ID 格式无效');
+                        }
+                        if ($content === '') {
+                            throw new RuntimeException('消息内容不能为空');
+                        }
+                        $finalTitle = $title !== '' ? $title : ($target === '' ? '全员通知' : '开发者消息');
+                        $stmt = $pdo->prepare(
+                            'INSERT INTO direct_messages (target_user_id, title, content, is_read, created_at)
+                             VALUES (?, ?, ?, 0, ?)'
+                        );
+                        $stmt->execute([$target === '' ? null : $target, $finalTitle, $content, now_str()]);
+                        $flash = $target === '' ? '已发送全员公告' : "已向 {$target} 发送定向消息";
+                        break;
+
+                    case 'delete_message':
+                        $id = (int)($_POST['id'] ?? 0);
+                        if ($id > 0) {
+                            $pdo->prepare('DELETE FROM message_reads WHERE message_id = ?')->execute([$id]);
+                            $pdo->prepare('DELETE FROM direct_messages WHERE id = ?')->execute([$id]);
+                            $flash = "已删除消息 #{$id}";
+                        }
+                        break;
+
+                    case 'reply_feedback':
+                        $id = (int)($_POST['id'] ?? 0);
+                        $reply = clip_text((string)($_POST['reply'] ?? ''), 2000);
+                        $alsoDm = !empty($_POST['also_dm']);
+                        if ($id <= 0 || $reply === '') {
+                            throw new RuntimeException('回复内容不能为空');
+                        }
+                        $q = $pdo->prepare('SELECT id, user_id, content FROM feedbacks WHERE id = ?');
+                        $q->execute([$id]);
+                        $fb = $q->fetch();
+                        if (!$fb) {
+                            throw new RuntimeException('反馈记录不存在');
+                        }
+                        $now = now_str();
+                        $pdo->prepare(
+                            'UPDATE feedbacks SET admin_reply = ?, status = "replied", replied_at = ? WHERE id = ?'
+                        )->execute([$reply, $now, $id]);
+
+                        if ($alsoDm) {
+                            $snippet = clip_text((string)$fb['content'], 36);
+                            $dmBody = "你提交的反馈「{$snippet}」已有回复：\n\n{$reply}";
+                            $pdo->prepare(
+                                'INSERT INTO direct_messages (target_user_id, feedback_id, title, content, is_read, created_at)
+                                 VALUES (?, ?, "反馈回复", ?, 0, ?)'
+                            )->execute([(string)$fb['user_id'], $id, $dmBody, $now]);
+                        }
+                        $flash = $alsoDm ? "已回复反馈 #{$id} 并推送定向消息" : "已回复反馈 #{$id}";
+                        break;
+
+                    case 'close_feedback':
+                        $id = (int)($_POST['id'] ?? 0);
+                        if ($id > 0) {
+                            $pdo->prepare('UPDATE feedbacks SET status = "closed" WHERE id = ?')->execute([$id]);
+                            $flash = "已关闭反馈 #{$id}";
+                        }
+                        break;
+
+                    case 'admin_post_guestbook':
+                        $nick = clip_text((string)($_POST['nickname'] ?? '开发者'), 20);
+                        $content = clip_text((string)($_POST['content'] ?? ''), 500);
+                        $pinned = !empty($_POST['is_pinned']) ? 1 : 0;
+                        if ($content === '') {
+                            throw new RuntimeException('留言内容不能为空');
+                        }
+                        $pdo->prepare(
+                            'INSERT INTO guestbook_posts (user_id, nickname, content, is_pinned, is_admin, is_deleted, client_ip, created_at)
+                             VALUES ("admin_official", ?, ?, ?, 1, 0, ?, ?)'
+                        )->execute([$nick !== '' ? $nick : '开发者', $content, $pinned, client_ip(), now_str()]);
+                        $flash = '已发布官方留言';
+                        break;
+
+                    case 'toggle_pin':
+                        $id = (int)($_POST['id'] ?? 0);
+                        if ($id > 0) {
+                            $pdo->prepare('UPDATE guestbook_posts SET is_pinned = 1 - is_pinned WHERE id = ?')->execute([$id]);
+                            $flash = "已切换留言 #{$id} 置顶状态";
+                        }
+                        break;
+
+                    case 'toggle_delete_post':
+                        $id = (int)($_POST['id'] ?? 0);
+                        if ($id > 0) {
+                            $pdo->prepare('UPDATE guestbook_posts SET is_deleted = 1 - is_deleted WHERE id = ?')->execute([$id]);
+                            $flash = "已切换留言 #{$id} 显示/删除状态";
+                        }
+                        break;
+
+                    case 'add_blocked_words':
+                        $rawWords = (string)($_POST['words'] ?? '');
+                        $parts = preg_split('/[\r\n,，]+/u', $rawWords) ?: [];
+                        $added = 0;
+                        $insWord = $pdo->prepare('INSERT IGNORE INTO blocked_words (word, created_at) VALUES (?, ?)');
+                        $now = now_str();
+                        foreach ($parts as $w) {
+                            $clean = clip_text($w, 64);
+                            if ($clean !== '') {
+                                $insWord->execute([$clean, $now]);
+                                $added += $insWord->rowCount();
+                            }
+                        }
+                        $flash = $added > 0 ? "已添加 {$added} 个自定义屏蔽词" : '未添加新屏蔽词（可能为空或已存在）';
+                        break;
+
+                    case 'delete_blocked_word':
+                        $wid = (int)($_POST['id'] ?? 0);
+                        if ($wid > 0) {
+                            $pdo->prepare('DELETE FROM blocked_words WHERE id = ?')->execute([$wid]);
+                            $flash = '已删除该自定义屏蔽词';
+                        }
+                        break;
+
+                    case 'toggle_ban':
+                        $uid = trim((string)($_POST['user_id'] ?? ''));
+                        $reason = clip_text((string)($_POST['ban_reason'] ?? '违反社区规范'), 120);
+                        if (!valid_user_id($uid)) {
+                            throw new RuntimeException('无效用户 ID');
+                        }
+                        $q = $pdo->prepare('SELECT is_banned FROM app_users WHERE user_id = ?');
+                        $q->execute([$uid]);
+                        $row = $q->fetch();
+                        if ($row) {
+                            $next = empty($row['is_banned']) ? 1 : 0;
+                            $pdo->prepare('UPDATE app_users SET is_banned = ?, ban_reason = ? WHERE user_id = ?')
+                                ->execute([$next, $next ? $reason : '', $uid]);
+                            $flash = $next ? "已封禁用户 {$uid}" : "已解封用户 {$uid}";
+                        }
+                        break;
+                }
+            } catch (Throwable $e) {
+                $flash = $e->getMessage();
+                $flashErr = true;
+            }
+        }
+    }
+}
+
+$tab = (string)($_GET['tab'] ?? 'overview');
+if (!in_array($tab, ['overview', 'messages', 'feedbacks', 'guestbook', 'users'], true)) {
+    $tab = 'overview';
+}
+$prefillTarget = trim((string)($_GET['target'] ?? ''));
+if ($prefillTarget !== '' && !valid_user_id($prefillTarget)) {
+    $prefillTarget = '';
+}
+$fbFilter = (string)($_GET['fb_status'] ?? 'all');
+$campusFilter = (string)($_GET['campus'] ?? 'all');
+$showDeleted = !empty($_GET['show_deleted']);
+?>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= h($siteName) ?></title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1d1d1f;--muted:#6e6e73;--brand:#174b8e;--brand-soft:#e8edf4;--danger:#c62828;--ok:#1b7f4b;--line:#e5e7eb}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header{background:var(--brand);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header h1{margin:0;font-size:18px;font-weight:700}
+.wrap{max-width:1080px;margin:0 auto;padding:18px 16px 60px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.tab{padding:8px 14px;border-radius:10px;text-decoration:none;color:var(--ink);background:var(--card);border:1px solid var(--line);font-size:14px;font-weight:500}
+.tab.active{background:var(--brand);color:#fff;border-color:var(--brand)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.stat .k{font-size:12px;color:var(--muted)}
+.stat .v{font-size:28px;font-weight:700;margin-top:4px;color:var(--brand)}
+.stat .sub{font-size:12px;color:var(--muted);margin-top:4px}
+.stat.warn .v{color:var(--danger)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+.card h2{margin:0 0 12px;font-size:16px}
+.flash{padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:14px;background:#e8f5e9;color:var(--ok);border:1px solid #c8e6c9}
+.flash.err{background:#fdecea;color:var(--danger);border-color:#f5c6cb}
+input[type=text],input[type=password],textarea{width:100%;padding:9px 11px;border:1px solid #cfd5de;border-radius:8px;font:inherit;font-size:14px;margin-bottom:10px}
+textarea{min-height:82px;resize:vertical}
+button,.btn{display:inline-block;padding:7px 13px;border-radius:8px;border:none;background:var(--brand);color:#fff;font-size:13px;font-weight:500;cursor:pointer;text-decoration:none}
+.btn-ghost{background:var(--brand-soft);color:var(--brand)}
+.btn-danger{background:#fdecea;color:var(--danger)}
+.btn-sm{padding:5px 10px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;white-space:nowrap}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;word-break:break-all}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--brand-soft);color:var(--brand)}
+.tag.red{background:#fdecea;color:var(--danger)}
+.tag.green{background:#e8f5e9;color:var(--ok)}
+.tag.gray{background:#eceef2;color:#555}
+.item{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.item.deleted{opacity:.6;background:#fafafa}
+.meta{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.inline-form{display:inline}
+.login-box{max-width:380px;margin:80px auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
+.bar{height:8px;background:var(--brand);border-radius:4px;min-width:4px}
+@media(max-width:640px){table{font-size:12px}th,td{padding:7px 5px}}
+</style>
+</head>
+<body>
+<?php if (!$authed): ?>
+<div class="login-box">
+    <h2 style="margin-top:0"><?= h($siteName) ?></h2>
+    <p style="font-size:13px;color:var(--muted);margin-top:0">请输入管理口令登录后台。</p>
+    <?php if ($flash !== ''): ?><div class="flash <?= $flashErr ? 'err' : '' ?>"><?= h($flash) ?></div><?php endif; ?>
+    <form method="post">
+        <input type="hidden" name="op" value="login">
+        <input type="password" name="token" placeholder="管理口令 (ADMIN_TOKEN)" required autofocus>
+        <button type="submit" style="width:100%;padding:10px">登录</button>
+    </form>
+</div>
+</body>
+</html>
+<?php exit; endif; ?>
+
+<?php
+$totalUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users')->fetchColumn();
+$benbuUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE campus = "benbu"')->fetchColumn();
+$longshanUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE campus <> "benbu"')->fetchColumn();
+
+$dauToday = (int)$pdo->query('SELECT COUNT(*) FROM daily_active WHERE active_date = CURDATE()')->fetchColumn();
+$dauBenbu = (int)$pdo->query('SELECT COUNT(*) FROM daily_active WHERE active_date = CURDATE() AND campus = "benbu"')->fetchColumn();
+$dauLongshan = (int)$pdo->query('SELECT COUNT(*) FROM daily_active WHERE active_date = CURDATE() AND campus <> "benbu"')->fetchColumn();
+
+$wau7 = (int)$pdo->query('SELECT COUNT(DISTINCT user_id) FROM daily_active WHERE active_date >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)')->fetchColumn();
+$wau7Benbu = (int)$pdo->query(
+    'SELECT COUNT(DISTINCT d.user_id) FROM daily_active d
+     JOIN app_users u ON u.user_id = d.user_id
+     WHERE d.active_date >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND u.campus = "benbu"'
+)->fetchColumn();
+$wau7Longshan = max(0, $wau7 - $wau7Benbu);
+
+$mau30 = (int)$pdo->query('SELECT COUNT(DISTINCT user_id) FROM daily_active WHERE active_date >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)')->fetchColumn();
+$mau30Benbu = (int)$pdo->query(
+    'SELECT COUNT(DISTINCT d.user_id) FROM daily_active d
+     JOIN app_users u ON u.user_id = d.user_id
+     WHERE d.active_date >= DATE_SUB(CURDATE(), INTERVAL 29 DAY) AND u.campus = "benbu"'
+)->fetchColumn();
+$mau30Longshan = max(0, $mau30 - $mau30Benbu);
+
+$openFeedbacks = (int)$pdo->query('SELECT COUNT(*) FROM feedbacks WHERE status = "open"')->fetchColumn();
+$totalPosts = (int)$pdo->query('SELECT COUNT(*) FROM guestbook_posts WHERE is_deleted = 0')->fetchColumn();
+$bannedUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE is_banned = 1')->fetchColumn();
+$uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in = 1')->fetchColumn();
+?>
+<header>
+    <h1><?= h($siteName) ?></h1>
+    <form method="post" class="inline-form">
+        <input type="hidden" name="op" value="logout">
+        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+        <button type="submit" class="btn-sm" style="background:rgba(255,255,255,.18)">退出登录</button>
+    </form>
+</header>
+
+<div class="wrap">
+    <?php if ($flash !== ''): ?><div class="flash <?= $flashErr ? 'err' : '' ?>"><?= h($flash) ?></div><?php endif; ?>
+
+    <div class="tabs">
+        <a class="tab <?= $tab === 'overview' ? 'active' : '' ?>" href="?tab=overview">概览与人数统计</a>
+        <a class="tab <?= $tab === 'messages' ? 'active' : '' ?>" href="?tab=messages">定向消息 / 公告</a>
+        <a class="tab <?= $tab === 'feedbacks' ? 'active' : '' ?>" href="?tab=feedbacks">用户反馈 <?= $openFeedbacks > 0 ? "({$openFeedbacks})" : '' ?></a>
+        <a class="tab <?= $tab === 'guestbook' ? 'active' : '' ?>" href="?tab=guestbook">公开留言室 (<?= $totalPosts ?>)</a>
+        <a class="tab <?= $tab === 'users' ? 'active' : '' ?>" href="?tab=users">用户列表 (<?= $totalUsers ?>)</a>
+    </div>
+
+    <?php if ($tab === 'overview'): ?>
+        <div class="grid">
+            <div class="stat">
+                <div class="k">累计使用人数</div>
+                <div class="v"><?= $totalUsers ?></div>
+                <div class="sub">本部 <?= $benbuUsers ?> · 龙山 <?= $longshanUsers ?></div>
+            </div>
+            <div class="stat">
+                <div class="k">本部用户（累计）</div>
+                <div class="v" style="color:var(--ok)"><?= $benbuUsers ?></div>
+                <div class="sub">今日活跃 <?= $dauBenbu ?></div>
+            </div>
+            <div class="stat">
+                <div class="k">龙山用户（累计）</div>
+                <div class="v"><?= $longshanUsers ?></div>
+                <div class="sub">今日活跃 <?= $dauLongshan ?></div>
+            </div>
+            <div class="stat">
+                <div class="k">今日活跃 (DAU)</div>
+                <div class="v"><?= $dauToday ?></div>
+                <div class="sub">本部 <?= $dauBenbu ?> · 龙山 <?= $dauLongshan ?></div>
+            </div>
+            <div class="stat">
+                <div class="k">近 7 日活跃</div>
+                <div class="v"><?= $wau7 ?></div>
+                <div class="sub">本部 <?= $wau7Benbu ?> · 龙山 <?= $wau7Longshan ?></div>
+            </div>
+            <div class="stat">
+                <div class="k">近 30 日活跃</div>
+                <div class="v"><?= $mau30 ?></div>
+                <div class="sub">本部 <?= $mau30Benbu ?> · 龙山 <?= $mau30Longshan ?></div>
+            </div>
+            <div class="stat <?= $openFeedbacks > 0 ? 'warn' : '' ?>"><div class="k">待处理反馈</div><div class="v"><?= $openFeedbacks ?></div></div>
+            <div class="stat"><div class="k">改进计划已授权</div><div class="v"><?= $uxOptInUsers ?></div><div class="sub">仅计数 <?= max(0, $totalUsers - $uxOptInUsers) ?></div></div>
+            <div class="stat"><div class="k">公开留言 / 封禁</div><div class="v"><?= $totalPosts ?></div><div class="sub">已封禁 <?= $bannedUsers ?></div></div>
+        </div>
+
+        <div class="card">
+            <h2>近 14 天每日活跃人数（按校区）</h2>
+            <?php
+            $trend = $pdo->query(
+                'SELECT active_date,
+                        COUNT(*) AS cnt,
+                        SUM(CASE WHEN campus = "benbu" THEN 1 ELSE 0 END) AS benbu_cnt,
+                        SUM(CASE WHEN campus <> "benbu" THEN 1 ELSE 0 END) AS longshan_cnt
+                 FROM daily_active
+                 WHERE active_date >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
+                 GROUP BY active_date
+                 ORDER BY active_date DESC'
+            )->fetchAll();
+            $maxCnt = 1;
+            foreach ($trend as $t) {
+                $maxCnt = max($maxCnt, (int)$t['cnt']);
+            }
+            ?>
+            <?php if (!$trend): ?>
+                <p style="color:var(--muted);font-size:13px">暂无活跃记录（App 启动上报后会自动统计）。</p>
+            <?php else: ?>
+                <table>
+                    <thead><tr><th>日期</th><th>总活跃</th><th>本部</th><th>龙山</th><th style="width:45%">分布</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($trend as $t): $c = (int)$t['cnt']; $pct = (int)round(($c / $maxCnt) * 100); ?>
+                        <tr>
+                            <td class="mono"><?= h((string)$t['active_date']) ?></td>
+                            <td><strong><?= $c ?></strong></td>
+                            <td><?= (int)$t['benbu_cnt'] ?></td>
+                            <td><?= (int)$t['longshan_cnt'] ?></td>
+                            <td><div class="bar" style="width:<?= max(3, $pct) ?>%"></div></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php endif; ?>
+        </div>
+
+        <div class="card">
+            <h2>App 版本分布（近 30 天）</h2>
+            <?php
+            $vers = $pdo->query(
+                'SELECT IF(app_version="", "未知", app_version) AS ver, COUNT(DISTINCT user_id) AS cnt
+                 FROM daily_active
+                 WHERE active_date >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
+                 GROUP BY ver
+                 ORDER BY cnt DESC'
+            )->fetchAll();
+            ?>
+            <?php if (!$vers): ?>
+                <p style="color:var(--muted);font-size:13px">暂无数据。</p>
+            <?php else: ?>
+                <table>
+                    <thead><tr><th>版本</th><th>用户数</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($vers as $v): ?>
+                        <tr><td class="mono"><?= h((string)$v['ver']) ?></td><td><?= (int)$v['cnt'] ?></td></tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            <?php endif; ?>
+        </div>
+
+    <?php elseif ($tab === 'messages'): ?>
+        <div class="card">
+            <h2>发送定向消息 / 全员公告</h2>
+            <form method="post">
+                <input type="hidden" name="op" value="send_message">
+                <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                <input type="text" name="target_user_id" value="<?= h($prefillTarget) ?>" placeholder="目标用户 ID（留空则向所有用户发送全员公告）">
+                <input type="text" name="title" placeholder="消息标题（可选，默认「开发者消息」或「全员通知」）" maxlength="80">
+                <textarea name="content" placeholder="输入消息正文…" required maxlength="2000"></textarea>
+                <button type="submit">立即发送</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>已发送消息（最近 60 条）</h2>
+            <?php
+            $msgs = $pdo->query(
+                'SELECT m.*, (SELECT COUNT(*) FROM message_reads r WHERE r.message_id = m.id) AS broadcast_reads
+                 FROM direct_messages m
+                 ORDER BY m.id DESC
+                 LIMIT 60'
+            )->fetchAll();
+            ?>
+            <?php if (!$msgs): ?>
+                <p style="color:var(--muted);font-size:13px">暂无已发送消息。</p>
+            <?php else: foreach ($msgs as $m): $isBc = $m['target_user_id'] === null; ?>
+                <div class="item">
+                    <div class="meta">
+                        <span class="tag <?= $isBc ? '' : 'green' ?>"><?= $isBc ? '全员公告' : '定向消息' ?></span>
+                        <strong><?= h((string)$m['title']) ?></strong>
+                        <?php if (!$isBc): ?>
+                            <span class="mono">→ <?= h((string)$m['target_user_id']) ?></span>
+                            <span class="tag <?= !empty($m['is_read']) ? 'gray' : 'red' ?>"><?= !empty($m['is_read']) ? '已读' : '未读' ?></span>
+                        <?php else: ?>
+                            <span class="tag gray"><?= (int)$m['broadcast_reads'] ?> 人已读</span>
+                        <?php endif; ?>
+                        <span><?= h((string)$m['created_at']) ?></span>
+                    </div>
+                    <div style="white-space:pre-wrap;font-size:14px"><?= h((string)$m['content']) ?></div>
+                    <div class="actions">
+                        <form method="post" class="inline-form" onsubmit="return confirm('确认删除这条消息？')">
+                            <input type="hidden" name="op" value="delete_message">
+                            <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                            <input type="hidden" name="id" value="<?= (int)$m['id'] ?>">
+                            <button type="submit" class="btn-danger btn-sm">删除</button>
+                        </form>
+                    </div>
+                </div>
+            <?php endforeach; endif; ?>
+        </div>
+
+    <?php elseif ($tab === 'feedbacks'): ?>
+        <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+                <h2 style="margin:0">用户反馈列表</h2>
+                <div style="display:flex;gap:6px">
+                    <a class="btn btn-sm <?= $fbFilter === 'all' ? '' : 'btn-ghost' ?>" href="?tab=feedbacks&fb_status=all">全部</a>
+                    <a class="btn btn-sm <?= $fbFilter === 'open' ? '' : 'btn-ghost' ?>" href="?tab=feedbacks&fb_status=open">待处理</a>
+                    <a class="btn btn-sm <?= $fbFilter === 'replied' ? '' : 'btn-ghost' ?>" href="?tab=feedbacks&fb_status=replied">已回复</a>
+                </div>
+            </div>
+            <?php
+            if (in_array($fbFilter, ['open', 'replied', 'closed'], true)) {
+                $stmt = $pdo->prepare('SELECT * FROM feedbacks WHERE status = ? ORDER BY id DESC LIMIT 80');
+                $stmt->execute([$fbFilter]);
+                $fbs = $stmt->fetchAll();
+            } else {
+                $fbs = $pdo->query('SELECT * FROM feedbacks ORDER BY id DESC LIMIT 80')->fetchAll();
+            }
+            $catMap = ['bug' => '问题反馈', 'suggestion' => '功能建议', 'other' => '其他'];
+            ?>
+            <?php if (!$fbs): ?>
+                <p style="color:var(--muted);font-size:13px">暂无反馈。</p>
+            <?php else: foreach ($fbs as $f): ?>
+                <div class="item">
+                    <div class="meta">
+                        <span class="tag">#<?= (int)$f['id'] ?></span>
+                        <span class="tag <?= ((string)($f['campus'] ?? '')) === 'benbu' ? 'green' : '' ?>">
+                            <?= ((string)($f['campus'] ?? '')) === 'benbu' ? '本部校区' : '龙山校区' ?>
+                        </span>
+                        <span class="tag"><?= h($catMap[$f['category']] ?? (string)$f['category']) ?></span>
+                        <span class="tag <?= $f['status'] === 'open' ? 'red' : ($f['status'] === 'replied' ? 'green' : 'gray') ?>">
+                            <?= $f['status'] === 'open' ? '待处理' : ($f['status'] === 'replied' ? '已回复' : '已关闭') ?>
+                        </span>
+                        <span class="mono"><?= h((string)$f['user_id']) ?></span>
+                        <?php if ($f['app_version'] !== ''): ?><span>v<?= h((string)$f['app_version']) ?></span><?php endif; ?>
+                        <?php if ($f['device_info'] !== ''): ?><span><?= h((string)$f['device_info']) ?></span><?php endif; ?>
+                        <span><?= h((string)$f['created_at']) ?></span>
+                    </div>
+                    <div style="white-space:pre-wrap;font-size:14px;margin:6px 0"><?= h((string)$f['content']) ?></div>
+                    <?php if ($f['contact'] !== ''): ?>
+                        <div style="font-size:12px;color:var(--muted)">联系方式：<?= h((string)$f['contact']) ?></div>
+                    <?php endif; ?>
+                    <?php if (!empty($f['admin_reply'])): ?>
+                        <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--brand-soft);font-size:13px">
+                            <strong>我的回复（<?= h((string)$f['replied_at']) ?>）：</strong>
+                            <div style="white-space:pre-wrap;margin-top:4px"><?= h((string)$f['admin_reply']) ?></div>
+                        </div>
+                    <?php endif; ?>
+                    <form method="post" style="margin-top:10px">
+                        <input type="hidden" name="op" value="reply_feedback">
+                        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                        <input type="hidden" name="id" value="<?= (int)$f['id'] ?>">
+                        <textarea name="reply" placeholder="输入回复内容…" style="min-height:60px" required><?= h((string)($f['admin_reply'] ?? '')) ?></textarea>
+                        <div class="actions">
+                            <label style="font-size:13px"><input type="checkbox" name="also_dm" value="1" checked> 同时发送定向消息到该用户 App</label>
+                            <button type="submit" class="btn-sm">保存回复</button>
+                            <a class="btn btn-ghost btn-sm" href="?tab=messages&target=<?= urlencode((string)$f['user_id']) ?>">单独发定向消息</a>
+                        </div>
+                    </form>
+                    <?php if ($f['status'] !== 'closed'): ?>
+                        <form method="post" style="margin-top:6px" class="inline-form">
+                            <input type="hidden" name="op" value="close_feedback">
+                            <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                            <input type="hidden" name="id" value="<?= (int)$f['id'] ?>">
+                            <button type="submit" class="btn-ghost btn-sm">标记关闭</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; endif; ?>
+        </div>
+
+    <?php elseif ($tab === 'guestbook'): ?>
+        <div class="card">
+            <h2>发布官方留言</h2>
+            <form method="post">
+                <input type="hidden" name="op" value="admin_post_guestbook">
+                <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                <input type="text" name="nickname" value="开发者" placeholder="显示昵称" maxlength="20">
+                <textarea name="content" placeholder="发布欢迎语、使用说明或官方留言…" required maxlength="500"></textarea>
+                <div class="actions">
+                    <label style="font-size:13px"><input type="checkbox" name="is_pinned" value="1"> 置顶显示</label>
+                    <button type="submit">发布</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>屏蔽词与网址拦截</h2>
+            <p style="font-size:13px;color:var(--muted);margin-top:0">
+                系统已内置常见不雅词库及网站链接/域名/IP 拦截规则（支持拦截空格、星号、全角符号绕过）。可在此随时追加自定义屏蔽词：
+            </p>
+            <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+                <input type="hidden" name="op" value="add_blocked_words">
+                <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                <input type="text" name="words" placeholder="输入自定义屏蔽词（多个词用逗号分隔）" style="flex:1;min-width:220px;margin-bottom:0" required>
+                <button type="submit">添加屏蔽词</button>
+            </form>
+            <?php $customWords = $pdo->query('SELECT id, word FROM blocked_words ORDER BY id DESC LIMIT 200')->fetchAll(); ?>
+            <?php if (!$customWords): ?>
+                <div style="font-size:12px;color:var(--muted)">暂无额外自定义屏蔽词（内置词库与网址拦截已生效）。</div>
+            <?php else: ?>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <?php foreach ($customWords as $cw): ?>
+                    <form method="post" class="inline-form">
+                        <input type="hidden" name="op" value="delete_blocked_word">
+                        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                        <input type="hidden" name="id" value="<?= (int)$cw['id'] ?>">
+                        <button type="submit" class="btn-ghost btn-sm" title="点击删除"><?= h((string)$cw['word']) ?> ×</button>
+                    </form>
+                <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+                <h2 style="margin:0">留言管理（最近 100 条）</h2>
+                <a class="btn btn-ghost btn-sm" href="?tab=guestbook&show_deleted=<?= $showDeleted ? '0' : '1' ?>">
+                    <?= $showDeleted ? '隐藏已删除' : '显示已删除' ?>
+                </a>
+            </div>
+            <?php
+            $where = $showDeleted ? '1=1' : 'g.is_deleted = 0';
+            $posts = $pdo->query(
+                "SELECT g.*, COALESCE(u.is_banned, 0) AS user_banned
+                 FROM guestbook_posts g
+                 LEFT JOIN app_users u ON u.user_id = g.user_id
+                 WHERE {$where}
+                 ORDER BY g.is_pinned DESC, g.id DESC
+                 LIMIT 100"
+            )->fetchAll();
+            ?>
+            <?php if (!$posts): ?>
+                <p style="color:var(--muted);font-size:13px">暂无留言。</p>
+            <?php else: foreach ($posts as $p): ?>
+                <div class="item <?= !empty($p['is_deleted']) ? 'deleted' : '' ?>">
+                    <div class="meta">
+                        <strong><?= h((string)$p['nickname']) ?></strong>
+                        <?php if (!empty($p['is_admin'])): ?><span class="tag green">官方</span><?php endif; ?>
+                        <?php if (!empty($p['is_pinned'])): ?><span class="tag">置顶</span><?php endif; ?>
+                        <?php if (!empty($p['is_deleted'])): ?><span class="tag red">已删除</span><?php endif; ?>
+                        <?php if (!empty($p['user_banned'])): ?><span class="tag red">用户已封禁</span><?php endif; ?>
+                        <span class="mono"><?= h((string)$p['user_id']) ?></span>
+                        <?php if ($p['client_ip'] !== ''): ?><span class="mono"><?= h((string)$p['client_ip']) ?></span><?php endif; ?>
+                        <span><?= h((string)$p['created_at']) ?></span>
+                    </div>
+                    <div style="white-space:pre-wrap;font-size:14px"><?= h((string)$p['content']) ?></div>
+                    <div class="actions">
+                        <form method="post" class="inline-form">
+                            <input type="hidden" name="op" value="toggle_pin">
+                            <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                            <input type="hidden" name="id" value="<?= (int)$p['id'] ?>">
+                            <button type="submit" class="btn-ghost btn-sm"><?= !empty($p['is_pinned']) ? '取消置顶' : '置顶' ?></button>
+                        </form>
+                        <form method="post" class="inline-form">
+                            <input type="hidden" name="op" value="toggle_delete_post">
+                            <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                            <input type="hidden" name="id" value="<?= (int)$p['id'] ?>">
+                            <button type="submit" class="<?= !empty($p['is_deleted']) ? 'btn-ghost' : 'btn-danger' ?> btn-sm">
+                                <?= !empty($p['is_deleted']) ? '恢复' : '删帖' ?>
+                            </button>
+                        </form>
+                        <?php if (empty($p['is_admin'])): ?>
+                            <a class="btn btn-ghost btn-sm" href="?tab=messages&target=<?= urlencode((string)$p['user_id']) ?>">发定向消息</a>
+                            <form method="post" class="inline-form">
+                                <input type="hidden" name="op" value="toggle_ban">
+                                <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                                <input type="hidden" name="user_id" value="<?= h((string)$p['user_id']) ?>">
+                                <input type="hidden" name="ban_reason" value="留言区违规发言">
+                                <button type="submit" class="<?= !empty($p['user_banned']) ? 'btn-ghost' : 'btn-danger' ?> btn-sm">
+                                    <?= !empty($p['user_banned']) ? '解封用户' : '封禁用户' ?>
+                                </button>
+                            </form>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endforeach; endif; ?>
+        </div>
+
+    <?php elseif ($tab === 'users'): ?>
+        <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+                <h2 style="margin:0">最近活跃用户（最多 100 位）</h2>
+                <div style="display:flex;gap:6px">
+                    <a class="btn btn-sm <?= $campusFilter === 'all' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=all">全部 (<?= $totalUsers ?>)</a>
+                    <a class="btn btn-sm <?= $campusFilter === 'benbu' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=benbu">本部 (<?= $benbuUsers ?>)</a>
+                    <a class="btn btn-sm <?= $campusFilter === 'longshan' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=longshan">龙山 (<?= $longshanUsers ?>)</a>
+                </div>
+            </div>
+            <?php
+            if ($campusFilter === 'benbu') {
+                $users = $pdo->query('SELECT * FROM app_users WHERE campus = "benbu" ORDER BY last_seen_at DESC LIMIT 100')->fetchAll();
+            } elseif ($campusFilter === 'longshan') {
+                $users = $pdo->query('SELECT * FROM app_users WHERE campus <> "benbu" ORDER BY last_seen_at DESC LIMIT 100')->fetchAll();
+            } else {
+                $users = $pdo->query('SELECT * FROM app_users ORDER BY last_seen_at DESC LIMIT 100')->fetchAll();
+            }
+            ?>
+            <?php if (!$users): ?>
+                <p style="color:var(--muted);font-size:13px">暂无用户记录。</p>
+            <?php else: ?>
+                <div style="overflow-x:auto">
+                <table>
+                    <thead><tr><th>用户 ID</th><th>校区</th><th>改进计划</th><th>昵称</th><th>版本 / 机型 / 设置</th><th>首次 / 最近活跃</th><th>状态</th><th>操作</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($users as $u): $isBenbu = ((string)($u['campus'] ?? '')) === 'benbu'; $opted = !empty($u['ux_opt_in']); ?>
+                        <tr>
+                            <td class="mono"><?= h((string)$u['user_id']) ?></td>
+                            <td><span class="tag <?= $isBenbu ? 'green' : '' ?>"><?= $isBenbu ? '本部' : '龙山' ?></span></td>
+                            <td><span class="tag <?= $opted ? 'green' : 'gray' ?>"><?= $opted ? '已授权' : '仅计数' ?></span></td>
+                            <td><?= h((string)($u['nickname'] ?: '—')) ?></td>
+                            <td>
+                                <?php if ($opted): ?>
+                                    <?= h((string)($u['app_version'] ?: '—')) ?>
+                                    <?php if (!empty($u['device_model'])): ?><br><span style="color:var(--muted)"><?= h((string)$u['device_model']) ?></span><?php endif; ?>
+                                    <?php if (!empty($u['ux_settings'])): ?><br><span style="color:var(--muted);font-size:11px"><?= h((string)$u['ux_settings']) ?></span><?php endif; ?>
+                                <?php else: ?>
+                                    <span style="color:var(--muted)">未授权收集</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="mono"><?= h((string)$u['first_seen_at']) ?><br><?= h((string)$u['last_seen_at']) ?></td>
+                            <td><?= !empty($u['is_banned']) ? '<span class="tag red">已封禁</span>' : '<span class="tag green">正常</span>' ?></td>
+                            <td style="white-space:nowrap">
+                                <a class="btn btn-ghost btn-sm" href="?tab=messages&target=<?= urlencode((string)$u['user_id']) ?>">发消息</a>
+                                <form method="post" class="inline-form">
+                                    <input type="hidden" name="op" value="toggle_ban">
+                                    <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                                    <input type="hidden" name="user_id" value="<?= h((string)$u['user_id']) ?>">
+                                    <button type="submit" class="<?= !empty($u['is_banned']) ? 'btn-ghost' : 'btn-danger' ?> btn-sm">
+                                        <?= !empty($u['is_banned']) ? '解封' : '封禁' ?>
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+</div>
+</body>
+</html>

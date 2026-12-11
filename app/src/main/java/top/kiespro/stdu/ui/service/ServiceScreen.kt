@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocalLaundryService
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.Icon
@@ -33,6 +34,8 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import top.kiespro.stdu.ui.glass.GlassElevation
 import top.kiespro.stdu.ui.glass.liquidGlassSurface
+import top.kiespro.stdu.ui.laundry.LaundryScreen
+import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.theme.*
 import top.kiespro.stdu.ui.water.ServiceKind
 import top.kiespro.stdu.ui.water.WaterScreen
@@ -45,10 +48,10 @@ object ServiceSelection {
 }
 
 /**
- * 校园服务：喝水与快递合到一页，用底栏同款液态玻璃分段栏切换。
+ * 校园服务：喝水、洗衣与快递合到一页，用底栏同款液态玻璃分段栏切换。
  */
 @Composable
-fun ServiceScreen(waterModel: WaterViewModel) {
+fun ServiceScreen(waterModel: WaterViewModel, laundryModel: LaundryViewModel) {
     val backdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(appBackground()))
@@ -73,8 +76,11 @@ fun ServiceScreen(waterModel: WaterViewModel) {
                     transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(160)) },
                     label = "service",
                 ) { index ->
-                    if (index == 0) WaterScreen(waterModel, embedded = true)
-                    else PickupScreen(embedded = true)
+                    when (index) {
+                        0 -> WaterScreen(waterModel, embedded = true)
+                        1 -> LaundryScreen(laundryModel, embedded = true)
+                        else -> PickupScreen(embedded = true)
+                    }
                 }
             }
         }
@@ -90,13 +96,14 @@ private fun ServiceSwitcher(
 ) {
     val items = listOf(
         Triple(ServiceKind.Drinking, Icons.Outlined.WaterDrop, "喝水"),
+        Triple(ServiceKind.Laundry, Icons.Outlined.LocalLaundryService, "洗衣"),
         Triple(ServiceKind.Pickup, Icons.Outlined.LocalShipping, "快递"),
     )
     BoxWithConstraints(
         modifier.fillMaxWidth().height(44.dp),
     ) {
         val density = LocalDensity.current
-        val lensWidth = with(density) { (constraints.maxWidth - 6.dp.toPx()) / 2f }
+        val lensWidth = with(density) { (constraints.maxWidth - 6.dp.toPx()) / items.size.toFloat() }
         val position = remember { Animatable(selected.toFloat()) }
         LaunchedEffect(selected) {
             position.animateTo(selected.toFloat(), spring(dampingRatio = 0.86f, stiffness = 520f))

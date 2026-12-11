@@ -30,3 +30,4 @@ __pycache__/
 .idea/
 .codegraph/
 otherAppSource/
+server/api/config.php

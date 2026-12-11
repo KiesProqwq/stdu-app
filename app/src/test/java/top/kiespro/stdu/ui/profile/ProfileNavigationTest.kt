@@ -11,6 +11,10 @@ class ProfileNavigationTest {
         assertEquals(sync, popProfilePage(settings))
         val advanced = pushProfilePage(pushProfilePage(root, ProfilePage.APP), ProfilePage.ADVANCED)
         assertEquals(advanced, popProfilePage(pushProfilePage(advanced, ProfilePage.TEACHING_SYNC)))
+        val community = pushProfilePage(root, ProfilePage.COMMUNITY)
+        assertEquals(community, popProfilePage(pushProfilePage(community, ProfilePage.GUESTBOOK)))
+        val services = pushProfilePage(root, ProfilePage.SERVICES)
+        assertEquals(services, popProfilePage(pushProfilePage(services, ProfilePage.LAUNDRY)))
     }
     @Test fun repeatedTapDoesNotAddDuplicatePage() {
         val stack = listOf(ProfilePage.HOME.name, ProfilePage.ACCOUNT.name)

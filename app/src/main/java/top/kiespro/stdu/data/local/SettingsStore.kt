@@ -66,6 +66,14 @@ data class AppSettings(
     val updateSnoozeUntilAt: Long = 0L,
     /** 上次检查更新的时间（毫秒） */
     val lastUpdateCheckAt: Long = 0L,
+    /** 匿名社区与消息收信标识（随机生成，不关联学号，退出教务账户时保留） */
+    val communityUserId: String = "",
+    /** 公开留言室上次使用的昵称（留空即匿名同学） */
+    val guestbookNickname: String = "",
+    /** 是否已弹出过「用户体验改进计划」首次授权询问 */
+    val uxImprovementPrompted: Boolean = false,
+    /** 是否同意加入「用户体验改进计划」（默认关闭：未授权时仅匿名统计使用人数，不收集机型与设置） */
+    val uxImprovementEnabled: Boolean = false,
 ) {
     val hasAuthCredential: Boolean get() = passwordEnc.isNotBlank() || stduCookiesEnc.isNotBlank()
 
@@ -90,12 +98,12 @@ data class AppSettings(
         val savedById = saved.associateBy { it.id }
         val mergedBuiltins = builtins.map { b ->
             savedById[b.id]?.let { custom ->
-                if (isLegacy13PeriodBug(custom.periods)) b
-                else b.copy(periods = padPeriods(custom.periods))
+                if (isLegacy12PeriodBuiltin(b.id, custom.periods)) b
+                else b.copy(periods = padPeriods(custom.periods, b.periods))
             } ?: b
         }
         val builtinIds = builtins.mapTo(HashSet()) { it.id }
-        val customs = saved.filter { it.id !in builtinIds }.map { it.copy(periods = padPeriods(it.periods), builtin = false) }
+        val customs = saved.filter { it.id !in builtinIds }.map { it.copy(periods = it.periods.sortedBy { p -> p.period }, builtin = false) }
         return mergedBuiltins + customs
     }
 
@@ -119,19 +127,22 @@ data class AppSettings(
         val saved = runCatching {
             json.decodeFromString(ListSerializer(PeriodTime.serializer()), periodTimesJson)
         }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return defaultPeriodTimes()
-        if (isLegacy13PeriodBug(saved)) return defaultPeriodTimes()
-        return padPeriods(saved)
+        if (isLegacy12PeriodBuiltin(PROFILE_STANDARD_800, saved)) return defaultPeriodTimes()
+        return padPeriods(saved, defaultPeriodTimes())
     }
 
-    /** 兼容清理旧版 13 节错误布局（第 5 节为 11:30/11:40、第 6 节才是 14:00） */
-    private fun isLegacy13PeriodBug(periods: List<PeriodTime>): Boolean =
-        periods.size == 13 && periods.any { it.period == 5 && it.startHour == 11 && (it.startMinute == 30 || it.startMinute == 40) }
+    /** 自动迁移旧版 12 节预设到最新的校本部 13 节 / 龙山校区 11 节官方作息 */
+    private fun isLegacy12PeriodBuiltin(profileId: String, periods: List<PeriodTime>): Boolean =
+        periods.size == 12 && (
+            (profileId == PROFILE_STANDARD_800 && periods.any { it.period == 5 && it.startHour == 14 }) ||
+                (profileId == top.kiespro.stdu.data.model.PROFILE_SHIFT_810 &&
+                    periods.any { it.period == 11 && it.startHour == 20 && it.startMinute == 45 })
+            )
 
-    private fun padPeriods(saved: List<PeriodTime>): List<PeriodTime> {
-        val defaults = defaultPeriodTimes()
-        if (saved.size >= defaults.size) return saved.sortedBy { it.period }
+    private fun padPeriods(saved: List<PeriodTime>, fallback: List<PeriodTime>): List<PeriodTime> {
+        if (saved.size >= fallback.size) return saved.sortedBy { it.period }
         val existing = saved.mapTo(HashSet()) { it.period }
-        return (saved + defaults.filter { it.period !in existing }).sortedBy { it.period }
+        return (saved + fallback.filter { it.period !in existing }).sortedBy { it.period }
     }
 }
 
@@ -178,6 +189,10 @@ class SettingsStore(private val context: Context) {
         val busyBlocks = stringPreferencesKey("busy_blocks_json")
         val updateSnoozeUntilAt = longPreferencesKey("update_snooze_until_at")
         val lastUpdateCheckAt = longPreferencesKey("last_update_check_at")
+        val communityUserId = stringPreferencesKey("community_user_id")
+        val guestbookNickname = stringPreferencesKey("guestbook_nickname")
+        val uxImprovementPrompted = booleanPreferencesKey("ux_improvement_prompted")
+        val uxImprovementEnabled = booleanPreferencesKey("ux_improvement_enabled")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -241,6 +256,10 @@ class SettingsStore(private val context: Context) {
                 ?: emptyList(),
             updateSnoozeUntilAt = p[Keys.updateSnoozeUntilAt] ?: 0L,
             lastUpdateCheckAt = p[Keys.lastUpdateCheckAt] ?: 0L,
+            communityUserId = p[Keys.communityUserId].orEmpty(),
+            guestbookNickname = p[Keys.guestbookNickname].orEmpty(),
+            uxImprovementPrompted = p[Keys.uxImprovementPrompted] ?: false,
+            uxImprovementEnabled = p[Keys.uxImprovementEnabled] ?: false,
         )
     }
 
@@ -462,6 +481,33 @@ class SettingsStore(private val context: Context) {
     /** 记录一次检查更新的时间（自动检查的频控用） */
     suspend fun setLastUpdateCheckAt(at: Long) = context.dataStore.edit {
         it[Keys.lastUpdateCheckAt] = at
+    }
+
+    /** 获取或首次生成持久化匿名用户 ID（供定向消息、反馈与后台匿名活跃统计使用）。 */
+    suspend fun ensureCommunityUserId(): String {
+        var resolved = ""
+        context.dataStore.edit { p ->
+            val existing = p[Keys.communityUserId]?.trim().orEmpty()
+            if (existing.matches(Regex("^[a-zA-Z0-9_-]{8,64}$"))) {
+                resolved = existing
+            } else {
+                resolved = "stdu_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+                p[Keys.communityUserId] = resolved
+            }
+        }
+        return resolved
+    }
+
+    /** 记住公开留言室昵称（留空则清除，恢复默认匿名）。 */
+    suspend fun setGuestbookNickname(nickname: String) = context.dataStore.edit { p ->
+        val clean = nickname.trim().take(20)
+        if (clean.isEmpty()) p.remove(Keys.guestbookNickname) else p[Keys.guestbookNickname] = clean
+    }
+
+    /** 保存用户对「用户体验改进计划」的选择（同时标记已完成首次弹窗询问）。 */
+    suspend fun setUxImprovementConsent(enabled: Boolean) = context.dataStore.edit { p ->
+        p[Keys.uxImprovementPrompted] = true
+        p[Keys.uxImprovementEnabled] = enabled
     }
 
     /**

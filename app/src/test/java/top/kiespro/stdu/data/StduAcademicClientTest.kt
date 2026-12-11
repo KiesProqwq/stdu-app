@@ -80,20 +80,40 @@ class StduAcademicClientTest {
     fun builtinProfilesInclude800And810() {
         val profiles = builtinPeriodProfiles()
         assertEquals(2, profiles.size)
-        assertEquals("标准作息（08:00）", profiles[0].name)
-        assertEquals("龙山校区作息（08:10）", profiles[1].name)
-        assertEquals("08:00", profiles[0].firstStartText())
-        assertEquals("08:10", profiles[1].firstStartText())
-        val shifted = shiftPeriods(defaultPeriodTimes(), 1..4, 10)
-        assertEquals(12, shifted.size)
-        assertEquals("08:10", shifted[0].startText())
-        assertEquals("08:55", shifted[0].endText())
-        assertEquals("10:50", shifted[3].startText())
-        assertEquals("11:35", shifted[3].endText())
-        assertEquals("14:00", shifted[4].startText())
-        assertEquals("14:45", shifted[4].endText())
-        assertEquals("16:40", shifted[7].startText())
-        assertEquals("17:25", shifted[7].endText())
+
+        // 校本部作息（13 节）
+        val benbu = profiles[0]
+        assertEquals("校本部作息（08:00）", benbu.name)
+        assertEquals(13, benbu.periods.size)
+        assertEquals("08:00", benbu.periods[0].startText())
+        assertEquals("08:45", benbu.periods[0].endText())
+        assertEquals("11:30", benbu.periods[4].startText())
+        assertEquals("12:15", benbu.periods[4].endText())
+        assertEquals("14:00", benbu.periods[5].startText())
+        assertEquals("14:45", benbu.periods[5].endText())
+        assertEquals("17:30", benbu.periods[9].startText())
+        assertEquals("18:15", benbu.periods[9].endText())
+        assertEquals("19:00", benbu.periods[10].startText())
+        assertEquals("19:45", benbu.periods[10].endText())
+        assertEquals("20:40", benbu.periods[12].startText())
+        assertEquals("21:25", benbu.periods[12].endText())
+
+        // 龙山校区作息（11 节）
+        val longshan = profiles[1]
+        assertEquals("龙山校区作息（08:10）", longshan.name)
+        assertEquals(11, longshan.periods.size)
+        assertEquals("08:10", longshan.periods[0].startText())
+        assertEquals("08:55", longshan.periods[0].endText())
+        assertEquals("10:50", longshan.periods[3].startText())
+        assertEquals("11:35", longshan.periods[3].endText())
+        assertEquals("14:00", longshan.periods[4].startText())
+        assertEquals("14:45", longshan.periods[4].endText())
+        assertEquals("16:40", longshan.periods[7].startText())
+        assertEquals("17:25", longshan.periods[7].endText())
+        assertEquals("19:00", longshan.periods[8].startText())
+        assertEquals("19:45", longshan.periods[8].endText())
+        assertEquals("20:40", longshan.periods[10].startText())
+        assertEquals("21:25", longshan.periods[10].endText())
     }
 
     @Test

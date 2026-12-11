@@ -8,12 +8,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -22,8 +26,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.kiespro.stdu.BuildConfig
 import top.kiespro.stdu.R
+import top.kiespro.stdu.data.laundry.YiheLaundryApi
 import top.kiespro.stdu.ui.MainUiState
 import top.kiespro.stdu.ui.MainViewModel
+import top.kiespro.stdu.ui.laundry.LaundryExternalLauncher
+import top.kiespro.stdu.ui.laundry.LaundryLoginCard
+import top.kiespro.stdu.ui.laundry.LaundryUiState
+import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.theme.*
 import top.kiespro.stdu.ui.water.WaterLogin
 import top.kiespro.stdu.ui.water.WaterProviderSelector
@@ -83,6 +92,49 @@ internal fun WaterAccountPage(state: WaterUiState, model: WaterViewModel, confir
     } else WaterLogin(state, model)
     if (state.busy) LoadingHint("正在处理${state.provider.label}账户…")
     state.message?.let { SettingsHint(it, state.error) }
+}
+
+@Composable
+internal fun LaundryAccountPage(state: LaundryUiState, model: LaundryViewModel, confirm: (String) -> Unit) {
+    val context = LocalContext.current
+    val acc = state.account
+    if (acc != null) {
+        val balanceText = buildString {
+            append("¥${YiheLaundryApi.formatBalance(acc.totalBalanceLi)}")
+            if (acc.giftBalanceLi > 0) append("（含赠 ¥${YiheLaundryApi.formatBalance(acc.giftBalanceLi)}）")
+        }
+        SettingsSection {
+            SettingsValue("平台", "一合物联")
+            SettingsValue("账号", maskAccount(acc.phone))
+            SettingsValue("官方 App 余额", balanceText)
+            SettingsItem("刷新余额", Icons.Outlined.Refresh, enabled = !state.busy && !state.refreshing, divider = true) {
+                model.refreshAll(silent = false)
+            }
+            SettingsItem("打开一合物联 App 充值", Icons.Outlined.OpenInNew, "仅官方 App 充值可进入当前余额", enabled = !state.busy, divider = true) {
+                LaundryExternalLauncher.openYiheAppForWeChatRecharge(context)
+            }
+            SettingsItem("重新登录", Icons.AutoMirrored.Outlined.Login, enabled = !state.busy) {
+                confirm("laundry-login")
+            }
+        }
+        SettingsSection(danger = true) {
+            SettingsItem("退出洗衣账户", Icons.AutoMirrored.Outlined.Logout, enabled = !state.busy, danger = true) {
+                confirm("laundry")
+            }
+        }
+    } else {
+        LaundryLoginCard(state, model)
+    }
+    if (state.noticeDismissed || (!state.loggedIn && state.loginPromptDismissed)) {
+        SettingsSection("服务页显示") {
+            SettingsItem("恢复洗衣页使用说明与登录提示", Icons.Outlined.Visibility, enabled = !state.busy) {
+                model.restorePrompts()
+            }
+        }
+    }
+    if (state.busy || state.refreshing) LoadingHint(state.busyHint ?: "正在刷新洗衣账户…")
+    state.message?.let { SettingsHint(it, state.error) }
+    SettingsHint("仅官方「一合物联」App 充值会进入此账户余额，支付宝小程序与官方 App 余额不互通；不登录也可在服务页查洗衣机占用并跳转支付宝开启。")
 }
 
 @Composable

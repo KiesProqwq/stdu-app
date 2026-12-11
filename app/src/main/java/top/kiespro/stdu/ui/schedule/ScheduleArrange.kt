@@ -70,7 +70,7 @@ class GridDraft(
     val onGesture: (GridGesture) -> Unit,
 )
 
-private val ArrangeMaxPeriod = 12
+private val ArrangeMaxPeriod = 13
 private val ArrangeDayMarks = listOf("一", "二", "三", "四", "五", "六", "日")
 
 private fun ArrangeSlot.shortText(): String =

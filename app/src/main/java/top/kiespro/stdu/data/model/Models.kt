@@ -130,26 +130,45 @@ enum class NoteKind(val label: String) {
     POINT("考点"),
 }
 
-/** 石家庄铁道大学作息时间表（默认 12 节：上午 1–4、下午 5–8、晚上 9–12） */
-fun defaultPeriodTimes(): List<PeriodTime> = listOf(
+/** 校本部教学各节次时间安排（共 13 节：上午 1–5、下午 6–10、晚上 11–13） */
+fun benbuPeriodTimes(): List<PeriodTime> = listOf(
     PeriodTime(1, 8, 0, 8, 45),
     PeriodTime(2, 8, 50, 9, 35),
     PeriodTime(3, 9, 50, 10, 35),
     PeriodTime(4, 10, 40, 11, 25),
+    PeriodTime(5, 11, 30, 12, 15),
+    PeriodTime(6, 14, 0, 14, 45),
+    PeriodTime(7, 14, 50, 15, 35),
+    PeriodTime(8, 15, 50, 16, 35),
+    PeriodTime(9, 16, 40, 17, 25),
+    PeriodTime(10, 17, 30, 18, 15),
+    PeriodTime(11, 19, 0, 19, 45),
+    PeriodTime(12, 19, 50, 20, 35),
+    PeriodTime(13, 20, 40, 21, 25),
+)
+
+/** 龙山校区教学各节次时间安排（共 11 节：上午 1–4、下午 5–8、晚上 9–11） */
+fun longshanPeriodTimes(): List<PeriodTime> = listOf(
+    PeriodTime(1, 8, 10, 8, 55),
+    PeriodTime(2, 9, 0, 9, 45),
+    PeriodTime(3, 10, 0, 10, 45),
+    PeriodTime(4, 10, 50, 11, 35),
     PeriodTime(5, 14, 0, 14, 45),
     PeriodTime(6, 14, 50, 15, 35),
     PeriodTime(7, 15, 50, 16, 35),
     PeriodTime(8, 16, 40, 17, 25),
     PeriodTime(9, 19, 0, 19, 45),
     PeriodTime(10, 19, 50, 20, 35),
-    PeriodTime(11, 20, 45, 21, 30),
-    PeriodTime(12, 21, 35, 22, 20),
+    PeriodTime(11, 20, 40, 21, 25),
 )
+
+/** 默认作息时间表（校本部 13 节） */
+fun defaultPeriodTimes(): List<PeriodTime> = benbuPeriodTimes()
 
 const val PROFILE_STANDARD_800 = "standard_800"
 const val PROFILE_SHIFT_810 = "shift_810"
 
-/** 一套完整的学院作息方案（支持预设切换与逐节自定义） */
+/** 一套完整的校区/学院作息方案（支持预设切换与逐节自定义） */
 @Serializable
 data class PeriodProfile(
     val id: String,
@@ -177,14 +196,14 @@ fun shiftPeriods(
 fun builtinPeriodProfiles(): List<PeriodProfile> = listOf(
     PeriodProfile(
         id = PROFILE_STANDARD_800,
-        name = "标准作息（08:00）",
-        periods = defaultPeriodTimes(),
+        name = "校本部作息（08:00）",
+        periods = benbuPeriodTimes(),
         builtin = true,
     ),
     PeriodProfile(
         id = PROFILE_SHIFT_810,
         name = "龙山校区作息（08:10）",
-        periods = shiftPeriods(defaultPeriodTimes(), 1..4, 10),
+        periods = longshanPeriodTimes(),
         builtin = true,
     ),
 )

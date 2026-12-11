@@ -19,10 +19,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.local.AppSettings
+import top.kiespro.stdu.data.model.PROFILE_SHIFT_810
 import top.kiespro.stdu.data.model.PeriodProfile
 import top.kiespro.stdu.data.model.PeriodTime
 import top.kiespro.stdu.data.model.STDU_CAMPUSES
-import top.kiespro.stdu.data.model.defaultPeriodTimes
+import top.kiespro.stdu.data.model.benbuPeriodTimes
+import top.kiespro.stdu.data.model.longshanPeriodTimes
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.theme.*
 import java.time.LocalDate
@@ -200,9 +202,11 @@ internal fun PeriodEditorDialog(
     val ends = remember(initial.id) { periods.map { it.endText() }.toMutableStateList() }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val morningRange = if (periods.size >= 13) 1..5 else 1..4
+
     fun shiftMorning(deltaMinutes: Int) {
         for (i in periods.indices) {
-            if (periods[i].period !in 1..4) continue
+            if (periods[i].period !in morningRange) continue
             val sm = TIME_REGEX.matchEntire(starts[i].trim()) ?: continue
             val em = TIME_REGEX.matchEntire(ends[i].trim()) ?: continue
             val sTotal = (sm.groupValues[1].toInt() * 60 + sm.groupValues[2].toInt() + deltaMinutes).coerceIn(0, 23 * 60 + 59)
@@ -232,7 +236,7 @@ internal fun PeriodEditorDialog(
                     Spacer(Modifier.height(6.dp))
                 }
                 Text(
-                    "可快捷微调上午（1–4 节）或逐节编辑：",
+                    "可快捷微调上午（${morningRange.first}–${morningRange.last} 节）或逐节编辑：",
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     color = InkMid,
@@ -242,8 +246,12 @@ internal fun PeriodEditorDialog(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PeriodQuickChip("08:00 标准", Modifier.weight(1f)) {
-                        val defaults = defaultPeriodTimes()
+                    PeriodQuickChip("恢复预设", Modifier.weight(1f)) {
+                        val defaults = if (initial.id == PROFILE_SHIFT_810 || periods.size == 11) {
+                            longshanPeriodTimes()
+                        } else {
+                            benbuPeriodTimes()
+                        }
                         defaults.forEachIndexed { idx, d ->
                             if (idx < starts.size) starts[idx] = d.startText()
                             if (idx < ends.size) ends[idx] = d.endText()
@@ -286,10 +294,10 @@ internal fun PeriodEditorDialog(
         confirmButton = {
             Row {
                 TextButton(onClick = {
-                    val base = if (initial.id == top.kiespro.stdu.data.model.PROFILE_SHIFT_810) {
-                        top.kiespro.stdu.data.model.shiftPeriods(defaultPeriodTimes(), 1..4, 10)
+                    val base = if (initial.id == PROFILE_SHIFT_810 || periods.size == 11) {
+                        longshanPeriodTimes()
                     } else {
-                        defaultPeriodTimes()
+                        benbuPeriodTimes()
                     }
                     base.forEachIndexed { idx, d ->
                         if (idx < starts.size) starts[idx] = d.startText()

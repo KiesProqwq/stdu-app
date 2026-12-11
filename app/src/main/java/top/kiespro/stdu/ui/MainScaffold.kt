@@ -65,6 +65,7 @@ import top.kiespro.stdu.ui.glass.DampedDragAnimation
 import top.kiespro.stdu.ui.glass.GlassElevation
 import top.kiespro.stdu.ui.glass.InteractiveHighlight
 import top.kiespro.stdu.ui.glass.liquidGlassSurface
+import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.misc.MiscScreen
 import top.kiespro.stdu.ui.misc.MiscViewModel
 import top.kiespro.stdu.ui.navigation.LocalPageActive
@@ -112,10 +113,12 @@ val LocalOpenIdentityQr = staticCompositionLocalOf<() -> Unit> { {} }
 fun MainScaffold(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val waterModel: WaterViewModel = viewModel()
+    val laundryModel: LaundryViewModel = viewModel()
     val miscModel: MiscViewModel = viewModel()
     val cardModel: CampusCardViewModel = viewModel()
     val outingModel: OutingViewModel = viewModel()
     val xuexitongModel: top.kiespro.stdu.ui.xuexitong.XuexitongViewModel = viewModel()
+    val communityModel: top.kiespro.stdu.ui.community.CommunityViewModel = viewModel()
     top.kiespro.stdu.ui.xuexitong.XuexitongNotificationPermissionEffect(xuexitongModel)
     LaunchedEffect(state.settings.account) {
         cardModel.hydrateForAccount(state.settings.account)
@@ -150,9 +153,9 @@ fun MainScaffold(viewModel: MainViewModel) {
                         LocalOpenIdentityQr provides { showIdentityQr = true },
                     ) {
                     when (tab) {
-                        1 -> ServiceScreen(waterModel)
+                        1 -> ServiceScreen(waterModel, laundryModel)
                         2 -> MiscScreen(viewModel, miscModel, cardModel, outingModel)
-                        3 -> ProfileScreen(viewModel, waterModel, xuexitongModel)
+                        3 -> ProfileScreen(viewModel, waterModel, laundryModel, xuexitongModel, communityModel)
                         else -> ScheduleScreen(viewModel, xuexitongModel)
                     }
                     }
@@ -183,10 +186,33 @@ fun MainScaffold(viewModel: MainViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val downloadState by viewModel.apkDownloadState.collectAsStateWithLifecycle()
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val scheduleHasLongshan = state.schedule?.courses?.takeIf { it.isNotEmpty() }?.any { "龙山" in it.campus }
+    val effectiveCampusId = state.settings.effectiveCampusId(scheduleHasLongshan)
+    val uxOptIn = state.settings.uxImprovementEnabled
+    val uxSettingsSummary = if (uxOptIn) {
+        val themeLabel = top.kiespro.stdu.ui.theme.ThemeMode.of(state.settings.themeMode).label
+        val syncLabel = if (state.settings.autoSync) "开" else "关"
+        val weekendLabel = if (state.settings.showWeekend) "开" else "关"
+        "外观:$themeLabel · 自动同步:$syncLabel · 周末:$weekendLabel · 作息:${state.settings.activePeriodProfile().name}"
+    } else ""
+    val latestBootstrapped by rememberUpdatedState(state.bootstrapped)
+    val latestCampusId by rememberUpdatedState(effectiveCampusId)
+    val latestUxOptIn by rememberUpdatedState(uxOptIn)
+    val latestUxSettings by rememberUpdatedState(uxSettingsSummary)
+    LaunchedEffect(state.bootstrapped, effectiveCampusId, uxOptIn) {
+        if (state.bootstrapped) {
+            communityModel.pingOnStart(effectiveCampusId, uxOptIn, uxSettingsSummary)
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
-                androidx.lifecycle.Lifecycle.Event.ON_START -> viewModel.autoCheckUpdate()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    viewModel.autoCheckUpdate()
+                    if (latestBootstrapped) {
+                        communityModel.pingOnStart(latestCampusId, latestUxOptIn, latestUxSettings)
+                    }
+                }
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
                     viewModel.resumePendingInstall(context)
                     viewModel.refreshInstalledTmcampus()

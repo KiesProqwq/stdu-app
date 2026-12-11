@@ -162,7 +162,7 @@ fun defaultBuildingsForCampus(campusId: String): List<BuildingOption> = when (ca
     )
 }
 
-fun defaultMaxPeriodForCampus(campusId: String): Int = if (campusId == "2") 11 else 12
+fun defaultMaxPeriodForCampus(campusId: String): Int = if (campusId == "2") 11 else 13
 
 /** 正方教务周次位掩码：第 n 周对应 2^(n-1) */
 fun weekBitmask(week: Int): Long = 1L shl (week.coerceIn(1, 30) - 1)

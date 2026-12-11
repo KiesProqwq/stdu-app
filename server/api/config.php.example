@@ -1,0 +1,17 @@
+<?php
+declare(strict_types=1);
+
+if (!defined('STDU_API_BOOT')) {
+    http_response_code(403);
+    exit;
+}
+
+return [
+    'db_host'     => 'localhost',
+    'db_port'     => 3306,
+    'db_name'     => 'your_db_name',
+    'db_user'     => 'your_db_user',
+    'db_pass'     => 'your_db_pass',
+    'admin_token' => 'change-this-to-a-long-random-secret',
+    'site_name'   => '铁大通后台管理',
+];

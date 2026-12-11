@@ -32,6 +32,7 @@ class AppContainer(context: Context) {
     val repository = ScheduleRepository(appContext, settings, cache, changes, academicClient)
     val xuexitong = XuexitongRepository(appContext)
     val apkDownloader = AppApkDownloader(appContext)
+    val communityApi = top.kiespro.stdu.data.community.CommunityApi()
     // 展示本进程内最近的后台同步结果，不改变原任务或持久化结构。
     val backgroundSyncError = MutableStateFlow<String?>(null)
 }

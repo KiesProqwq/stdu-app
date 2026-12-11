@@ -29,7 +29,12 @@ import top.kiespro.stdu.SyncScheduler
 import top.kiespro.stdu.data.TermCalculator
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.MainViewModel
+import top.kiespro.stdu.ui.community.CommunityViewModel
+import top.kiespro.stdu.ui.community.DirectMessagesPage
+import top.kiespro.stdu.ui.community.FeedbackPage
+import top.kiespro.stdu.ui.community.GuestbookPage
 import top.kiespro.stdu.ui.discover.DiscoverScreen
+import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
 import top.kiespro.stdu.ui.login.WeChatQrLoginDialog
 import top.kiespro.stdu.ui.navigation.PageStack
@@ -46,11 +51,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel as composeViewModel
 fun ProfileScreen(
     viewModel: MainViewModel,
     waterModel: WaterViewModel,
+    laundryModel: LaundryViewModel,
     xuexitongModel: XuexitongViewModel,
+    communityModel: CommunityViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val water by waterModel.state.collectAsStateWithLifecycle()
+    val laundry by laundryModel.state.collectAsStateWithLifecycle()
     val xuexitong by xuexitongModel.state.collectAsStateWithLifecycle()
+    val community by communityModel.state.collectAsStateWithLifecycle()
     val infoModel: ProfileInfoViewModel = composeViewModel()
     val context = LocalContext.current
     val pageStateHolder = rememberSaveableStateHolder()
@@ -61,6 +70,7 @@ fun ProfileScreen(
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var showWeChatSso by rememberSaveable { mutableStateOf(false) }
     var showWebSso by rememberSaveable { mutableStateOf(false) }
+    var showUxConsentDialog by rememberSaveable { mutableStateOf(false) }
     var ssoStatus by remember { mutableStateOf<String?>(null) }
     var ssoBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -102,7 +112,22 @@ fun ProfileScreen(
                         SettingsItem("课程表设置", Icons.Outlined.CalendarMonth, "学期、上课时间、显示设置", divider = true) { go(ProfilePage.SCHEDULE) }
                         SettingsItem("同步与数据", Icons.Outlined.Sync, "教务同步、自动更新") { go(ProfilePage.SYNC) }
                     }
-                    SettingsSection("校园服务") { SettingsItem("校园服务账户", Icons.Outlined.WaterDrop, "喝水 · 学习通") { go(ProfilePage.SERVICES) } }
+                    SettingsSection("互动与反馈") {
+                        SettingsItem(
+                            title = "互动与反馈",
+                            icon = Icons.Outlined.Forum,
+                            subtitle = "定向消息 · 公开留言室 · 用户反馈",
+                            value = if (community.unreadCount > 0) "${community.unreadCount} 条未读" else null,
+                            valueColor = if (community.unreadCount > 0) DangerFg else InkGray,
+                        ) {
+                            if (!s.uxImprovementPrompted) {
+                                showUxConsentDialog = true
+                            } else {
+                                go(ProfilePage.COMMUNITY)
+                            }
+                        }
+                    }
+                    SettingsSection("校园服务") { SettingsItem("校园服务账户", Icons.Outlined.WaterDrop, "喝水 · 洗衣 · 学习通") { go(ProfilePage.SERVICES) } }
                     SettingsSection("其他") {
                         SettingsItem("应用设置", Icons.Outlined.Settings, divider = true) { go(ProfilePage.APP) }
                         SettingsItem("关于", Icons.Outlined.Info) { go(ProfilePage.ABOUT) }
@@ -205,13 +230,13 @@ fun ProfileScreen(
                 ProfilePage.PERIODS -> {
                     val profiles = s.periodProfiles()
                     val active = s.activePeriodProfile()
-                    SettingsSection("作息方案（按学院切换）") {
+                    SettingsSection("作息方案（按校区 / 学院切换）") {
                         profiles.forEach { profile ->
                             val selected = profile.id == active.id
                             SettingsItem(
                                 title = profile.name,
                                 icon = if (selected) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                                value = "第1节 ${profile.firstStartText()}",
+                                value = "第1节 ${profile.firstStartText()} · ${profile.periods.size}节",
                                 divider = true,
                             ) { viewModel.selectPeriodProfile(profile.id) }
                         }
@@ -241,14 +266,56 @@ fun ProfileScreen(
                     SettingsHint("同步使用已有教务账户和课表引擎，自动更新频率由现有后台任务管理。")
                     SettingsHint("当前学校适配引擎固定连接 jw.stdu.edu.cn（经统一身份认证登录）；地址设置保留原有保存行为，修改不会切换学校适配。")
                 }
+                ProfilePage.COMMUNITY -> {
+                    SettingsSection {
+                        SettingsItem(
+                            title = "定向消息",
+                            icon = Icons.Outlined.MailOutline,
+                            subtitle = if (community.unreadCount > 0) "收到开发者通知或反馈回复" else "开发者通知与反馈回复",
+                            value = if (community.unreadCount > 0) "${community.unreadCount} 条未读" else null,
+                            valueColor = if (community.unreadCount > 0) DangerFg else InkGray,
+                            divider = true,
+                        ) { go(ProfilePage.DIRECT_MESSAGES) }
+                        SettingsItem(
+                            title = "公开留言室",
+                            icon = Icons.Outlined.Forum,
+                            subtitle = "匿名或自定义昵称留言交流",
+                            divider = true,
+                        ) { go(ProfilePage.GUESTBOOK) }
+                        SettingsItem(
+                            title = "用户反馈",
+                            icon = Icons.Outlined.Feedback,
+                            subtitle = "问题反馈与功能建议",
+                        ) { go(ProfilePage.FEEDBACK) }
+                    }
+                    SettingsSection("隐私与改进") {
+                        SettingsSwitchItem(
+                            title = "用户体验改进计划",
+                            icon = Icons.Outlined.Tune,
+                            subtitle = if (s.uxImprovementEnabled) {
+                                "已加入：共享机型、系统版本与基础偏好设置用于改进适配"
+                            } else {
+                                "未加入：仅匿名统计累计使用人数，不收集机型与设置"
+                            },
+                            checked = s.uxImprovementEnabled,
+                            onChange = communityModel::setUxImprovementConsent,
+                        )
+                    }
+                    SettingsHint("定向消息用于查收开发者通知与反馈回复；公开留言室支持匿名交流，用户反馈可选校区与选填联系方式。")
+                }
+                ProfilePage.DIRECT_MESSAGES -> DirectMessagesPage(communityModel)
+                ProfilePage.GUESTBOOK -> GuestbookPage(communityModel)
+                ProfilePage.FEEDBACK -> FeedbackPage(communityModel, defaultCampusId = currentCampus.id, uxOptIn = s.uxImprovementEnabled)
                 ProfilePage.SERVICES -> {
                     SettingsSection {
                         AccountItem("喝水账户", Icons.Outlined.WaterDrop, water.accountSummary, water.anyLoggedIn, water.busy, { go(ProfilePage.WATER) }, divider = true)
+                        AccountItem("洗衣账户", Icons.Outlined.LocalLaundryService, laundry.accountSummary, laundry.loggedIn, laundry.busy, { go(ProfilePage.LAUNDRY) }, divider = true)
                         AccountItem("学习通账户", Icons.Outlined.Notifications, maskAccount(xuexitong.phone), xuexitong.loggedIn && !xuexitong.sessionExpired, xuexitong.busy, { go(ProfilePage.XUEXITONG) })
                     }
-                    SettingsHint("分别管理校园喝水与学习通通知账户")
+                    SettingsHint("分别管理校园喝水、洗衣与学习通通知账户")
                 }
                 ProfilePage.WATER -> WaterAccountPage(water, waterModel) { confirm = it }
+                ProfilePage.LAUNDRY -> LaundryAccountPage(laundry, laundryModel) { confirm = it }
                 ProfilePage.XUEXITONG -> XuexitongAccountPage(xuexitong, xuexitongModel)
                 ProfilePage.APP -> {
                     SettingsSection {
@@ -299,19 +366,72 @@ fun ProfileScreen(
                 },
             )
         }
+        if (showUxConsentDialog) {
+            AlertDialog(
+                onDismissRequest = { showUxConsentDialog = false },
+                title = { Text("用户体验改进计划", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "是否愿意加入「用户体验改进计划」？\n\n" +
+                            "• 同意加入：仅收集设备机型、系统版本、App 版本及基础偏好设置（外观、作息方案、自动同步等），用于机型适配与功能优化。\n" +
+                            "• 暂不加入：仅匿名统计累计使用人数，不收集任何机型与设置信息，且不影响正常使用定向消息、公开留言室和用户反馈。\n\n" +
+                            "铁大通绝不收集学号、姓名、密码或课表内容，你可随时在「互动与反馈」页面修改该选项。",
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        communityModel.setUxImprovementConsent(true)
+                        showUxConsentDialog = false
+                        go(ProfilePage.COMMUNITY)
+                    }) { Text("同意并加入", fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        communityModel.setUxImprovementConsent(false)
+                        showUxConsentDialog = false
+                        go(ProfilePage.COMMUNITY)
+                    }) { Text("暂不加入", color = InkGray) }
+                },
+                containerColor = CardWhite,
+            )
+        }
         confirm?.let { action ->
             val user = action == "user"
+            val isLaundry = action.startsWith("laundry")
             val relogin = action.endsWith("login")
-            val service = water.provider.label
-            val busy = if (user) state.syncing || state.backgroundSyncing else water.busy
-            AlertDialog(onDismissRequest = { confirm = null }, title = { Text(if (user) "确认退出当前用户？" else if (relogin) "重新登录${service}账户？" else "退出${service}账户？") },
-                text = { Text(if (user) "将清除本机保存的教务账号密码与课表缓存，之后需要重新登录。喝水账户不受影响。"
-                    else "仅移除${service}服务的登录凭据，保留常用饮水机列表，其他账户不受影响。") },
-                confirmButton = { TextButton(enabled = !busy, onClick = {
-                    confirm = null
-                    if (user) viewModel.logout() else waterModel.logout()
-                }) { Text(if (relogin) "重新登录" else "退出", color = DangerFg) } },
-                dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }, containerColor = CardWhite)
+            val service = if (isLaundry) "一合物联" else water.provider.label
+            val busy = when {
+                user -> state.syncing || state.backgroundSyncing
+                isLaundry -> laundry.busy
+                else -> water.busy
+            }
+            AlertDialog(
+                onDismissRequest = { confirm = null },
+                title = { Text(if (user) "确认退出当前用户？" else if (relogin) "重新登录${service}账户？" else "退出${service}账户？") },
+                text = {
+                    Text(
+                        when {
+                            user -> "将清除本机保存的教务账号密码与课表缓存，之后需要重新登录。喝水与洗衣账户不受影响。"
+                            isLaundry -> "仅移除一合物联登录凭据，保留常用洗衣机列表，其他账户不受影响。"
+                            else -> "仅移除${service}服务的登录凭据，保留常用饮水机列表，其他账户不受影响。"
+                        },
+                    )
+                },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = {
+                        confirm = null
+                        when {
+                            user -> viewModel.logout()
+                            isLaundry -> laundryModel.logout()
+                            else -> waterModel.logout()
+                        }
+                    }) { Text(if (relogin) "重新登录" else "退出", color = DangerFg) }
+                },
+                dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } },
+                containerColor = CardWhite,
+            )
         }
     }
 }
