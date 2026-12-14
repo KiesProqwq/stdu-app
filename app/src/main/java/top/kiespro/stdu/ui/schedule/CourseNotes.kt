@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.kiespro.stdu.data.model.CourseNote
 import top.kiespro.stdu.data.model.NoteKind
+import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
 import java.io.File
@@ -137,7 +138,7 @@ fun CourseNotesSection(
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = BrandOnColor,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(BrandGreen)
@@ -188,7 +189,7 @@ private fun NoteRow(note: CourseNote, onOpen: () -> Unit, onToggleDone: () -> Un
             Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .liquidPress(pressedScale = 0.88f, onClick = onToggleDone),
+                .liquidPress(pressedScale = 0.88f, haptic = HapticType.TICK, onClick = onToggleDone),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -340,7 +341,7 @@ fun NoteEditorSheet(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .liquidPress(pressedScale = 0.9f) { onDelete(existing.id) }
+                            .liquidPress(pressedScale = 0.9f, haptic = HapticType.REJECT) { onDelete(existing.id) }
                             .padding(7.dp),
                     )
                 }
@@ -356,7 +357,7 @@ fun NoteEditorSheet(
                         fontSize = 13.sp,
                         lineHeight = 18.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) Color.White else InkMid,
+                        color = if (selected) BrandOnColor else InkMid,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .weight(1f)
@@ -544,7 +545,7 @@ fun NoteEditorSheet(
                 fontSize = 15.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (canSave) Color.White else InkGray,
+                color = if (canSave) BrandOnColor else InkGray,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()

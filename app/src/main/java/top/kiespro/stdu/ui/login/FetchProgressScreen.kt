@@ -92,7 +92,7 @@ fun FetchProgressScreen(
                     Icon(
                         Icons.Outlined.CloudDownload,
                         contentDescription = null,
-                        tint = BrandAccentText,
+                        tint = BrandIcon,
                         modifier = Modifier.size(28.dp),
                     )
                 }
@@ -163,7 +163,7 @@ fun FetchProgressScreen(
                         onClick = onRetry,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
                     ) {
                         Text("重试")
                     }

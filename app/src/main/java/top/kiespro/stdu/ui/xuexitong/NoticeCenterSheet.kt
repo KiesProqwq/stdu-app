@@ -29,6 +29,7 @@ import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.xuexitong.*
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.BrandGreen
+import top.kiespro.stdu.ui.theme.BrandOnColor
 
 private enum class NoticeFilter(val label: String) {
     ALL("全部"),
@@ -737,7 +738,7 @@ private fun ConnectState(onConnect: () -> Unit) {
             Button(
                 onClick = onConnect,
                 shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
             ) {
                 Text("连接学习通", fontWeight = FontWeight.SemiBold)
             }

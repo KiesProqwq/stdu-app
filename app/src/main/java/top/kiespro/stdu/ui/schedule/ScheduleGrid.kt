@@ -2,7 +2,6 @@ package top.kiespro.stdu.ui.schedule
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -28,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.PeriodTime
+import top.kiespro.stdu.ui.glass.HapticType
+import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
 import java.time.LocalDate
 
@@ -86,7 +87,7 @@ fun ScheduleGrid(
     )
     val narrow = shownDays.last > 5
     val headerBg = if (IsDark) Color(0xFF1C1C20) else Color.White
-    val weekendColor = BrandGreen
+    val weekendColor = BrandIcon
 
     Column(modifier) {
         // ---- 横轴：交叉角月份（强调色）+ 单字星期 + 日期 + 圆点 ----
@@ -109,14 +110,14 @@ fun ScheduleGrid(
                         fontSize = 20.sp,
                         lineHeight = 21.sp,
                         fontWeight = FontWeight.Bold,
-                        color = BrandGreen,
+                        color = BrandIcon,
                     )
                     Text(
                         MONTH_EN[weekStart.monthValue - 1],
                         fontSize = 8.sp,
                         lineHeight = 10.sp,
                         letterSpacing = 1.sp,
-                        color = BrandGreen.copy(alpha = 0.65f),
+                        color = BrandIcon.copy(alpha = 0.65f),
                     )
                 }
             }
@@ -363,8 +364,8 @@ private fun GhostCard(
     narrow: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val base = if (conflict) Color(0xFFFFE4E6) else BrandGreen
-    val ink = if (conflict) Color(0xFFBE123C) else BrandGreen
+    val base = if (conflict) Color(0xFFFFE4E6) else BrandAccentText
+    val ink = if (conflict) Color(0xFFBE123C) else BrandAccentText
     Column(
         modifier
             .fillMaxWidth()
@@ -433,7 +434,7 @@ private fun CourseCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(5.dp))
             .background(pal.container)
-            .clickable(onClick = onClick)
+            .liquidPress(pressedScale = 0.96f, pressedAlpha = 0.92f, haptic = HapticType.TAP, onClick = onClick)
     ) {
         // 课程名（一级，顶部居中）
         Text(

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import top.kiespro.stdu.data.model.CourseNote
+import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
 
@@ -96,7 +97,7 @@ fun NoteViewSheet(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .liquidPress(pressedScale = 0.9f, onClick = onDelete)
+                        .liquidPress(pressedScale = 0.9f, haptic = HapticType.REJECT, onClick = onDelete)
                         .padding(8.dp),
                 )
             }

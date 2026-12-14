@@ -232,10 +232,10 @@ internal fun GuestbookPage(model: CommunityViewModel) {
                     }
                 },
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
             ) {
                 if (state.guestbookSubmitting) {
-                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = Color.White)
+                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = BrandOnColor)
                     Spacer(Modifier.width(6.dp))
                 }
                 Text("发布留言", fontSize = 13.sp)
@@ -323,7 +323,7 @@ private fun GuestbookPostCard(post: GuestbookPost, onDelete: (() -> Unit)?) {
             ) {
                 Text(
                     post.nickname.trim().take(1).ifBlank { "匿" },
-                    color = if (post.isAdmin) Color.White else BrandAccentText,
+                    color = if (post.isAdmin) BrandOnColor else BrandAccentText,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -451,10 +451,10 @@ internal fun FeedbackPage(model: CommunityViewModel, defaultCampusId: String, ux
             enabled = !state.feedbackSubmitting && content.trim().length >= 3,
             modifier = Modifier.fillMaxWidth().height(44.dp),
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen),
+            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
         ) {
             if (state.feedbackSubmitting) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BrandOnColor)
                 Spacer(Modifier.width(8.dp))
             }
             Text("提交反馈", fontSize = 14.sp, fontWeight = FontWeight.Medium)

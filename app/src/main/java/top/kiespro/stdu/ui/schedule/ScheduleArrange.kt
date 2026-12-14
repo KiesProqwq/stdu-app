@@ -319,7 +319,7 @@ fun ArrangeTopBar(onExit: () -> Unit) {
             fontSize = 12.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = BrandOnColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -329,10 +329,10 @@ fun ArrangeTopBar(onExit: () -> Unit) {
             fontSize = 11.5.sp,
             lineHeight = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = BrandOnColor,
             modifier = Modifier
                 .clip(RoundedCornerShape(9.dp))
-                .background(Color.White.copy(alpha = 0.20f))
+                .background(BrandOnColor.copy(alpha = 0.16f))
                 .clickable(onClick = onExit)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         )

@@ -12,6 +12,9 @@ import top.kiespro.stdu.TimetableApp
 import top.kiespro.stdu.data.PortalHumanVerifyException
 import top.kiespro.stdu.data.TermCalculator
 import top.kiespro.stdu.data.TermSpec
+import top.kiespro.stdu.data.food.CachedLongshanFood
+import top.kiespro.stdu.data.food.FoodShop
+import top.kiespro.stdu.data.food.FoodWheelScope
 import top.kiespro.stdu.data.local.Crypto
 import top.kiespro.stdu.data.model.*
 import java.time.LocalTime
@@ -67,6 +70,16 @@ data class MiscUiState(
     val libraryHoldingsLoading: Boolean = false,
     val libraryHoldingsError: String? = null,
     val libraryHoldings: List<LibraryHoldingItem> = emptyList(),
+
+    // 龙山校区：随机吃什么转盘（每次进入抓取，失败回退上次缓存；默认不选全量商户）
+    val foodWheelLoading: Boolean = false,
+    val foodWheelFromCache: Boolean = false,
+    val foodWheelFetchedAt: Long = 0L,
+    val foodWheelError: String? = null,
+    val foodWheelAllShops: List<FoodShop> = emptyList(),
+    val foodWheelScope: FoodWheelScope = FoodWheelScope.CANTEEN_F1_F2,
+    val foodWheelExcludedIds: Set<Int> = emptySet(),
+    val foodWheelHistory: List<FoodShop> = emptyList(),
 )
 
 private fun defaultCurrentPeriods(): Set<Int> {
@@ -93,6 +106,7 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
     private var roomsQueryJob: Job? = null
     private var librarySearchJob: Job? = null
     private var libraryHoldingsJob: Job? = null
+    private var foodWheelJob: Job? = null
 
     fun enter(
         currentTerm: TermSpec,
@@ -109,6 +123,7 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 syncedPreferredCampusId = preferredCampusId
                 val cachedGrades = withContext(Dispatchers.IO) { container.gradesCache.load(s.account) }
                 val cachedLibrary = withContext(Dispatchers.IO) { container.libraryStatsCache.load(s.account) }
+                val cachedFood = withContext(Dispatchers.IO) { container.longshanFoodCache.load() }
                 val maxP = defaultMaxPeriodForCampus(preferredCampusId)
                 val defaultLibraryScope = campusScopeFromCampusId(preferredCampusId)
                 _state.update {
@@ -132,6 +147,9 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                         libraryStatsHumanVerifyBlocked = false,
                         libraryCampusScope = defaultLibraryScope,
                         librarySelectedLocationCode = "",
+                        foodWheelAllShops = it.foodWheelAllShops.ifEmpty { cachedFood?.shops.orEmpty() },
+                        foodWheelFetchedAt = if (it.foodWheelFetchedAt > 0L) it.foodWheelFetchedAt else cachedFood?.fetchedAt ?: 0L,
+                        foodWheelFromCache = it.foodWheelAllShops.isEmpty() && cachedFood?.shops?.isNotEmpty() == true,
                     )
                 }
                 if (s.account.isNotBlank() && s.hasAuthCredential) {
@@ -689,6 +707,95 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 libraryHoldingsError = null,
                 libraryHoldings = emptyList(),
             )
+        }
+    }
+
+    /** 每次进入「随机吃什么转盘」或手动刷新时抓取一次最新商户；失败时回退上次缓存。 */
+    fun refreshFoodWheel() {
+        foodWheelJob?.cancel()
+        foodWheelJob = viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) { container.longshanFoodCache.load() }
+            _state.update { cur ->
+                val initialShops = cur.foodWheelAllShops.ifEmpty { cached?.shops.orEmpty() }
+                val initialFetchedAt = if (cur.foodWheelFetchedAt > 0L) cur.foodWheelFetchedAt else cached?.fetchedAt ?: 0L
+                cur.copy(
+                    foodWheelLoading = true,
+                    foodWheelError = null,
+                    foodWheelAllShops = initialShops,
+                    foodWheelFetchedAt = initialFetchedAt,
+                    foodWheelFromCache = cur.foodWheelAllShops.isEmpty() && cached?.shops?.isNotEmpty() == true,
+                )
+            }
+            try {
+                val fresh = container.longshanFoodApi.fetchAllShops()
+                val now = System.currentTimeMillis()
+                withContext(Dispatchers.IO) {
+                    container.longshanFoodCache.save(CachedLongshanFood(fetchedAt = now, shops = fresh))
+                }
+                _state.update {
+                    it.copy(
+                        foodWheelLoading = false,
+                        foodWheelFromCache = false,
+                        foodWheelFetchedAt = now,
+                        foodWheelError = null,
+                        foodWheelAllShops = fresh,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val fallback = cached ?: withContext(Dispatchers.IO) { container.longshanFoodCache.load() }
+                _state.update { cur ->
+                    val fallbackShops = cur.foodWheelAllShops.ifEmpty { fallback?.shops.orEmpty() }
+                    val fallbackAt = if (cur.foodWheelFetchedAt > 0L) cur.foodWheelFetchedAt else fallback?.fetchedAt ?: 0L
+                    val hasFallback = fallbackShops.isNotEmpty()
+                    val msg = if (hasFallback) {
+                        "实时抓取失败，已使用上次缓存"
+                    } else {
+                        e.message?.takeIf { m -> m.isNotBlank() } ?: "商户数据获取失败，请检查网络后重试"
+                    }
+                    cur.copy(
+                        foodWheelLoading = false,
+                        foodWheelFromCache = hasFallback,
+                        foodWheelFetchedAt = fallbackAt,
+                        foodWheelError = msg,
+                        foodWheelAllShops = fallbackShops,
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectFoodWheelScope(scope: FoodWheelScope) {
+        if (_state.value.foodWheelScope == scope) return
+        _state.update { it.copy(foodWheelScope = scope) }
+    }
+
+    fun toggleFoodWheelExcluded(shopId: Int) {
+        _state.update { cur ->
+            val next = if (shopId in cur.foodWheelExcludedIds) {
+                cur.foodWheelExcludedIds - shopId
+            } else {
+                cur.foodWheelExcludedIds + shopId
+            }
+            cur.copy(foodWheelExcludedIds = next)
+        }
+    }
+
+    fun excludeFoodWheelShop(shopId: Int) {
+        _state.update { cur ->
+            cur.copy(foodWheelExcludedIds = cur.foodWheelExcludedIds + shopId)
+        }
+    }
+
+    fun clearFoodWheelExclusions() {
+        _state.update { it.copy(foodWheelExcludedIds = emptySet()) }
+    }
+
+    fun recordFoodWheelWin(shop: FoodShop) {
+        _state.update { cur ->
+            val updated = (listOf(shop) + cur.foodWheelHistory.filterNot { it.id == shop.id }).take(8)
+            cur.copy(foodWheelHistory = updated)
         }
     }
 

@@ -111,8 +111,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun observeStoredSettings() = viewModelScope.launch {
         state.filter { it.bootstrapped }.first()
         container.settings.flow.collect { settings ->
-            top.kiespro.stdu.ui.theme.ThemePreference.mode =
-                top.kiespro.stdu.ui.theme.ThemeMode.of(settings.themeMode)
+            top.kiespro.stdu.ui.theme.ThemePreference.apply(
+                themeMode = settings.themeMode,
+                themeColorArgb = settings.themeColorArgb,
+                dynamicColor = settings.useDynamicColor,
+            )
             val previous = _state.value.settings
             val fresh = if (settings.lastSyncAt > 0 && settings.lastSyncAt != previous.lastSyncAt && settings.account == previous.account) {
                 withContext(Dispatchers.IO) { container.cache.load() }
@@ -179,6 +182,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { container.settings.purgeUndecryptableCredentials() }.getOrDefault(false)
         }
         var s = container.settings.first()
+        top.kiespro.stdu.ui.theme.ThemePreference.apply(
+            themeMode = s.themeMode,
+            themeColorArgb = s.themeColorArgb,
+            dynamicColor = s.useDynamicColor,
+        )
         val cached = withContext(Dispatchers.IO) { container.cache.load() }
         if (!s.welcomeInitialized) {
             container.settings.initializeWelcome(s.account.isNotBlank() || cached != null)
@@ -586,6 +594,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // 先落内存偏好，界面立即切换；随后写入设置供冷启动读取。
         top.kiespro.stdu.ui.theme.ThemePreference.mode = mode
         viewModelScope.launch { container.settings.setThemeMode(mode.stored) }
+    }
+
+    fun previewThemeColor(argb: Int) {
+        val opaque = argb or (0xFF shl 24)
+        if (top.kiespro.stdu.ui.theme.ThemePreference.useDynamicColor) {
+            top.kiespro.stdu.ui.theme.ThemePreference.useDynamicColor = false
+        }
+        top.kiespro.stdu.ui.theme.ThemePreference.seedColorArgb = opaque
+    }
+
+    fun setThemeColor(argb: Int) {
+        val opaque = argb or (0xFF shl 24)
+        top.kiespro.stdu.ui.theme.ThemePreference.seedColorArgb = opaque
+        top.kiespro.stdu.ui.theme.ThemePreference.useDynamicColor = false
+        viewModelScope.launch {
+            container.settings.setThemeColorArgb(opaque)
+            container.settings.setUseDynamicColor(false)
+        }
+    }
+
+    fun setUseDynamicColor(enabled: Boolean) {
+        top.kiespro.stdu.ui.theme.ThemePreference.useDynamicColor = enabled
+        viewModelScope.launch { container.settings.setUseDynamicColor(enabled) }
     }
 
     fun setCampusId(campusId: String) {

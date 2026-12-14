@@ -60,7 +60,7 @@ fun LoginScreen(viewModel: MainViewModel) {
                 Icon(
                     Icons.Outlined.CalendarMonth,
                     contentDescription = null,
-                    tint = BrandAccentText,
+                    tint = BrandIcon,
                     modifier = Modifier.size(30.dp),
                 )
             }
@@ -154,7 +154,7 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
                 onCheckedChange = { remember = it },
                 colors = CheckboxDefaults.colors(
                     checkedColor = BrandGreen,
-                    checkmarkColor = Color.White,
+                    checkmarkColor = BrandOnColor,
                     uncheckedColor = InkGray,
                 ),
             )
@@ -188,7 +188,7 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
             },
             enabled = !state.loginBusy,
             shape = RoundedCornerShape(24.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
             modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
             if (state.loginBusy) {
@@ -249,7 +249,7 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(Icons.Outlined.Language, null, tint = BrandAccentText, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.Language, null, tint = BrandIcon, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 "网页 / 短信 / WebVPN 登录",

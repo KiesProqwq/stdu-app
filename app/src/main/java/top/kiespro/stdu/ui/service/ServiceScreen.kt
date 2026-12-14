@@ -2,14 +2,11 @@ package top.kiespro.stdu.ui.service
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -32,8 +30,11 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import top.kiespro.stdu.ui.glass.AppSprings
 import top.kiespro.stdu.ui.glass.GlassElevation
+import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidGlassSurface
+import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.laundry.LaundryScreen
 import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.theme.*
@@ -106,7 +107,7 @@ private fun ServiceSwitcher(
         val lensWidth = with(density) { (constraints.maxWidth - 6.dp.toPx()) / items.size.toFloat() }
         val position = remember { Animatable(selected.toFloat()) }
         LaunchedEffect(selected) {
-            position.animateTo(selected.toFloat(), spring(dampingRatio = 0.86f, stiffness = 520f))
+            position.animateTo(selected.toFloat(), AppSprings.Fluid)
         }
         Box(
             Modifier.fillMaxSize().liquidGlassSurface(
@@ -132,12 +133,16 @@ private fun ServiceSwitcher(
         Row(Modifier.fillMaxSize()) {
             items.forEachIndexed { index, (kind, icon, label) ->
                 val active = index == selected
-                val interaction = remember { MutableInteractionSource() }
                 Row(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable(interactionSource = interaction, indication = null) { onSelect(index) },
+                        .liquidPress(
+                            pressedScale = 0.96f,
+                            pressedAlpha = 0.94f,
+                            haptic = if (active) HapticType.NONE else HapticType.TICK,
+                            role = Role.Tab,
+                        ) { onSelect(index) },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

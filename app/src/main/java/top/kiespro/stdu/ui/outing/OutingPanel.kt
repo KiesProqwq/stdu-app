@@ -1,6 +1,5 @@
 package top.kiespro.stdu.ui.outing
 
-import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -22,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.model.OutingFormDraft
 import top.kiespro.stdu.data.model.OutingPreset
 import top.kiespro.stdu.data.model.OutingRecord
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.theme.*
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -69,11 +68,11 @@ fun OutingPanel(
 ) {
     var pickingField by remember { mutableStateOf<String?>(null) } // "depart" | "return"
     var showStudentDetails by remember { mutableStateOf(false) }
-    val view = LocalView.current
+    val haptics = rememberAppHaptics()
 
     LaunchedEffect(state.submitSuccessMessage) {
         if (state.submitSuccessMessage != null) {
-            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            haptics.confirm()
         }
     }
 
@@ -119,7 +118,7 @@ fun OutingPanel(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Bolt, null, tint = BrandAccentText, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Bolt, null, tint = BrandIcon, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("常用快速模板", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = InkDark, modifier = Modifier.weight(1f))
                     Text("长按移除", fontSize = 11.sp, color = InkGray)
@@ -281,7 +280,7 @@ fun OutingPanel(
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = BrandGreen,
-                            contentColor = Color.White,
+                            contentColor = BrandOnColor,
                         ),
                     ) {
                         if (state.submitting) {
@@ -438,7 +437,7 @@ private fun AuthErrorBanner(
                 onClick = onVerify,
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
             ) {
                 Text("学工登录校验", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -566,7 +565,7 @@ private fun PrefilledStudentCard(
                     .background(BrandGreenSoft),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Badge, null, tint = BrandAccentText, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Badge, null, tint = BrandIcon, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -610,7 +609,7 @@ private fun PrefilledStudentCard(
                 )
             } else {
                 IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Refresh, "刷新", tint = BrandAccentText, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Refresh, "刷新", tint = BrandIcon, modifier = Modifier.size(18.dp))
                 }
             }
         }

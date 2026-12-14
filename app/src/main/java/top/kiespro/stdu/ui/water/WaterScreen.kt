@@ -147,7 +147,7 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ServiceKind.Drinking.action,
-                        contentColor = Color.White,
+                        contentColor = ServiceKind.Drinking.onAction,
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp),
                 ) {
@@ -327,7 +327,7 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = ServiceKind.Drinking.action,
-                            contentColor = Color.White,
+                            contentColor = ServiceKind.Drinking.onAction,
                         ),
                     ) {
                         Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(18.dp))
@@ -620,13 +620,13 @@ private fun PresetWaterDeviceRow(
                 shape = RoundedCornerShape(20.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = ServiceKind.Drinking.action,
-                    contentColor = Color.White,
+                    contentColor = ServiceKind.Drinking.onAction,
                 ),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                 modifier = Modifier.height(40.dp),
             ) {
                 if (isProcessing) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = ServiceKind.Drinking.onAction)
                 } else {
                     Text(
                         text = when {
@@ -746,11 +746,11 @@ private fun TmallWaterLogin(
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = ServiceKind.Drinking.action,
-                contentColor = Color.White,
+                contentColor = ServiceKind.Drinking.onAction,
             ),
         ) {
             if (s.busy) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ServiceKind.Drinking.onAction)
             } else {
                 Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -964,10 +964,10 @@ private fun Life798WaterLogin(
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = ServiceKind.Drinking.action,
-                contentColor = Color.White,
+                contentColor = ServiceKind.Drinking.onAction,
             ),
         ) {
-            if (s.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+            if (s.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = ServiceKind.Drinking.onAction)
             else Text(submitLabel, fontWeight = FontWeight.SemiBold)
         }
         if (onQuickScan != null) {

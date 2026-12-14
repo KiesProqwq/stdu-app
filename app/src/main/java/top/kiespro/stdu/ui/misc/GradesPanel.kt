@@ -1,7 +1,6 @@
 package top.kiespro.stdu.ui.misc
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.model.GradeItem
 import top.kiespro.stdu.data.model.summarizeGrades
+import top.kiespro.stdu.ui.glass.HapticType
+import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -82,7 +83,7 @@ internal fun GradesPanel(
                         Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(BrandGreenSoft)
-                            .clickable(enabled = !state.gradesLoading, onClick = onRefresh)
+                            .liquidPress(enabled = !state.gradesLoading, pressedScale = 0.94f, haptic = HapticType.CONFIRM, onClick = onRefresh)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -227,7 +228,7 @@ private fun TermChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
-            .clickable(onClick = onClick)
+            .liquidPress(pressedScale = 0.95f, haptic = HapticType.TICK, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
         Text(label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = fg)
@@ -247,7 +248,7 @@ private fun GradeRowCard(item: GradeItem, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(CardWhite)
-            .clickable(onClick = onClick)
+            .liquidPress(pressedScale = 0.985f, pressedAlpha = 0.92f, haptic = HapticType.TAP, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

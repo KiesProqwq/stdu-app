@@ -23,6 +23,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import top.kiespro.stdu.ui.theme.BrandGreen
+import top.kiespro.stdu.ui.theme.BrandOnColor
 
 /**
  * 网页登录学习通对话框（双通道登录的网页/扫码/短信通道）。
@@ -208,14 +209,14 @@ fun XuexitongWebLoginDialog(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BrandGreen,
-                        contentColor = Color.White,
+                        contentColor = BrandOnColor,
                     ),
                 ) {
                     if (busy) {
                         CircularProgressIndicator(
                             Modifier.size(18.dp),
                             strokeWidth = 2.dp,
-                            color = Color.White,
+                            color = BrandOnColor,
                         )
                         Spacer(Modifier.size(8.dp))
                         Text("正在验收登录态…", fontWeight = FontWeight.SemiBold)

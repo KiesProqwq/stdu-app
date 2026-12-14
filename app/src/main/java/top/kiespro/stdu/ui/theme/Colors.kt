@@ -1,5 +1,6 @@
 package top.kiespro.stdu.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -7,14 +8,49 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 
-// ---------------- 动态主题状态（TimetableTheme 按 system dark 更新，全部组合期读取） ----------------
+/** 主题强调色组：实心主色 / 实色上前景字 / 图标统一色 / 柔和容器底 / 高对比强调字 / 底栏折射色 */
+@Immutable
+data class ThemeAccentColors(
+    val brand: Color,
+    val onBrand: Color,
+    val icon: Color,
+    val soft: Color,
+    val accentText: Color,
+    val barTint: Color,
+)
+
+private val DefaultLightAccent = ThemeAccentColors(
+    brand = Color(0xFF174B8E),
+    onBrand = Color.White,
+    icon = Color(0xFF174B8E),
+    soft = Color(0xFFE8EDF4),
+    accentText = Color(0xFF174B8E),
+    barTint = Color(0xFF2B62D9),
+)
+
+private val DefaultDarkAccent = ThemeAccentColors(
+    brand = Color(0xFF1F5EAD),
+    onBrand = Color.White,
+    icon = Color(0xFF8BB8FF),
+    soft = Color(0xFF132C4F),
+    accentText = Color(0xFF8BB8FF),
+    barTint = Color(0xFF8BB8FF),
+)
+
+// ---------------- 动态主题状态（TimetableTheme 同步更新，全部组合期读取） ----------------
 private var themeDark by mutableStateOf(false)
+private var themeAccent by mutableStateOf(DefaultLightAccent)
 
 /** 当前是否深色模式 */
 val IsDark: Boolean get() = themeDark
 
 fun updateThemeDark(dark: Boolean) {
-    themeDark = dark
+    if (themeDark != dark) themeDark = dark
+}
+
+fun updateThemeColors(dark: Boolean, accent: ThemeAccentColors) {
+    if (themeDark != dark) themeDark = dark
+    if (themeAccent != accent) themeAccent = accent
 }
 
 // ---------------- 画布 / 卡片 ----------------
@@ -27,10 +63,13 @@ val InkDark: Color get() = if (themeDark) Color(0xF5FFFFFF) else Color(0xFF1D1D1
 val InkMid: Color get() = if (themeDark) Color(0xBDEBEBF5) else Color(0xB83C3C43)
 val InkGray: Color get() = if (themeDark) Color(0x85EBEBF5) else Color(0x6B3C3C43)
 
-// ---------------- 铁大通主强调色：RGB 23 / 75 / 142 ----------------
-val BrandGreen: Color get() = Color(0xFF174B8E)
-val BrandGreenSoft: Color get() = if (themeDark) Color(0xFF132C4F) else Color(0xFFE8EDF4)
-val BrandAccentText: Color get() = if (themeDark) Color(0xFF8BB8FF) else BrandGreen
+// ---------------- 铁大通动态主题强调色（默认 #174B8E，支持自定义主题色与动态取色） ----------------
+val BrandGreen: Color get() = themeAccent.brand
+val BrandOnColor: Color get() = themeAccent.onBrand
+val BrandIcon: Color get() = themeAccent.icon
+val BrandGreenSoft: Color get() = themeAccent.soft
+val BrandAccentText: Color get() = themeAccent.accentText
+val BrandBarTint: Color get() = themeAccent.barTint
 
 // ---------------- 玻璃材质分层（亮：白系；暗：深灰 tile 系） ----------------
 val GlassSurfaceColor: Color get() = if (themeDark) Color(0xC2222228) else Color.White.copy(alpha = 0.72f)

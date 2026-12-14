@@ -165,10 +165,10 @@ internal fun LibraryPanel(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = Color.White,
+                                color = BrandOnColor,
                             )
                         } else {
-                            Text("检索", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            Text("检索", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BrandOnColor)
                         }
                     }
                 }
@@ -197,7 +197,7 @@ internal fun LibraryPanel(
                                 scope.label,
                                 fontSize = 12.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (active) Color.White else InkMid,
+                                color = if (active) BrandOnColor else InkMid,
                                 maxLines = 1,
                             )
                         }
@@ -237,7 +237,7 @@ internal fun LibraryPanel(
                         Icon(
                             Icons.Outlined.Tune,
                             contentDescription = "更多筛选",
-                            tint = if (filterExpanded || hasAdvancedFilter) BrandAccentText else InkMid,
+                            tint = if (filterExpanded || hasAdvancedFilter) BrandIcon else InkMid,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
@@ -974,7 +974,7 @@ private fun LibChip(
         text = label,
         fontSize = 12.sp,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (selected) Color.White else InkMid,
+        color = if (selected) BrandOnColor else InkMid,
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))

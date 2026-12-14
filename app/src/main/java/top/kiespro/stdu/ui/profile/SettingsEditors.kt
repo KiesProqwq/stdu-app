@@ -77,20 +77,6 @@ internal fun ProfileEditors(editor: String?, settings: AppSettings, start: Local
             }
         }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } }, containerColor = CardWhite)
     }
-    if (editor == "theme") {
-        AlertDialog(onDismissRequest = dismiss, title = { Text("外观") }, text = {
-            Column {
-                ThemeMode.entries.forEach { mode ->
-                    Row(Modifier.fillMaxWidth().clickable { model.setThemeMode(mode); dismiss() }
-                        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = ThemeMode.of(settings.themeMode) == mode,
-                            onClick = { model.setThemeMode(mode); dismiss() })
-                        Text(mode.label, fontSize = 15.sp, color = InkDark)
-                    }
-                }
-            }
-        }, confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } }, containerColor = CardWhite)
-    }
     if (editor == "url") {
         var url by rememberSaveable { mutableStateOf(settings.baseUrl) }
         AlertDialog(onDismissRequest = dismiss, title = { Text("教务系统地址") }, text = {

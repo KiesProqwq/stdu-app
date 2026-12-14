@@ -31,6 +31,10 @@ data class AppSettings(
     val predictiveBack: Boolean = false,
     /** 外观：system / light / dark */
     val themeMode: String = "system",
+    /** 自定义主题主色 ARGB（默认 #174B8E） */
+    val themeColorArgb: Int = top.kiespro.stdu.ui.theme.DEFAULT_THEME_SEED_ARGB,
+    /** Android 12+ Material You 壁纸动态取色 */
+    val useDynamicColor: Boolean = false,
     val welcomeInitialized: Boolean = false,
     val welcomeCompleted: Boolean = false,
     val welcomeStep: Int = 0,
@@ -165,7 +169,9 @@ class SettingsStore(private val context: Context) {
         val rememberPassword = booleanPreferencesKey("remember_password")
         val autoSync = booleanPreferencesKey("auto_sync")
         val predictiveBack = booleanPreferencesKey("predictive_back")
-    val themeMode = stringPreferencesKey("theme_mode")
+        val themeMode = stringPreferencesKey("theme_mode")
+        val themeColorArgb = intPreferencesKey("theme_color_argb")
+        val useDynamicColor = booleanPreferencesKey("use_dynamic_color")
         val welcomeInitialized = booleanPreferencesKey("welcome_initialized")
         val welcomeCompleted = booleanPreferencesKey("welcome_completed")
         val welcomeStep = intPreferencesKey("welcome_step")
@@ -206,6 +212,8 @@ class SettingsStore(private val context: Context) {
             autoSync = p[Keys.autoSync] ?: true,
             predictiveBack = p[Keys.predictiveBack] ?: false,
             themeMode = p[Keys.themeMode] ?: "system",
+            themeColorArgb = p[Keys.themeColorArgb] ?: top.kiespro.stdu.ui.theme.DEFAULT_THEME_SEED_ARGB,
+            useDynamicColor = p[Keys.useDynamicColor] ?: false,
             welcomeInitialized = p[Keys.welcomeInitialized] ?: false,
             welcomeCompleted = p[Keys.welcomeCompleted] ?: false,
             welcomeStep = (p[Keys.welcomeStep] ?: 0).coerceIn(0, WelcomeProgress.LAST_STEP),
@@ -327,6 +335,8 @@ class SettingsStore(private val context: Context) {
     suspend fun setAutoSync(value: Boolean) = context.dataStore.edit { it[Keys.autoSync] = value }
     suspend fun setPredictiveBack(value: Boolean) = context.dataStore.edit { it[Keys.predictiveBack] = value }
     suspend fun setThemeMode(value: String) = context.dataStore.edit { it[Keys.themeMode] = value }
+    suspend fun setThemeColorArgb(value: Int) = context.dataStore.edit { it[Keys.themeColorArgb] = value }
+    suspend fun setUseDynamicColor(value: Boolean) = context.dataStore.edit { it[Keys.useDynamicColor] = value }
     suspend fun setCampusId(value: String) = context.dataStore.edit {
         if (value.isBlank()) it.remove(Keys.campusId) else it[Keys.campusId] = value
     }

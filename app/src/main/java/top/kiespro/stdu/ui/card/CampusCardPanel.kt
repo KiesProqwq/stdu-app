@@ -692,7 +692,7 @@ private fun TransactionRow(tx: CampusCardTransaction) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (isRecharge) Color(0xFF14B878) else BrandAccentText,
+                tint = if (isRecharge) Color(0xFF14B878) else BrandIcon,
                 modifier = Modifier.size(18.dp),
             )
         }

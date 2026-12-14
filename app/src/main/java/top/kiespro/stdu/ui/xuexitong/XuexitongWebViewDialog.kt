@@ -28,6 +28,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import okhttp3.Cookie
 import top.kiespro.stdu.ui.theme.BrandGreen
+import top.kiespro.stdu.ui.theme.BrandOnColor
 
 /**
  * 内置 WebView 免登查看作业/任务详情。
@@ -252,7 +253,7 @@ fun XuexitongWebViewDialog(
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = BrandGreen,
-                                contentColor = Color.White,
+                                contentColor = BrandOnColor,
                             ),
                         ) {
                             Text("重试", fontWeight = FontWeight.SemiBold)

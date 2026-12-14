@@ -3,6 +3,8 @@ package top.kiespro.stdu.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -61,10 +63,13 @@ import kotlinx.coroutines.launch
 import top.kiespro.stdu.ui.card.CampusCardViewModel
 import top.kiespro.stdu.ui.card.IdentityQrDialog
 import top.kiespro.stdu.ui.outing.OutingViewModel
+import top.kiespro.stdu.ui.glass.AppSprings
 import top.kiespro.stdu.ui.glass.DampedDragAnimation
 import top.kiespro.stdu.ui.glass.GlassElevation
 import top.kiespro.stdu.ui.glass.InteractiveHighlight
+import top.kiespro.stdu.ui.glass.backdropBlurIfSupported
 import top.kiespro.stdu.ui.glass.liquidGlassSurface
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.misc.MiscScreen
 import top.kiespro.stdu.ui.misc.MiscViewModel
@@ -76,6 +81,10 @@ import top.kiespro.stdu.ui.service.ServiceScreen
 import top.kiespro.stdu.ui.theme.BarCenterVeil
 import top.kiespro.stdu.ui.theme.BarScrim
 import top.kiespro.stdu.ui.theme.BarTopGlint
+import top.kiespro.stdu.ui.theme.BrandBarTint
+import top.kiespro.stdu.ui.theme.ThemeMode
+import top.kiespro.stdu.ui.theme.ThemePickerSheet
+import top.kiespro.stdu.ui.theme.ThemePreference
 import top.kiespro.stdu.ui.theme.appBackground
 import top.kiespro.stdu.ui.water.WaterViewModel
 import kotlin.math.abs
@@ -108,6 +117,9 @@ val LocalArrangeMode = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 /** 全局随时调取全屏门禁身份码弹窗 */
 val LocalOpenIdentityQr = staticCompositionLocalOf<() -> Unit> { {} }
 
+/** 全局随时打开主题外观选择面板 */
+val LocalOpenThemePicker = staticCompositionLocalOf<() -> Unit> { {} }
+
 /** 主框架：内容 + 悬浮液态玻璃底栏（backdrop 实时折射课程内容） */
 @Composable
 fun MainScaffold(viewModel: MainViewModel) {
@@ -124,62 +136,99 @@ fun MainScaffold(viewModel: MainViewModel) {
         cardModel.hydrateForAccount(state.settings.account)
     }
     var showIdentityQr by remember { mutableStateOf(false) }
+    var showThemePicker by remember { mutableStateOf(false) }
     val tabStateHolder = rememberSaveableStateHolder()
     val backdrop = rememberLayerBackdrop()
     // 画布排课模式：底栏让位，否则会压住底部的排课表单（demo 也是这么处理的）
     var arrangeActive by remember { mutableStateOf(false) }
+
+    val density = LocalDensity.current
+    val sheetBackdropScale by animateFloatAsState(
+        targetValue = if (showThemePicker) 0.985f else 1f,
+        animationSpec = AppSprings.Sheet,
+        label = "themeSheetBackdropScale",
+    )
+    val sheetBackdropBlurDp by animateDpAsState(
+        targetValue = if (showThemePicker) 10.dp else 0.dp,
+        animationSpec = AppSprings.SheetDp,
+        label = "themeSheetBackdropBlur",
+    )
+    val sheetBackdropBlurPx = with(density) { sheetBackdropBlurDp.toPx() }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(appBackground())
     ) {
-        // 内容注册为玻璃折射源：底栏实时折射滚动的课程卡片
         Box(
             Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
+                .graphicsLayer {
+                    scaleX = sheetBackdropScale
+                    scaleY = sheetBackdropScale
+                }
+                .backdropBlurIfSupported(sheetBackdropBlurPx)
         ) {
-            AnimatedContent(
-                targetState = state.selectedTab,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
-                label = "tab",
-            ) { tab ->
-                tabStateHolder.SaveableStateProvider(tab) {
-                    CompositionLocalProvider(
-                        LocalPredictiveBack provides state.settings.predictiveBack,
-                        LocalPageActive provides (tab == state.selectedTab),
-                        LocalArrangeMode provides { on: Boolean -> arrangeActive = on },
-                        LocalOpenIdentityQr provides { showIdentityQr = true },
-                    ) {
-                    when (tab) {
-                        1 -> ServiceScreen(waterModel, laundryModel)
-                        2 -> MiscScreen(viewModel, miscModel, cardModel, outingModel)
-                        3 -> ProfileScreen(viewModel, waterModel, laundryModel, xuexitongModel, communityModel)
-                        else -> ScheduleScreen(viewModel, xuexitongModel)
-                    }
+            // 内容注册为玻璃折射源：底栏实时折射滚动的课程卡片
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(backdrop)
+            ) {
+                AnimatedContent(
+                    targetState = state.selectedTab,
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                    label = "tab",
+                ) { tab ->
+                    tabStateHolder.SaveableStateProvider(tab) {
+                        CompositionLocalProvider(
+                            LocalPredictiveBack provides state.settings.predictiveBack,
+                            LocalPageActive provides (tab == state.selectedTab),
+                            LocalArrangeMode provides { on: Boolean -> arrangeActive = on },
+                            LocalOpenIdentityQr provides { showIdentityQr = true },
+                            LocalOpenThemePicker provides { showThemePicker = true },
+                        ) {
+                        when (tab) {
+                            1 -> ServiceScreen(waterModel, laundryModel)
+                            2 -> MiscScreen(viewModel, miscModel, cardModel, outingModel)
+                            3 -> ProfileScreen(viewModel, waterModel, laundryModel, xuexitongModel, communityModel)
+                            else -> ScheduleScreen(viewModel, xuexitongModel)
+                        }
+                        }
                     }
                 }
             }
+
+            // 排课模式收起底栏：底部整块让给排课表单，避免两张卡叠在一起
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !arrangeActive,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(120)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                GlassBottomBar(
+                    selected = state.selectedTab,
+                    onTabSelected = viewModel::setTab,
+                    backdrop = backdrop,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .navigationBarsPadding()
+                        .padding(bottom = 10.dp),
+                )
+            }
         }
 
-        // 排课模式收起底栏：底部整块让给排课表单，避免两张卡叠在一起
-        androidx.compose.animation.AnimatedVisibility(
-            visible = !arrangeActive,
-            enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(120)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            GlassBottomBar(
-                selected = state.selectedTab,
-                onTabSelected = viewModel::setTab,
-                backdrop = backdrop,
-                modifier = Modifier
-                    .padding(horizontal = 20.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 10.dp),
-            )
-        }
+        ThemePickerSheet(
+            visible = showThemePicker,
+            currentColorArgb = state.settings.themeColorArgb,
+            currentMode = ThemeMode.of(state.settings.themeMode),
+            useDynamicColor = state.settings.useDynamicColor,
+            onPreviewColor = viewModel::previewThemeColor,
+            onCommitColor = viewModel::setThemeColor,
+            onSelectMode = viewModel::setThemeMode,
+            onToggleDynamicColor = viewModel::setUseDynamicColor,
+            onDismiss = { showThemePicker = false },
+        )
     }
 
     // 检查更新：每次打开/回到前台都检查更新（仅在「推迟 12 小时」期内跳过）
@@ -190,7 +239,11 @@ fun MainScaffold(viewModel: MainViewModel) {
     val effectiveCampusId = state.settings.effectiveCampusId(scheduleHasLongshan)
     val uxOptIn = state.settings.uxImprovementEnabled
     val uxSettingsSummary = if (uxOptIn) {
-        val themeLabel = top.kiespro.stdu.ui.theme.ThemeMode.of(state.settings.themeMode).label
+        val themeLabel = ThemePreference.summaryLabel(
+            state.settings.themeMode,
+            state.settings.themeColorArgb,
+            state.settings.useDynamicColor,
+        )
         val syncLabel = if (state.settings.autoSync) "开" else "关"
         val weekendLabel = if (state.settings.showWeekend) "开" else "关"
         "外观:$themeLabel · 自动同步:$syncLabel · 周末:$weekendLabel · 作息:${state.settings.activePeriodProfile().name}"
@@ -283,6 +336,8 @@ private fun GlassBottomBar(
 ) {
     val tabsBackdrop = rememberLayerBackdrop()
     val barBackdrop = rememberLayerBackdrop()
+    val haptics = rememberAppHaptics()
+    val latestSelected by rememberUpdatedState(selected)
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
         val density = LocalDensity.current
@@ -302,6 +357,7 @@ private fun GlassBottomBar(
         }
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
+        var lastHapticSlot by remember { mutableIntStateOf(selected) }
         val dampedDragAnimation = remember(animationScope) {
             DampedDragAnimation(
                 animationScope = animationScope,
@@ -310,20 +366,29 @@ private fun GlassBottomBar(
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
                 pressedScale = 61.5f / 56f, // 按压放大约 1.1 倍（用户要求再降 50%）
-                onDragStarted = {},
+                onDragStarted = {
+                    lastHapticSlot = latestSelected
+                },
                 onDragStopped = {
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, TabsCount - 1)
                     animateToValue(targetIndex.toFloat())
                     animationScope.launch {
                         offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
                     }
+                    if (targetIndex != latestSelected && targetIndex != lastHapticSlot) {
+                        haptics.tick()
+                    }
                     onTabSelected(targetIndex)
                 },
                 onDrag = { _, dragAmount ->
-                    updateValue(
-                        (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
-                            .fastCoerceIn(0f, (TabsCount - 1).toFloat())
-                    )
+                    val nextVal = (targetValue + dragAmount.x / tabWidth * if (isLtr) 1f else -1f)
+                        .fastCoerceIn(0f, (TabsCount - 1).toFloat())
+                    updateValue(nextVal)
+                    val crossedSlot = nextVal.fastRoundToInt().fastCoerceIn(0, TabsCount - 1)
+                    if (crossedSlot != lastHapticSlot) {
+                        lastHapticSlot = crossedSlot
+                        haptics.tick()
+                    }
                     animationScope.launch {
                         offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
                     }
@@ -375,7 +440,8 @@ private fun GlassBottomBar(
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-                // 1) 隐藏的品牌色内容层：被药丸折射后，选中项呈现品牌色
+                // 1) 隐藏的品牌色内容层：被药丸折射后，选中项呈现主题强调色
+                val barTint = BrandBarTint
                 Row(
                     Modifier
                         .clearAndSetSemantics {}
@@ -383,7 +449,7 @@ private fun GlassBottomBar(
                         .layerBackdrop(tabsBackdrop)
                         .graphicsLayer {
                             translationX = panelOffset
-                            colorFilter = ColorFilter.tint(Color(0xFF4E6EF2))
+                            colorFilter = ColorFilter.tint(barTint)
                         }
                         .padding(horizontal = 4.dp)
                         .fillMaxWidth()
@@ -451,7 +517,16 @@ private fun GlassBottomBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TabDefs.forEach { (i, icon, label) ->
-                        SelectableTab(i, icon, label, onTabSelected, Modifier.weight(1f))
+                        SelectableTab(
+                            i,
+                            icon,
+                            label,
+                            onSelected = { idx ->
+                                if (idx != selected) haptics.tick()
+                                onTabSelected(idx)
+                            },
+                            Modifier.weight(1f),
+                        )
                     }
                 }
 

@@ -360,7 +360,7 @@ private fun InAppDownloadSection(
                     onClick = onInstallReady,
                     modifier = Modifier.fillMaxWidth().height(40.dp),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
                 ) {
                     Text(
                         if (downloadState.needsUnknownSourcePermission) "前往系统设置授权" else "立即安装",
@@ -388,7 +388,7 @@ private fun InAppDownloadSection(
                             onClick = { onRetry(downloadState.url) },
                             modifier = Modifier.weight(1f).height(38.dp),
                             shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
                             contentPadding = PaddingValues(horizontal = 8.dp),
                         ) {
                             Text("重试下载", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -638,7 +638,7 @@ fun TmcampusUpdateStrip(
         }
         Text(
             text = if (isOutdated) "立即更新" else "去下载",
-            color = Color.White,
+            color = BrandOnColor,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier

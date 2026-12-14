@@ -1,7 +1,6 @@
 package top.kiespro.stdu.ui.profile
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,12 +27,16 @@ import kotlinx.coroutines.launch
 import top.kiespro.stdu.SyncScheduler
 import top.kiespro.stdu.data.TermCalculator
 import top.kiespro.stdu.data.model.campusById
+import top.kiespro.stdu.ui.LocalOpenThemePicker
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.community.CommunityViewModel
 import top.kiespro.stdu.ui.community.DirectMessagesPage
 import top.kiespro.stdu.ui.community.FeedbackPage
 import top.kiespro.stdu.ui.community.GuestbookPage
 import top.kiespro.stdu.ui.discover.DiscoverScreen
+import top.kiespro.stdu.ui.glass.HapticType
+import top.kiespro.stdu.ui.glass.liquidPress
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
 import top.kiespro.stdu.ui.login.WeChatQrLoginDialog
@@ -41,7 +44,7 @@ import top.kiespro.stdu.ui.navigation.PageStack
 import top.kiespro.stdu.ui.theme.CardWhite
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.InkGray
-import top.kiespro.stdu.ui.theme.ThemeMode
+import top.kiespro.stdu.ui.theme.ThemePreference
 import top.kiespro.stdu.ui.water.WaterViewModel
 import top.kiespro.stdu.ui.xuexitong.XuexitongAccountPage
 import top.kiespro.stdu.ui.xuexitong.XuexitongViewModel
@@ -62,6 +65,8 @@ fun ProfileScreen(
     val community by communityModel.state.collectAsStateWithLifecycle()
     val infoModel: ProfileInfoViewModel = composeViewModel()
     val context = LocalContext.current
+    val openThemePicker = LocalOpenThemePicker.current
+    val haptics = rememberAppHaptics()
     val pageStateHolder = rememberSaveableStateHolder()
     var stack by rememberSaveable { mutableStateOf(listOf(ProfilePage.HOME.name)) }
     fun go(next: ProfilePage) { stack = pushProfilePage(stack, next) }
@@ -98,7 +103,7 @@ fun ProfileScreen(
             when (page) {
                 ProfilePage.HOME -> {
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardWhite)
-                        .clickable { go(ProfilePage.ACCOUNT) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                        .liquidPress(pressedScale = 0.985f, pressedAlpha = 0.92f, haptic = HapticType.TAP) { go(ProfilePage.ACCOUNT) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         StudentAvatar(name)
                         Column(Modifier.weight(1f)) {
@@ -319,8 +324,13 @@ fun ProfileScreen(
                 ProfilePage.XUEXITONG -> XuexitongAccountPage(xuexitong, xuexitongModel)
                 ProfilePage.APP -> {
                     SettingsSection {
-                        SettingsItem("外观", Icons.Outlined.DarkMode, value = ThemeMode.of(s.themeMode).label,
-                            divider = true) { editor = "theme" }
+                        SettingsItem(
+                            title = "外观与主题",
+                            icon = Icons.Outlined.Palette,
+                            subtitle = "深浅模式 · 自定义主题调色板 · 动态取色",
+                            value = ThemePreference.summaryLabel(s.themeMode, s.themeColorArgb, s.useDynamicColor),
+                            divider = true,
+                        ) { openThemePicker() }
                         SettingsItem("欢迎与初次设置", Icons.Outlined.WavingHand,
                             "账户连接、课表偏好", divider = true, onClick = viewModel::reopenWelcome)
                         SettingsItem("高级设置", Icons.Outlined.Settings) { go(ProfilePage.ADVANCED) }
@@ -421,6 +431,7 @@ fun ProfileScreen(
                 },
                 confirmButton = {
                     TextButton(enabled = !busy, onClick = {
+                        haptics.reject()
                         confirm = null
                         when {
                             user -> viewModel.logout()

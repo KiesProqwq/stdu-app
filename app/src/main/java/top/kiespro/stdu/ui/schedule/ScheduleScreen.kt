@@ -5,8 +5,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -51,9 +48,13 @@ import top.kiespro.stdu.data.model.CourseNote
 import top.kiespro.stdu.data.model.PeriodTime
 import top.kiespro.stdu.ui.GlassBarState
 import top.kiespro.stdu.ui.LocalArrangeMode
+import top.kiespro.stdu.ui.LocalOpenThemePicker
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.glass.GlassElevation
+import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidGlassSurface
+import top.kiespro.stdu.ui.glass.liquidPress
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.theme.*
 import top.kiespro.stdu.ui.water.ServiceMessage
 import top.kiespro.stdu.ui.xuexitong.*
@@ -64,11 +65,11 @@ import kotlin.math.roundToInt
 
 private val DAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
-// 学期/周次选框 chip 配色（浅/暗自适应，保证深色下可读）
+// 学期/周次选框 chip 配色（跟随当前主题配色与明暗模式）
 private val ChipBg get() = if (IsDark) Color(0xFF3A3A42) else Color(0xFFEFF0F3)
-private val ChipSelBg get() = if (IsDark) Color(0xFF2E5AAC) else Color(0xFFD8E2FF)
+private val ChipSelBg get() = BrandGreenSoft
 private val ChipText get() = if (IsDark) Color(0xFFE6E6ED) else Color(0xFF3C3C43)
-private val ChipSelText get() = if (IsDark) Color(0xFFFFFFFF) else Color(0xFF0B2666)
+private val ChipSelText get() = BrandAccentText
 
 private fun periodRangeText(pts: List<PeriodTime>, s: Int, e: Int): String {
     val st = pts.getOrNull(s - 1)?.startText() ?: "--:--"
@@ -126,6 +127,8 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
     val state by viewModel.state.collectAsStateWithLifecycle()
     val xuexitong by xuexitongModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val haptics = rememberAppHaptics()
+    val openThemePicker = LocalOpenThemePicker.current
 
     var showWeekSheet by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -312,7 +315,7 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                 color = InkDark,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { showWeekSheet = true }
+                    .liquidPress(pressedScale = 0.94f, haptic = HapticType.TICK) { showWeekSheet = true }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -355,7 +358,10 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                     .clip(CardTopShape) // 子元素背景（表头/网格）不越过顶部圆角
                     // 排课时不能再左右拖周次：横向手势要让给"拖着色块换天"
                     .then(
-                        if (arrange == null) Modifier.pointerDragWeekSwitch { delta -> viewModel.changeWeek(delta) }
+                        if (arrange == null) Modifier.pointerDragWeekSwitch { delta ->
+                            haptics.tick()
+                            viewModel.changeWeek(delta)
+                        }
                         else Modifier
                     )
             ) {
@@ -487,8 +493,12 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                 PlusAction(Icons.Outlined.CalendarMonth, "切换学期 / 周次") { showPlusSheet = false; showWeekSheet = true }
                 PlusAction(Icons.Filled.Refresh, "立即刷新") { showPlusSheet = false; viewModel.refresh() }
                 PlusAction(Icons.Filled.Today, "回到本周") { showPlusSheet = false; viewModel.jumpToday() }
-                HorizontalDivider(color = Color(0xFFE0E0E0))
-                PlusAction(Icons.AutoMirrored.Outlined.Logout, "退出登录", tint = Color(0xFFD64541)) {
+                PlusAction(Icons.Outlined.Palette, "外观与主题", haptic = HapticType.CONFIRM) {
+                    showPlusSheet = false
+                    openThemePicker()
+                }
+                HorizontalDivider(color = Hairline)
+                PlusAction(Icons.AutoMirrored.Outlined.Logout, "退出登录", tint = Color(0xFFD64541), haptic = HapticType.REJECT) {
                     showPlusSheet = false
                     viewModel.logout()
                 }
@@ -514,6 +524,7 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                         FilterChip(
                             selected = t == term,
                             onClick = {
+                                haptics.tick()
                                 viewModel.selectTerm(t)
                                 showWeekSheet = false
                             },
@@ -533,9 +544,10 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                     Text("周次", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = {
+                        haptics.tick()
                         viewModel.jumpToday()
                         showWeekSheet = false
-                    }) { Text("回到本周", color = BrandGreen) }
+                    }) { Text("回到本周", color = BrandAccentText) }
                 }
                 val realWeek = TermCalculator.weekOf(termStart, today)
                 if (today.isBefore(termStart) || realWeek > settings.termWeeks) {
@@ -554,6 +566,7 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                         FilterChip(
                             selected = w == state.week,
                             onClick = {
+                                haptics.tick()
                                 viewModel.selectWeek(w)
                                 showWeekSheet = false
                             },
@@ -719,22 +732,11 @@ private fun GlassCircleButton(
     backdrop: Backdrop,
     onClick: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(stiffness = 500f),
-        label = "glassBtnScale",
-    )
     Box(
         Modifier
             .size(44.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .liquidGlassSurface(backdrop = backdrop, elevation = GlassElevation.Control)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .liquidPress(pressedScale = 0.92f, haptic = HapticType.CONFIRM, onClick = onClick)
+            .liquidGlassSurface(backdrop = backdrop, elevation = GlassElevation.Control),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription, Modifier.size(20.dp), tint = InkDark)
@@ -746,17 +748,18 @@ private fun PlusAction(
     icon: ImageVector,
     title: String,
     tint: Color = InkDark,
+    haptic: HapticType = HapticType.TAP,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .liquidPress(pressedScale = 0.985f, pressedAlpha = 0.90f, haptic = haptic, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (tint == InkDark) BrandGreen else tint)
+        Icon(icon, null, Modifier.size(20.dp), tint = if (tint == InkDark) BrandIcon else tint)
         Spacer(Modifier.width(12.dp))
         Text(title, fontSize = 14.sp, color = tint)
     }
@@ -950,7 +953,7 @@ private fun SearchResultRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .liquidPress(pressedScale = 0.985f, pressedAlpha = 0.90f, haptic = HapticType.TAP, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

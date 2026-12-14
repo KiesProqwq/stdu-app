@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ Material You 单色主题图标剪影（04-A 圆润光门与双轨） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:translateX="18"
+        android:translateY="18"
+        android:scaleX="0.0703125"
+        android:scaleY="0.0703125">
+
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M252,754 L252,492 A260,260 0 0,1 772,492 L772,754 A38,38 0 0,1 696,754 L696,492 A184,184 0 0,0 328,492 L328,754 A38,38 0 0,1 252,754 Z M476,570 Q478,564 484,564 L491,564 Q496,564 494,571 L414,780 Q411,790 400,790 L365,790 Q354,790 359,779 Z M548,570 Q546,564 540,564 L533,564 Q528,564 530,571 L610,780 Q613,790 624,790 L659,790 Q670,790 665,779 Z M512,372 A64,64 0 1,1 512,500 A64,64 0 1,1 512,372 Z" />
+    </group>
+</vector>

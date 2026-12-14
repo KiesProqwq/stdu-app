@@ -171,7 +171,7 @@ fun WeChatQrLoginDialog(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Outlined.QrCode2, null, tint = BrandAccentText, modifier = Modifier.size(22.dp))
+                Icon(Icons.Outlined.QrCode2, null, tint = BrandIcon, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "微信扫码登录",
@@ -268,7 +268,7 @@ fun WeChatQrLoginDialog(
                     },
                     enabled = session != null && !finishing,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
                     modifier = Modifier.weight(1.3f),
                 ) {
                     Icon(Icons.Outlined.Download, null, modifier = Modifier.size(16.dp))
@@ -435,7 +435,7 @@ fun StduWebLoginDialog(
                             label,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (active) Color.White else BrandAccentText,
+                            color = if (active) BrandOnColor else BrandAccentText,
                         )
                     }
                 }
@@ -555,7 +555,7 @@ fun StduWebLoginDialog(
                     onClick = { triggerSync(currentUrl) },
                     enabled = !busy,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
                     if (busy) {

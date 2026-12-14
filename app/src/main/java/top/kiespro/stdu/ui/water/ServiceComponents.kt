@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.profile.SettingsItem
 import top.kiespro.stdu.ui.profile.SettingsSection
 import top.kiespro.stdu.ui.theme.InkDark
@@ -59,9 +60,10 @@ internal fun ServiceDeviceSummary(name: String?, icon: ImageVector, kind: Servic
 @Composable
 internal fun ServiceActionButton(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit,
     kind: ServiceKind = ServiceKind.Drinking, busy: Boolean = false) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().height(54.dp),
+    val haptics = rememberAppHaptics()
+    Button(onClick = { haptics.confirm(); onClick() }, enabled = enabled, modifier = Modifier.fillMaxWidth().height(54.dp),
         shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = kind.action, contentColor = androidx.compose.ui.graphics.Color.White)) {
+        colors = ButtonDefaults.buttonColors(containerColor = kind.action, contentColor = kind.onAction)) {
         if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
         else Icon(icon, null, Modifier.size(22.dp))
         Spacer(Modifier.width(8.dp))
@@ -77,8 +79,9 @@ internal fun DeviceManagementEntry(kind: ServiceKind = ServiceKind.Drinking, tit
 
 @Composable
 internal fun DeviceManagementHeader(title: String = "设备管理", onBack: () -> Unit) {
+    val haptics = rememberAppHaptics()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = InkDark) }
+        IconButton(onClick = { haptics.tap(); onBack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = InkDark) }
         Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkDark)
     }
 }

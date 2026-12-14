@@ -274,7 +274,7 @@ internal fun VoucherWebLoginDialog(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = ServiceKind.Drinking.action,
-                        contentColor = Color.White,
+                        contentColor = ServiceKind.Drinking.onAction,
                     ),
                 ) {
                     if (busy) {

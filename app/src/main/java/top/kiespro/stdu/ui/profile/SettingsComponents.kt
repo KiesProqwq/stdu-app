@@ -1,7 +1,6 @@
 package top.kiespro.stdu.ui.profile
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,8 +17,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.kiespro.stdu.ui.glass.HapticType
+import top.kiespro.stdu.ui.glass.liquidPress
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.theme.*
 
 internal val DangerBg: Color get() = if (IsDark) Color(0x33C0392B) else Color(0xFFFFF1F0)
@@ -27,17 +31,26 @@ internal val DangerFg: Color get() = if (IsDark) Color(0xFFFF9B95) else Color(0x
 
 @Composable
 fun SettingsTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = BrandGreen, onPrimary = Color.White,
-        surface = CardWhite, onSurface = InkDark, onSurfaceVariant = InkMid, background = SageBg, onBackground = InkDark), content = content)
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme.copy(
+            surface = CardWhite,
+            onSurface = InkDark,
+            onSurfaceVariant = InkMid,
+            background = SageBg,
+            onBackground = InkDark,
+        ),
+        content = content,
+    )
 }
 
 @Composable
 fun SettingsPage(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val haptics = rememberAppHaptics()
     Column(Modifier.fillMaxSize().background(appBackground()).statusBarsPadding().imePadding()
         .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(onClick = onBack) {
+            if (onBack != null) IconButton(onClick = { haptics.tap(); onBack() }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = InkDark, modifier = Modifier.size(24.dp))
             }
             Text(title, color = InkDark, fontSize = if (onBack == null) 28.sp else 22.sp, fontWeight = FontWeight.Bold)
@@ -58,10 +71,26 @@ fun SettingsSection(title: String? = null, danger: Boolean = false, content: @Co
 @Composable
 fun SettingsItem(title: String, icon: ImageVector, subtitle: String? = null, value: String? = null,
     enabled: Boolean = true, danger: Boolean = false, divider: Boolean = false,
-    valueColor: Color = InkGray, iconTint: Color = BrandGreen, onClick: () -> Unit) {
+    valueColor: Color = InkGray, iconTint: Color = BrandIcon, onClick: () -> Unit) {
+    val maxValueWidth = if (subtitle.isNullOrBlank()) 136.dp else 108.dp
     SettingsRow(title, icon, subtitle, enabled, danger, onClick, iconTint = iconTint) {
-        if (value != null) Text(value, color = valueColor, fontSize = 12.sp)
-        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = if (danger) DangerFg else InkGray, modifier = Modifier.size(20.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (value != null) {
+                Text(
+                    text = value,
+                    color = valueColor,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(max = maxValueWidth),
+                )
+            }
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = if (danger) DangerFg else InkGray, modifier = Modifier.size(20.dp))
+        }
     }
     if (divider) SettingsDivider()
 }
@@ -69,8 +98,20 @@ fun SettingsItem(title: String, icon: ImageVector, subtitle: String? = null, val
 @Composable
 internal fun SettingsSwitchItem(title: String, icon: ImageVector, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit,
     enabled: Boolean = true, divider: Boolean = false, subtitleColor: Color = InkGray) {
-    SettingsRow(title, icon, subtitle, enabled, false, { onChange(!checked) }, subtitleColor) {
-        Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = BrandGreen))
+    val haptics = rememberAppHaptics()
+    SettingsRow(title, icon, subtitle, enabled, false, { onChange(!checked) }, subtitleColor, haptic = HapticType.CONFIRM) {
+        Switch(
+            checked,
+            onCheckedChange = {
+                haptics.confirm()
+                onChange(it)
+            },
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = BrandGreen,
+                checkedThumbColor = BrandOnColor,
+            ),
+        )
     }
     if (divider) SettingsDivider()
 }
@@ -78,8 +119,8 @@ internal fun SettingsSwitchItem(title: String, icon: ImageVector, subtitle: Stri
 @Composable
 internal fun AccountItem(title: String, icon: ImageVector, account: String, loggedIn: Boolean, busy: Boolean, onClick: () -> Unit, divider: Boolean = false) {
     SettingsRow(title, icon, account.ifBlank { "未登录" }, true, false, onClick) {
-        val tint = if (loggedIn) BrandGreen else InkGray
-        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BrandGreen)
+        val tint = if (loggedIn) BrandAccentText else InkGray
+        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BrandAccentText)
         else Text(if (loggedIn) "已登录" else "未登录", color = tint, fontSize = 11.sp,
             modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(tint.copy(alpha = 0.10f)).padding(horizontal = 9.dp, vertical = 5.dp))
         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = InkGray, modifier = Modifier.size(20.dp))
@@ -89,10 +130,24 @@ internal fun AccountItem(title: String, icon: ImageVector, account: String, logg
 
 @Composable
 private fun SettingsRow(title: String, icon: ImageVector, subtitle: String?, enabled: Boolean, danger: Boolean,
-    onClick: () -> Unit, subtitleColor: Color = InkGray, iconTint: Color = BrandGreen, trailing: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = if (subtitle == null) 56.dp else 72.dp)
-        .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    onClick: () -> Unit, subtitleColor: Color = InkGray, iconTint: Color = BrandIcon,
+    haptic: HapticType = if (danger) HapticType.REJECT else HapticType.TAP,
+    trailing: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .liquidPress(
+                enabled = enabled,
+                pressedScale = 0.985f,
+                pressedAlpha = 0.92f,
+                haptic = haptic,
+                onClick = onClick,
+            )
+            .heightIn(min = if (subtitle == null) 56.dp else 72.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Icon(icon, null, tint = (if (danger) DangerFg else iconTint).copy(alpha = if (enabled) 1f else .4f), modifier = Modifier.size(24.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (danger) DangerFg else InkDark)
@@ -122,6 +177,6 @@ fun SettingsHint(text: String, error: Boolean = false) {
 @Composable
 internal fun StudentAvatar(name: String, large: Boolean = false) {
     Box(Modifier.size(if (large) 76.dp else 52.dp).clip(CircleShape).background(BrandGreen), contentAlignment = Alignment.Center) {
-        Text(name.trim().take(1).ifBlank { "学" }, color = Color.White, fontSize = if (large) 30.sp else 22.sp, fontWeight = FontWeight.Bold)
+        Text(name.trim().take(1).ifBlank { "学" }, color = BrandOnColor, fontSize = if (large) 30.sp else 22.sp, fontWeight = FontWeight.Bold)
     }
 }

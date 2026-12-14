@@ -1,18 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Native vector equivalent of assets/course_schedule_icon_simple.svg, supplied by the user. -->
+<!-- 铁大通 04-A 应用内品牌图标（与 mipmap 启动图标完全同源） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="128dp" android:height="128dp"
-    android:viewportWidth="1024" android:viewportHeight="1024">
-    <path android:fillColor="#174B8E" android:pathData="M180,0 H844 A180,180 0 0 1 1024,180 V844 A180,180 0 0 1 844,1024 H180 A180,180 0 0 1 0,844 V180 A180,180 0 0 1 180,0 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M432,300 c0,-62 36,-108 80,-108 s80,46 80,108 H432 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M512,126 A16,16 0 0 1 528,142 V192 A16,16 0 0 1 512,208 A16,16 0 0 1 496,192 V142 A16,16 0 0 1 512,126 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M464,294 H560 A12,12 0 0 1 560,318 H464 A12,12 0 0 1 464,294 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M410,318 H614 V450 H410 Z" />
-    <path android:fillColor="#174B8E" android:pathData="M442,380 c0,-18 12,-32 28,-32 s28,14 28,32 v42 h-56 v-42 Z m84,0 c0,-18 12,-32 28,-32 s28,14 28,32 v42 h-56 v-42 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M262,430 H762 A52,52 0 0 1 814,482 V818 A52,52 0 0 1 762,870 H262 A52,52 0 0 1 210,818 V482 A52,52 0 0 1 262,430 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M302,402 A24,24 0 0 1 326,426 V470 A24,24 0 0 1 302,494 A24,24 0 0 1 278,470 V426 A24,24 0 0 1 302,402 Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M722,402 A24,24 0 0 1 746,426 V470 A24,24 0 0 1 722,494 A24,24 0 0 1 698,470 V426 A24,24 0 0 1 722,402 Z" />
-    <path android:fillColor="#174B8E" android:pathData="M300,560 H430 A20,20 0 0 1 450,580 V604 A20,20 0 0 1 430,624 H300 A20,20 0 0 1 280,604 V580 A20,20 0 0 1 300,560 Z" />
-    <path android:fillColor="#174B8E" android:pathData="M594,650 H724 A20,20 0 0 1 744,670 V694 A20,20 0 0 1 724,714 H594 A20,20 0 0 1 574,694 V670 A20,20 0 0 1 594,650 Z" />
-    <path android:fillColor="#174B8E" android:pathData="M425,750 H555 A20,20 0 0 1 575,770 V794 A20,20 0 0 1 555,814 H425 A20,20 0 0 1 405,794 V770 A20,20 0 0 1 425,750 Z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="128dp"
+    android:height="128dp"
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+
+    <path android:pathData="M0,0 H1024 V1024 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="512"
+                android:centerY="389"
+                android:gradientRadius="737">
+                <item android:offset="0.0" android:color="#FFFAF8F3" />
+                <item android:offset="0.68" android:color="#FFF5F2EA" />
+                <item android:offset="1.0" android:color="#FFECE7DC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path
+        android:pathData="M252,754 L252,492 A260,260 0 0,1 772,492 L772,754 A38,38 0 0,1 696,754 L696,492 A184,184 0 0,0 328,492 L328,754 A38,38 0 0,1 252,754 Z M476,570 Q478,564 484,564 L491,564 Q496,564 494,571 L414,780 Q411,790 400,790 L365,790 Q354,790 359,779 Z M548,570 Q546,564 540,564 L533,564 Q528,564 530,571 L610,780 Q613,790 624,790 L659,790 Q670,790 665,779 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="512"
+                android:startY="215"
+                android:endX="512"
+                android:endY="795">
+                <item android:offset="0.0" android:color="#FF173D73" />
+                <item android:offset="0.55" android:color="#FF122F59" />
+                <item android:offset="1.0" android:color="#FF0E2445" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path android:pathData="M512,372 A64,64 0 1,1 512,500 A64,64 0 1,1 512,372 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="502"
+                android:centerY="417"
+                android:gradientRadius="90">
+                <item android:offset="0.0" android:color="#FFFF6B4A" />
+                <item android:offset="0.58" android:color="#FFEE4B2B" />
+                <item android:offset="1.0" android:color="#FFD43A1C" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

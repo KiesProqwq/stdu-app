@@ -12,7 +12,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Size
 import android.view.GestureDetector
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import androidx.activity.ComponentActivity
@@ -50,7 +49,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +62,7 @@ import com.google.mlkit.vision.barcode.ZoomSuggestionOptions
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.*
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.theme.TimetableTheme
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -122,7 +121,7 @@ private fun QrScannerScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val view = LocalView.current
+    val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
 
     var hasCameraPermission by remember {
@@ -151,7 +150,7 @@ private fun QrScannerScreen(
     fun deliverResult(raw: String) {
         if (raw.isBlank() || !completed.compareAndSet(false, true)) return
         hitDetected = true
-        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        haptics.confirm()
         scope.launch {
             delay(90)
             onResult(raw)

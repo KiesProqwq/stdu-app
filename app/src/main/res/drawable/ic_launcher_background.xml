@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 04-A 暖象牙微渐变背景（与 ic_app_logo / mipmap 保持一致） -->
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="41.04"
+                android:gradientRadius="77.76">
+                <item android:offset="0.0" android:color="#FFFAF8F3" />
+                <item android:offset="0.68" android:color="#FFF5F2EA" />
+                <item android:offset="1.0" android:color="#FFECE7DC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

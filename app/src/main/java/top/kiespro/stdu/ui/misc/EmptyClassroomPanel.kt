@@ -122,7 +122,7 @@ internal fun EmptyClassroomPanel(
                             Icons.Outlined.LocationOn,
                             null,
                             modifier = Modifier.size(13.dp),
-                            tint = BrandAccentText,
+                            tint = BrandIcon,
                         )
                         Text(
                             campusInfo.shortName,
@@ -157,13 +157,13 @@ internal fun EmptyClassroomPanel(
                             Icons.Outlined.Tune,
                             null,
                             modifier = Modifier.size(14.dp),
-                            tint = if (filterExpanded) Color.White else InkMid,
+                            tint = if (filterExpanded) BrandOnColor else InkMid,
                         )
                         Text(
                             if (filterExpanded) "收起" else "筛选",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (filterExpanded) Color.White else InkMid,
+                            color = if (filterExpanded) BrandOnColor else InkMid,
                         )
                     }
                 }
@@ -243,7 +243,7 @@ internal fun EmptyClassroomPanel(
                                 val day = idx + 1
                                 val selected = state.dayOfWeek == day
                                 val bg = if (selected) BrandGreen else if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7)
-                                val fg = if (selected) Color.White else InkMid
+                                val fg = if (selected) BrandOnColor else InkMid
                                 Box(
                                     Modifier
                                         .weight(1f)
@@ -500,8 +500,8 @@ private fun BuildingTabChip(
     onClick: () -> Unit,
 ) {
     val bg = if (selected) BrandGreen else CardWhite
-    val textColor = if (selected) Color.White else InkDark
-    val countColor = if (selected) Color.White.copy(alpha = 0.85f) else InkGray
+    val textColor = if (selected) BrandOnColor else InkDark
+    val countColor = if (selected) BrandOnColor.copy(alpha = 0.80f) else InkGray
     Row(
         Modifier
             .clip(RoundedCornerShape(999.dp))

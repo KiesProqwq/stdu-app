@@ -3,7 +3,6 @@ package top.kiespro.stdu.ui.card
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.kiespro.stdu.data.CampusCardQrCodec
 import top.kiespro.stdu.data.model.CampusCardIdentityProfile
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.scanner.QrScannerContract
 import top.kiespro.stdu.ui.scanner.decodeQrFromUri
 import java.time.LocalDateTime
@@ -79,7 +79,7 @@ fun IdentityQrDialog(
 ) {
     val state by cardViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val view = LocalView.current
+    val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
 
     var refreshTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -124,7 +124,7 @@ fun IdentityQrDialog(
                 cardViewModel.importIdentityQr(raw, fallbackAccount)
                     .onSuccess {
                         refreshTick = System.currentTimeMillis()
-                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        haptics.confirm()
                     }
                     .onFailure { err ->
                         importError = err.message ?: "二维码格式不匹配"
@@ -140,7 +140,7 @@ fun IdentityQrDialog(
         cardViewModel.importIdentityQr(raw, fallbackAccount)
             .onSuccess {
                 refreshTick = System.currentTimeMillis()
-                view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                haptics.confirm()
             }
             .onFailure { err ->
                 importError = err.message ?: "二维码格式不匹配"
@@ -362,7 +362,7 @@ fun IdentityQrDialog(
                                 .padding(6.dp)
                                 .clickable(interactionSource = interaction, indication = null) {
                                     refreshTick = System.currentTimeMillis()
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    haptics.tick()
                                 },
                             contentAlignment = Alignment.Center,
                         ) {

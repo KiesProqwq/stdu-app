@@ -63,7 +63,7 @@ internal fun SyncSummary(state: MainUiState, onSync: () -> Unit) {
     }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(BrandGreenSoft).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Outlined.Sync, null, tint = BrandGreen, modifier = Modifier.size(24.dp))
+        Icon(Icons.Outlined.Sync, null, tint = BrandIcon, modifier = Modifier.size(24.dp))
         Column(Modifier.weight(1f)) {
             Text("当前状态：$status", color = InkDark, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             val at = state.settings.lastSyncAt
@@ -159,7 +159,7 @@ internal fun AboutPage(
 ) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Image(painterResource(R.drawable.ic_launcher_foreground), "课程表图标", Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(BrandGreenSoft))
+        Image(painterResource(R.drawable.ic_app_logo), "铁大通图标", Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)))
         Text("铁大通", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkDark)
         Text("版本 ${BuildConfig.VERSION_NAME}", color = InkGray, fontSize = 13.sp)
     }

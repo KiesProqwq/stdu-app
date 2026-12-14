@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.MeetingRoom
@@ -25,6 +26,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.kiespro.stdu.data.StduAcademicClient
 import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.data.food.FoodWheelScope
+import top.kiespro.stdu.data.food.LongshanFoodRules
 import top.kiespro.stdu.data.model.CAMPUS_LONGSHAN
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.LocalOpenIdentityQr
@@ -32,6 +35,7 @@ import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.card.CampusCardPanel
 import top.kiespro.stdu.ui.card.CampusCardViewModel
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
+import top.kiespro.stdu.ui.navigation.LocalPageActive
 import top.kiespro.stdu.ui.navigation.PageStack
 import top.kiespro.stdu.ui.outing.OutingPanel
 import top.kiespro.stdu.ui.outing.OutingViewModel
@@ -48,6 +52,7 @@ internal enum class MiscPage(val title: String) {
     LIBRARY("图书系统"),
     CAMPUS_CARD("校园卡"),
     OUTING("龙山外出登记"),
+    FOOD_WHEEL("随机吃什么"),
 }
 
 @Composable
@@ -79,6 +84,11 @@ fun MiscScreen(
 
     val pageStateHolder = rememberSaveableStateHolder()
     var stack by rememberSaveable { mutableStateOf(listOf(MiscPage.HOME.name)) }
+    LaunchedEffect(preferredCampusId) {
+        if (preferredCampusId != CAMPUS_LONGSHAN && MiscPage.FOOD_WHEEL.name in stack) {
+            stack = stack.filterNot { it == MiscPage.FOOD_WHEEL.name }.ifEmpty { listOf(MiscPage.HOME.name) }
+        }
+    }
     fun go(next: MiscPage) {
         if (stack.lastOrNull() != next.name) stack = stack + next.name
     }
@@ -121,6 +131,20 @@ fun MiscScreen(
                                                 .takeIf { it.isNotBlank() }
                                         },
                                     ) { go(MiscPage.OUTING) }
+                                }
+                                SettingsSection("校园生活") {
+                                    val openCanteenCount = remember(miscState.foodWheelAllShops) {
+                                        LongshanFoodRules.countOpenShops(
+                                            miscState.foodWheelAllShops,
+                                            FoodWheelScope.CANTEEN_F1_F2,
+                                        )
+                                    }
+                                    SettingsItem(
+                                        title = "随机吃什么转盘",
+                                        icon = Icons.Outlined.Casino,
+                                        subtitle = "龙山食堂一二楼与周边营业商户实时同步，转出下一顿",
+                                        value = if (openCanteenCount > 0) "$openCanteenCount 家营业" else "去转一下",
+                                    ) { go(MiscPage.FOOD_WHEEL) }
                                 }
                             }
                             SettingsSection("图书系统") {
@@ -300,6 +324,35 @@ fun MiscScreen(
                                 onDestinationChange = outingViewModel::setDestination,
                                 onSubmit = outingViewModel::submit,
                                 onDismissSubmitSuccess = outingViewModel::dismissSubmitSuccess,
+                            )
+                        }
+                    }
+
+                    MiscPage.FOOD_WHEEL -> {
+                        val isPageActive = LocalPageActive.current
+                        LaunchedEffect(isPageActive) {
+                            if (isPageActive) miscViewModel.refreshFoodWheel()
+                        }
+                        MiscSubPage(
+                            title = page.title,
+                            onBack = ::back,
+                            trailing = {
+                                IconButton(
+                                    onClick = miscViewModel::refreshFoodWheel,
+                                    enabled = !miscState.foodWheelLoading,
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, "刷新商户", tint = InkDark, modifier = Modifier.size(22.dp))
+                                }
+                            },
+                        ) {
+                            FoodWheelPanel(
+                                state = miscState,
+                                onRefresh = miscViewModel::refreshFoodWheel,
+                                onSelectScope = miscViewModel::selectFoodWheelScope,
+                                onToggleExclude = miscViewModel::toggleFoodWheelExcluded,
+                                onExcludeAndRespin = miscViewModel::excludeFoodWheelShop,
+                                onClearExclusions = miscViewModel::clearFoodWheelExclusions,
+                                onRecordWin = miscViewModel::recordFoodWheelWin,
                             )
                         }
                     }

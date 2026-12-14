@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.kiespro.stdu.data.xuexitong.NoticeFormat
 import top.kiespro.stdu.ui.profile.*
 import top.kiespro.stdu.ui.theme.BrandGreen
+import top.kiespro.stdu.ui.theme.BrandOnColor
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.InkGray
 import top.kiespro.stdu.ui.water.LifeCard
@@ -86,7 +87,7 @@ internal fun XuexitongLogin(
             enabled = !state.busy && state.loginAccount.isNotBlank() && state.loginPassword.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = BrandOnColor),
         ) {
             if (state.busy) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
