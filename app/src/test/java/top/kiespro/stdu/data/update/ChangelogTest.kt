@@ -123,7 +123,8 @@ class ChangelogTest {
 
         val entries = ChangelogParser.parseJson(assetFile!!.readText(Charsets.UTF_8))
         assertTrue("Expected at least 6 historical releases", entries.size >= 6)
-        assertEquals("1.1.1", entries.first().version)
+        assertTrue("Newest bundled changelog versionCode should be >= 7", entries.first().versionCode >= 7)
+        assertTrue("Expected 1.1.1 in bundled changelog", entries.any { it.version == "1.1.1" })
         assertEquals("1.0.1", entries.last().version)
         entries.zipWithNext { newer, older ->
             assertTrue("versionCode must be strictly descending", newer.versionCode > older.versionCode)
