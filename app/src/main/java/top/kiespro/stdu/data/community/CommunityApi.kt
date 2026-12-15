@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import top.kiespro.stdu.data.SharedHttpClient
 import top.kiespro.stdu.data.update.UpdateChecker
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -299,7 +300,7 @@ class CommunityApi(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         private val defaultClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
+            SharedHttpClient.newBuilder()
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
                 .writeTimeout(15, TimeUnit.SECONDS)

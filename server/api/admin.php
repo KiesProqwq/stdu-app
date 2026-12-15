@@ -245,6 +245,10 @@ $campusFilter = (string)($_GET['campus'] ?? 'all');
 $userQuery = clip_text((string)($_GET['q'] ?? ''), 64);
 $showDeleted = !empty($_GET['show_deleted']);
 $page = max(1, (int)($_GET['page'] ?? 1));
+$trendDays = (int)($_GET['days'] ?? 14);
+if (!in_array($trendDays, [7, 14, 30], true)) {
+    $trendDays = 14;
+}
 $perPage = (int)($_GET['per_page'] ?? 50);
 if (!in_array($perPage, [20, 50, 100, 200], true)) {
     $perPage = 50;
@@ -361,6 +365,15 @@ th{color:var(--muted);font-weight:600;white-space:nowrap}
 .pager-jump input[type=number]{width:66px;padding:4px 6px;border:1px solid #cfd5de;border-radius:6px;font-size:12px;margin:0}
 .login-box{max-width:380px;margin:80px auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
 .bar{height:8px;background:var(--brand);border-radius:4px;min-width:4px}
+.chart-wrap{position:relative;width:100%;overflow-x:auto}
+.chart-svg{display:block;width:100%;min-width:560px;height:260px}
+.chart-legend{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted);margin-bottom:8px}
+.legend-item{display:inline-flex;align-items:center;gap:6px}
+.legend-dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+.chart-tip{position:absolute;pointer-events:none;background:rgba(29,29,31,.94);color:#fff;padding:8px 11px;border-radius:8px;font-size:12px;line-height:1.55;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.18);display:none;z-index:20}
+.delta-up{color:var(--ok);font-weight:600}
+.delta-down{color:var(--danger);font-weight:600}
+.delta-flat{color:var(--muted)}
 @media(max-width:640px){table{font-size:12px}th,td{padding:7px 5px}}
 </style>
 </head>
@@ -467,63 +480,313 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
             <div class="stat"><div class="k">公开留言 / 封禁</div><div class="v"><?= $totalPosts ?></div><div class="sub">已封禁 <?= $bannedUsers ?></div></div>
         </div>
 
-        <div class="card">
-            <h2>近 14 天每日活跃人数（按校区）</h2>
-            <?php
-            $trend = $pdo->query(
-                'SELECT active_date,
-                        COUNT(*) AS cnt,
-                        SUM(CASE WHEN campus = "benbu" THEN 1 ELSE 0 END) AS benbu_cnt,
-                        SUM(CASE WHEN campus <> "benbu" THEN 1 ELSE 0 END) AS longshan_cnt
-                 FROM daily_active
-                 WHERE active_date >= DATE_SUB(CURDATE(), INTERVAL 13 DAY)
-                 GROUP BY active_date
-                 ORDER BY active_date DESC'
-            )->fetchAll();
-            $maxCnt = 1;
-            foreach ($trend as $t) {
-                $maxCnt = max($maxCnt, (int)$t['cnt']);
+        <?php
+        // Fetch daily active + daily new users over the selected window (+1 prior day for day-over-day delta).
+        $rawActive = $pdo->query(
+            "SELECT active_date,
+                    COUNT(*) AS cnt,
+                    SUM(CASE WHEN campus = 'benbu' THEN 1 ELSE 0 END) AS benbu_cnt,
+                    SUM(CASE WHEN campus <> 'benbu' THEN 1 ELSE 0 END) AS longshan_cnt
+             FROM daily_active
+             WHERE active_date >= DATE_SUB(CURDATE(), INTERVAL {$trendDays} DAY)
+             GROUP BY active_date
+             ORDER BY active_date ASC"
+        )->fetchAll();
+        $activeByDate = [];
+        foreach ($rawActive as $r) {
+            $activeByDate[(string)$r['active_date']] = [
+                'cnt' => (int)$r['cnt'],
+                'benbu' => (int)$r['benbu_cnt'],
+                'longshan' => (int)$r['longshan_cnt'],
+            ];
+        }
+
+        $rawNew = $pdo->query(
+            "SELECT DATE(first_seen_at) AS d,
+                    COUNT(*) AS new_cnt,
+                    SUM(CASE WHEN campus = 'benbu' THEN 1 ELSE 0 END) AS new_benbu,
+                    SUM(CASE WHEN campus <> 'benbu' THEN 1 ELSE 0 END) AS new_longshan
+             FROM app_users
+             WHERE first_seen_at >= DATE_SUB(CURDATE(), INTERVAL {$trendDays} DAY)
+             GROUP BY DATE(first_seen_at)"
+        )->fetchAll();
+        $newByDate = [];
+        foreach ($rawNew as $r) {
+            $newByDate[(string)$r['d']] = [
+                'new_cnt' => (int)$r['new_cnt'],
+                'new_benbu' => (int)$r['new_benbu'],
+                'new_longshan' => (int)$r['new_longshan'],
+            ];
+        }
+
+        $todayDate = new DateTimeImmutable(today_str());
+        $windowStart = $todayDate->modify('-' . ($trendDays - 1) . ' days');
+        $minKnownDateStr = $pdo->query('SELECT MIN(active_date) FROM daily_active')->fetchColumn();
+        if ($minKnownDateStr) {
+            $minKnown = new DateTimeImmutable((string)$minKnownDateStr);
+            if ($minKnown > $windowStart && $minKnown <= $todayDate) {
+                $windowStart = $minKnown;
             }
-            ?>
-            <?php if (!$trend): ?>
-                <p style="color:var(--muted);font-size:13px">暂无活跃记录（App 启动上报后会自动统计）。</p>
+        }
+        $prevBeforeStartStr = $windowStart->modify('-1 day')->format('Y-m-d');
+        $cumStmt = $pdo->prepare('SELECT COUNT(*) FROM app_users WHERE DATE(first_seen_at) < ?');
+        $cumStmt->execute([$windowStart->format('Y-m-d')]);
+        $runningCum = (int)$cumStmt->fetchColumn();
+
+        $series = [];
+        $prevCnt = isset($activeByDate[$prevBeforeStartStr]) ? $activeByDate[$prevBeforeStartStr]['cnt'] : null;
+        $cursor = $windowStart;
+        while ($cursor <= $todayDate) {
+            $dStr = $cursor->format('Y-m-d');
+            $act = $activeByDate[$dStr] ?? ['cnt' => 0, 'benbu' => 0, 'longshan' => 0];
+            $nw = $newByDate[$dStr] ?? ['new_cnt' => 0, 'new_benbu' => 0, 'new_longshan' => 0];
+            $runningCum += $nw['new_cnt'];
+            $delta = $prevCnt !== null ? ($act['cnt'] - $prevCnt) : null;
+            $deltaPct = ($prevCnt !== null && $prevCnt > 0) ? round(($delta / $prevCnt) * 100, 1) : null;
+            $series[] = [
+                'date' => $dStr,
+                'label' => substr($dStr, 5),
+                'cnt' => $act['cnt'],
+                'benbu' => $act['benbu'],
+                'longshan' => $act['longshan'],
+                'new_cnt' => $nw['new_cnt'],
+                'cum_cnt' => $runningCum,
+                'delta' => $delta,
+                'delta_pct' => $deltaPct,
+            ];
+            $prevCnt = $act['cnt'];
+            $cursor = $cursor->modify('+1 day');
+        }
+        $hasTrendData = !empty($rawActive) || !empty($rawNew);
+        $trendDesc = array_reverse($series);
+        $maxCnt = 1;
+        foreach ($series as $pt) {
+            $maxCnt = max($maxCnt, $pt['cnt']);
+        }
+        ?>
+
+        <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+                <h2 style="margin:0">每日使用用户变化折线图（近 <?= $trendDays ?> 天）</h2>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                    <button type="button" class="btn btn-sm" id="modeActiveBtn" onclick="renderUsageChart('active')">每日活跃</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="modeGrowthBtn" onclick="renderUsageChart('growth')">新增与累计</button>
+                    <span style="color:var(--line)">|</span>
+                    <a class="btn btn-sm <?= $trendDays === 7 ? '' : 'btn-ghost' ?>" href="?tab=overview&days=7">7 天</a>
+                    <a class="btn btn-sm <?= $trendDays === 14 ? '' : 'btn-ghost' ?>" href="?tab=overview&days=14">14 天</a>
+                    <a class="btn btn-sm <?= $trendDays === 30 ? '' : 'btn-ghost' ?>" href="?tab=overview&days=30">30 天</a>
+                </div>
+            </div>
+            <?php if (!$hasTrendData): ?>
+                <p style="color:var(--muted);font-size:13px">暂无活跃记录（App 启动上报后会自动绘制折线图）。</p>
             <?php else: ?>
-                <table>
-                    <thead><tr><th>日期</th><th>总活跃</th><th>本部</th><th>龙山</th><th style="width:45%">分布</th></tr></thead>
-                    <tbody>
-                    <?php foreach ($trend as $t): $c = (int)$t['cnt']; $pct = (int)round(($c / $maxCnt) * 100); ?>
-                        <tr>
-                            <td class="mono"><?= h((string)$t['active_date']) ?></td>
-                            <td><strong><?= $c ?></strong></td>
-                            <td><?= (int)$t['benbu_cnt'] ?></td>
-                            <td><?= (int)$t['longshan_cnt'] ?></td>
-                            <td><div class="bar" style="width:<?= max(3, $pct) ?>%"></div></td>
-                        </tr>
-                    <?php endforeach; ?>
-                    </tbody>
-                </table>
+                <div class="chart-legend" id="chartLegend"></div>
+                <div class="chart-wrap">
+                    <svg id="usageLineSvg" class="chart-svg" viewBox="0 0 900 260" preserveAspectRatio="xMidYMid meet"></svg>
+                    <div id="chartTip" class="chart-tip"></div>
+                </div>
+                <script>
+                (function() {
+                    const DATA = <?= json_encode($series, JSON_UNESCAPED_UNICODE) ?>;
+                    const svg = document.getElementById('usageLineSvg');
+                    const tip = document.getElementById('chartTip');
+                    const legend = document.getElementById('chartLegend');
+                    const btnActive = document.getElementById('modeActiveBtn');
+                    const btnGrowth = document.getElementById('modeGrowthBtn');
+                    const NS = 'http://www.w3.org/2000/svg';
+
+                    function el(tag, attrs, text) {
+                        const n = document.createElementNS(NS, tag);
+                        if (attrs) Object.keys(attrs).forEach(k => n.setAttribute(k, attrs[k]));
+                        if (text !== undefined) n.textContent = text;
+                        return n;
+                    }
+                    function fmtDelta(d) {
+                        if (d.delta === null) return '首日';
+                        const sign = d.delta > 0 ? '+' : '';
+                        const pct = d.delta_pct !== null ? ` (${sign}${d.delta_pct}%)` : '';
+                        return `${sign}${d.delta}${pct}`;
+                    }
+
+                    window.renderUsageChart = function(mode) {
+                        btnActive.className = mode === 'active' ? 'btn btn-sm' : 'btn btn-ghost btn-sm';
+                        btnGrowth.className = mode === 'growth' ? 'btn btn-sm' : 'btn btn-ghost btn-sm';
+
+                        const lines = mode === 'active' ? [
+                            { key: 'cnt', label: '总活跃', color: '#174b8e', fill: 'rgba(23,75,142,0.10)', width: 2.8, dash: '' },
+                            { key: 'longshan', label: '龙山活跃', color: '#3b82f6', fill: '', width: 2.0, dash: '' },
+                            { key: 'benbu', label: '本部活跃', color: '#1b7f4b', fill: '', width: 2.0, dash: '' }
+                        ] : [
+                            { key: 'cum_cnt', label: '累计总用户', color: '#174b8e', fill: 'rgba(23,75,142,0.10)', width: 2.8, dash: '' },
+                            { key: 'new_cnt', label: '当日新增用户', color: '#d97706', fill: '', width: 2.2, dash: '' }
+                        ];
+
+                        legend.innerHTML = lines.map(l =>
+                            `<span class="legend-item"><span class="legend-dot" style="background:${l.color}"></span>${l.label}</span>`
+                        ).join('') + '<span style="margin-left:auto;font-size:11px">悬停数据点查看每日变化详情</span>';
+
+                        while (svg.firstChild) svg.removeChild(svg.firstChild);
+                        const W = 900, H = 260, padL = 46, padR = 24, padT = 22, padB = 34;
+                        const plotW = W - padL - padR, plotH = H - padT - padB;
+
+                        let maxV = 1;
+                        DATA.forEach(d => lines.forEach(l => { if (d[l.key] > maxV) maxV = d[l.key]; }));
+                        const step = Math.max(1, Math.ceil(maxV / 4));
+                        const yTop = step * 4;
+                        const xOf = i => DATA.length <= 1 ? (padL + plotW / 2) : (padL + (plotW * i) / (DATA.length - 1));
+                        const yOf = v => padT + plotH - (v / yTop) * plotH;
+
+                        // Horizontal gridlines & Y ticks
+                        for (let g = 0; g <= 4; g++) {
+                            const val = step * g;
+                            const y = yOf(val);
+                            svg.appendChild(el('line', { x1: padL, y1: y, x2: W - padR, y2: y, stroke: '#e5e7eb', 'stroke-width': 1 }));
+                            svg.appendChild(el('text', { x: padL - 8, y: y + 4, 'text-anchor': 'end', fill: '#6e6e73', 'font-size': 11 }, String(val)));
+                        }
+
+                        // Area + Polylines
+                        lines.forEach(l => {
+                            const pts = DATA.map((d, i) => `${xOf(i).toFixed(1)},${yOf(d[l.key]).toFixed(1)}`);
+                            if (l.fill && DATA.length > 1) {
+                                const areaD = `M ${xOf(0).toFixed(1)} ${yOf(0).toFixed(1)} L ` + pts.join(' L ') + ` L ${xOf(DATA.length - 1).toFixed(1)} ${yOf(0).toFixed(1)} Z`;
+                                svg.appendChild(el('path', { d: areaD, fill: l.fill }));
+                            }
+                            if (DATA.length > 1) {
+                                svg.appendChild(el('polyline', {
+                                    points: pts.join(' '), fill: 'none', stroke: l.color,
+                                    'stroke-width': l.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+                                }));
+                            }
+                        });
+
+                        // X ticks & interactive vertical hover hit zones + points
+                        const xSkip = DATA.length > 15 ? Math.ceil(DATA.length / 10) : 1;
+                        const showNums = DATA.length <= 15;
+                        const hoverGuide = el('line', { x1: 0, y1: padT, x2: 0, y2: padT + plotH, stroke: '#cbd5e1', 'stroke-dasharray': '4 3', 'stroke-width': 1, style: 'display:none' });
+                        svg.appendChild(hoverGuide);
+
+                        DATA.forEach((d, i) => {
+                            const x = xOf(i);
+                            if (i % xSkip === 0 || i === DATA.length - 1) {
+                                svg.appendChild(el('text', { x, y: H - 10, 'text-anchor': 'middle', fill: '#6e6e73', 'font-size': 11 }, d.label));
+                            }
+                            lines.forEach((l, li) => {
+                                const y = yOf(d[l.key]);
+                                svg.appendChild(el('circle', { cx: x, cy: y, r: li === 0 ? 4.2 : 3.2, fill: '#fff', stroke: l.color, 'stroke-width': 2.2 }));
+                                if (showNums && li === 0) {
+                                    svg.appendChild(el('text', { x, y: y - 9, 'text-anchor': 'middle', fill: l.color, 'font-size': 11, 'font-weight': 600 }, String(d[l.key])));
+                                }
+                            });
+
+                            const bandW = DATA.length <= 1 ? plotW : Math.max(20, plotW / DATA.length);
+                            const hit = el('rect', { x: x - bandW / 2, y: padT, width: bandW, height: plotH, fill: 'transparent', style: 'cursor:pointer' });
+                            hit.addEventListener('mouseenter', e => {
+                                hoverGuide.setAttribute('x1', x);
+                                hoverGuide.setAttribute('x2', x);
+                                hoverGuide.style.display = '';
+                                tip.innerHTML =
+                                    `<strong>${d.date}</strong><br>` +
+                                    `总活跃：<strong>${d.cnt}</strong>（较前日 ${fmtDelta(d)}）<br>` +
+                                    `龙山：${d.longshan} · 本部：${d.benbu}<br>` +
+                                    `当日新增：+${d.new_cnt} · 累计用户：${d.cum_cnt}`;
+                                tip.style.display = 'block';
+                                const box = svg.parentElement.getBoundingClientRect();
+                                const relX = e.clientX - box.left;
+                                const relY = e.clientY - box.top;
+                                tip.style.left = Math.min(Math.max(8, relX + 12), Math.max(8, box.width - tip.offsetWidth - 8)) + 'px';
+                                tip.style.top = Math.max(8, relY - 24) + 'px';
+                            });
+                            hit.addEventListener('mouseleave', () => {
+                                hoverGuide.style.display = 'none';
+                                tip.style.display = 'none';
+                            });
+                            svg.appendChild(hit);
+                        });
+                    };
+
+                    renderUsageChart('active');
+                })();
+                </script>
             <?php endif; ?>
         </div>
 
         <div class="card">
-            <h2>App 版本分布（近 30 天）</h2>
+            <h2>近 <?= $trendDays ?> 天每日活跃与变化明细（按校区）</h2>
+            <?php if (!$hasTrendData): ?>
+                <p style="color:var(--muted);font-size:13px">暂无活跃记录（App 启动上报后会自动统计）。</p>
+            <?php else: ?>
+                <div style="overflow-x:auto">
+                <table>
+                    <thead><tr><th>日期</th><th>总活跃</th><th>较前日变化</th><th>当日新增</th><th>本部</th><th>龙山</th><th>累计用户</th><th style="width:32%">分布</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($trendDesc as $t):
+                        $c = (int)$t['cnt'];
+                        $pct = (int)round(($c / $maxCnt) * 100);
+                        $d = $t['delta'];
+                        $dp = $t['delta_pct'];
+                    ?>
+                        <tr>
+                            <td class="mono nowrap"><?= h((string)$t['date']) ?></td>
+                            <td class="nowrap"><strong><?= $c ?></strong></td>
+                            <td class="nowrap">
+                                <?php if ($d === null): ?>
+                                    <span class="delta-flat">—</span>
+                                <?php elseif ($d > 0): ?>
+                                    <span class="delta-up">+<?= $d ?><?= $dp !== null ? ' (+' . $dp . '%)' : '' ?></span>
+                                <?php elseif ($d < 0): ?>
+                                    <span class="delta-down"><?= $d ?><?= $dp !== null ? ' (' . $dp . '%)' : '' ?></span>
+                                <?php else: ?>
+                                    <span class="delta-flat">0 (0%)</span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="nowrap"><?= $t['new_cnt'] > 0 ? '<span class="tag green">+' . (int)$t['new_cnt'] . '</span>' : '<span class="delta-flat">0</span>' ?></td>
+                            <td class="nowrap"><?= (int)$t['benbu'] ?></td>
+                            <td class="nowrap"><?= (int)$t['longshan'] ?></td>
+                            <td class="nowrap"><?= (int)$t['cum_cnt'] ?></td>
+                            <td><div class="bar" style="width:<?= $c > 0 ? max(3, $pct) : 0 ?>%"></div></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="card">
             <?php
+            // Count each active user once under their latest version in app_users so upgrades do not double-count.
             $vers = $pdo->query(
-                'SELECT IF(app_version="", "未知", app_version) AS ver, COUNT(DISTINCT user_id) AS cnt
-                 FROM daily_active
-                 WHERE active_date >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
+                'SELECT IF(u.app_version = "", "未知", u.app_version) AS ver, COUNT(*) AS cnt
+                 FROM app_users u
+                 WHERE EXISTS (
+                     SELECT 1 FROM daily_active d
+                     WHERE d.user_id = u.user_id AND d.active_date >= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
+                 )
                  GROUP BY ver
-                 ORDER BY cnt DESC'
+                 ORDER BY cnt DESC, ver DESC'
             )->fetchAll();
+            $verTotal = 0;
+            foreach ($vers as $v) {
+                $verTotal += (int)$v['cnt'];
+            }
             ?>
+            <h2>App 当前版本分布（近 30 天活跃 · 共 <?= $verTotal ?> 人）</h2>
             <?php if (!$vers): ?>
                 <p style="color:var(--muted);font-size:13px">暂无数据。</p>
             <?php else: ?>
                 <table>
-                    <thead><tr><th>版本</th><th>用户数</th></tr></thead>
+                    <thead><tr><th>版本</th><th>用户数</th><th>占比</th><th style="width:45%">分布</th></tr></thead>
                     <tbody>
-                    <?php foreach ($vers as $v): ?>
-                        <tr><td class="mono"><?= h((string)$v['ver']) ?></td><td><?= (int)$v['cnt'] ?></td></tr>
+                    <?php foreach ($vers as $v):
+                        $vc = (int)$v['cnt'];
+                        $vpct = $verTotal > 0 ? round(($vc / $verTotal) * 100, 1) : 0.0;
+                    ?>
+                        <tr>
+                            <td class="mono nowrap"><?= h((string)$v['ver']) ?></td>
+                            <td class="nowrap"><strong><?= $vc ?></strong></td>
+                            <td class="nowrap"><?= $vpct ?>%</td>
+                            <td><div class="bar" style="width:<?= $vc > 0 ? max(3, (int)round($vpct)) : 0 ?>%"></div></td>
+                        </tr>
                     <?php endforeach; ?>
                     </tbody>
                 </table>

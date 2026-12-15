@@ -385,12 +385,10 @@ fun NoteEditorSheet(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(images.toList(), key = { it }) { path ->
                     Box(Modifier.size(72.dp)) {
-                        val bitmap = remember(path) {
-                            runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-                        }
+                        val bitmap = rememberNoteImageBitmap(path, maxSidePx = 256)
                         if (bitmap != null) {
                             Image(
-                                bitmap.asImageBitmap(),
+                                bitmap,
                                 null,
                                 Modifier
                                     .size(72.dp)

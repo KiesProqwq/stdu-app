@@ -1,11 +1,13 @@
-# kotlinx.serialization
--keepattributes *Annotation*, InnerClasses
+# kotlinx.serialization 1.11.0 已自带基于 -if @Serializable 的精确 consumer rules，
+# 无需通配保留全包 Companion；仅保留注解消噪。
 -dontnote kotlinx.serialization.AnnotationsKt
--keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
--keepclasseswithmembers class kotlinx.serialization.json.** { kotlinx.serialization.KSerializer serializer(...); }
--keep,includedescriptorclasses class top.kiespro.stdu.**$$serializer { *; }
--keepclassmembers class top.kiespro.stdu.** { *** Companion; }
--keepclasseswithmembers class top.kiespro.stdu.** { kotlinx.serialization.KSerializer serializer(...); }
+
+# Release 移除低级别调试日志，减小 DEX 体积并减少运行期字符串拼接
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
 
 # OkHttp
 -dontwarn okhttp3.**

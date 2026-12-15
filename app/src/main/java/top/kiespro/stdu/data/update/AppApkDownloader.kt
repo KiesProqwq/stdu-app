@@ -18,6 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.OkHttpClient
+import top.kiespro.stdu.data.SharedHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
@@ -433,7 +434,7 @@ class AppApkDownloader internal constructor(
         const val TARGET_APP = "app"
         const val TARGET_TMCAMPUS = "tmcampus"
 
-        private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        private fun defaultHttpClient(): OkHttpClient = SharedHttpClient.newBuilder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)

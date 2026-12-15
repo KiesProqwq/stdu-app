@@ -77,7 +77,7 @@ private enum class WelcomeStep(val label: String, val title: String, val subtitl
     INTRO("欢迎", "欢迎使用铁大通", "课表、饮水、洗衣与常用校园工具，一站搞定。"),
     TEACHING("教务", "连接教务账户", "使用石家庄铁道大学统一身份认证学号和密码，自动同步课表与校历。"),
     SERVICES("服务", "连接校园服务", "按需连接喝水、洗衣与学习通账号，未连接的项目之后随时可在「我的」添加。"),
-    PREFERENCES("偏好", "定制外观与课表", "挑选专属主题配色并确认校区与作息，之后随时可在「我的」修改。"),
+    PREFERENCES("偏好", "确认校区与课表偏好", "先确认校区、作息与课表设置，下方还可自由定制主题外观。"),
     READY("完成", "一切准备就绪", "你的校园日常已配置完成。"),
 }
 
@@ -86,15 +86,6 @@ private val SetupSteps = listOf(
     WelcomeStep.SERVICES,
     WelcomeStep.PREFERENCES,
     WelcomeStep.READY,
-)
-
-private val QuickThemeSwatches = listOf(
-    DEFAULT_THEME_SEED_ARGB to "经典铁大蓝",
-    0xFF0F6B75.toInt() to "碧海青",
-    0xFF2E7D32.toInt() to "松柏绿",
-    0xFFD96B27.toInt() to "落日橙",
-    0xFFEC7FA9.toInt() to "樱花粉",
-    0xFF6D4CBB.toInt() to "暮山紫",
 )
 
 private val SpectrumRingColors = listOf(
@@ -321,15 +312,6 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                                                 SettingsHint("三个服务账户均相互独立且完全可选，之后随时可在「我的 → 校园服务账户」中管理。")
                                             }
                                             WelcomeStep.PREFERENCES -> {
-                                                WelcomeThemeSection(
-                                                    currentMode = ThemePreference.mode,
-                                                    currentColorArgb = ThemePreference.seedColorArgb,
-                                                    useDynamicColor = ThemePreference.useDynamicColor,
-                                                    onSelectMode = mainModel::setThemeMode,
-                                                    onSelectColor = mainModel::setThemeColor,
-                                                    onToggleDynamicColor = mainModel::setUseDynamicColor,
-                                                    onOpenPalette = { showThemePicker = true },
-                                                )
                                                 SettingsSection("校区与作息") {
                                                     val term = main.term ?: TermCalculator.autoTerm()
                                                     val activePeriod = main.settings.activePeriodProfile()
@@ -344,7 +326,7 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                                                     SettingsItem(
                                                         title = "作息方案",
                                                         icon = Icons.Outlined.Schedule,
-                                                        subtitle = "${activePeriod.name} · 共 ${activePeriod.periods.size} 节",
+                                                        subtitle = "${activePeriod.name} · ${activePeriod.periods.size}节",
                                                         value = "切换",
                                                         divider = true,
                                                         valueColor = InkMid,
@@ -385,6 +367,15 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                                                 if (!main.settings.hasAuthCredential) {
                                                     SettingsHint("登录教务账户时勾选“记住密码”或使用网页/扫码登录，即可使用后台自动更新。")
                                                 }
+                                                WelcomeThemeSection(
+                                                    currentMode = ThemePreference.mode,
+                                                    currentColorArgb = ThemePreference.seedColorArgb,
+                                                    useDynamicColor = ThemePreference.useDynamicColor,
+                                                    onSelectMode = mainModel::setThemeMode,
+                                                    onSelectColor = mainModel::setThemeColor,
+                                                    onToggleDynamicColor = mainModel::setUseDynamicColor,
+                                                    onOpenPalette = { showThemePicker = true },
+                                                )
                                             }
                                             WelcomeStep.READY -> {
                                                 val themeSummary = ThemePreference.summaryLabel(
@@ -978,7 +969,7 @@ private fun WelcomeThemeSection(
 ) {
     val opaqueArgb = currentColorArgb or (0xFF shl 24)
     val dynamicActive = useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val isPreset = !dynamicActive && QuickThemeSwatches.any { (argb, _) -> argb == opaqueArgb }
+    val isPreset = !dynamicActive && PresetThemeSwatches.any { (argb, _) -> argb == opaqueArgb }
     val isCustomNonPreset = !dynamicActive && !isPreset
 
     val activeColorLabel = when {
@@ -1042,7 +1033,7 @@ private fun WelcomeThemeSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    QuickThemeSwatches.forEach { (swatchArgb, label) ->
+                    PresetThemeSwatches.forEach { (swatchArgb, label) ->
                         val selected = !dynamicActive && opaqueArgb == swatchArgb
                         ThemeColorSwatchDot(
                             color = Color(swatchArgb),
@@ -1082,66 +1073,6 @@ private fun WelcomeThemeSection(
                 onChange = onToggleDynamicColor,
                 subtitleColor = InkMid,
             )
-        }
-    }
-}
-
-@Composable
-private fun ThemeColorSwatchDot(
-    color: Color,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val ringWidth by animateDpAsState(
-        targetValue = if (selected) 2.2.dp else 0.dp,
-        animationSpec = AppSprings.FluidDp,
-        label = "swatchRing",
-    )
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .semantics {
-                this.selected = selected
-                contentDescription = label
-            }
-            .liquidPress(
-                pressedScale = 0.88f,
-                haptic = HapticType.TICK,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
-            .then(
-                if (ringWidth > 0.2.dp) {
-                    Modifier.border(ringWidth, color, CircleShape)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .background(color)
-                .border(
-                    width = 0.6.dp,
-                    color = if (IsDark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.10f),
-                    shape = CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Outlined.Check,
-                    contentDescription = null,
-                    tint = contrastOnColor(color),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
         }
     }
 }

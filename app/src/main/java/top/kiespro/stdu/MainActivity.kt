@@ -28,6 +28,7 @@ import top.kiespro.stdu.widget.WidgetUpdater
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private var lastWidgetResumeAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,9 +49,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 打开 App 即回写桌面 Widget（数据可能因同步/设置变化而过期）
-        WidgetUpdater.requestUpdateAll(this)
-        top.kiespro.stdu.widget.ServiceWidgetUpdater.updateAll(this)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastWidgetResumeAt == 0L || now - lastWidgetResumeAt >= 4_000L) {
+            lastWidgetResumeAt = now
+            // 打开 App 即回写桌面 Widget（节流防冷启动与 bootstrap 重复刷新，异步执行不阻塞主线程）
+            WidgetUpdater.requestUpdateAll(this)
+            top.kiespro.stdu.widget.ServiceWidgetUpdater.requestUpdateAll(this)
+        }
     }
 
     /** 桌面 Widget / 学习通通知深链 */
@@ -66,6 +71,10 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra(top.kiespro.stdu.notify.NoteReminders.EXTRA_COURSE)
                     ?.takeIf { it.isNotBlank() }
                     ?.let { viewModel.openNotesForCourse(it) }
+            top.kiespro.stdu.notify.EktaReminders.ACTION_OPEN_EKTA -> {
+                top.kiespro.stdu.ui.misc.EktaDeepLink.pendingOpen = true
+                viewModel.setTab(2)
+            }
         }
     }
 }

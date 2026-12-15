@@ -67,7 +67,8 @@ data class WaterUiState(
     val lastQuickDevice: WaterDevice? = null,
     val message: String? = null,
     val error: Boolean = false,
-    val startSeconds: Int = 0,
+    val tmallStartSeconds: Int = 0,
+    val life798StartSeconds: Int = 0,
     val refreshFailed: Boolean = false,
     // 天猫校园配套版（tmcampus-*-lspatched.apk）更新检测结果
     val tmcampusUpdate: top.kiespro.stdu.data.update.TmcampusUpdateInfo? = null,
@@ -98,47 +99,80 @@ data class WaterUiState(
     val device: WaterDevice?
         get() = devices.firstOrNull { it.id == selectedId }
 
+    val startSeconds: Int
+        get() = if (provider == WaterProvider.TMALL) tmallStartSeconds else life798StartSeconds
+
     val validPhone: Boolean
         get() = phone.matches(Regex("^1\\d{10}$"))
 }
 
 class WaterViewModel(application: Application) : AndroidViewModel(application) {
-    private val api798 = Life798WaterApi()
-    private val store = WaterStore(application)
+    private val api798 by lazy { Life798WaterApi() }
+    private val store by lazy { WaterStore(application) }
     private val apkDownloader get() = (getApplication<Application>() as top.kiespro.stdu.TimetableApp).container.apkDownloader
 
     val apkDownloadState: kotlinx.coroutines.flow.StateFlow<top.kiespro.stdu.data.update.ApkDownloadState>
         get() = apkDownloader.state
 
-    private var tmallCookies: MutableMap<String, String> = LinkedHashMap(store.tmallCookies())
-    private var voucherCookies: MutableMap<String, String> = LinkedHashMap(store.elemeVoucherCookies())
-    private var voucherUserId: String = store.elemeVoucherUserId()
+    private var tmallCookies: MutableMap<String, String> = LinkedHashMap()
+    private var voucherCookies: MutableMap<String, String> = LinkedHashMap()
+    private var voucherUserId: String = ""
     private var voucherChecking = false
     private var tmcampusCheckedOnce = false
     private var tmcampusChecking = false
-    private var token798: String = store.token798()
+    private var token798: String = ""
     private var captchaKey = ""
     private var smsPhone = ""
+    private var tmallCooldownJob: Job? = null
+    private var life798CooldownJob: Job? = null
+    private var smsCooldownJob: Job? = null
 
     private val _state = MutableStateFlow(
-        WaterUiState(
-            provider = store.activeProvider(),
-            tmallLoggedIn = !tmallCookies["cookie2"].isNullOrBlank(),
-            tmallAccount = store.tmallAccountId(),
-            tmallDevices = store.devicesTmall(),
-            tmallSelectedId = store.selectedIdTmall(),
-            voucherLoggedIn = voucherCookies.isNotEmpty(),
-            voucherDismissed = store.isVoucherDismissed(),
-            voucherClaimedToday = store.isVoucherClaimedToday(),
-            voucherNote = if (store.isVoucherClaimedToday()) store.voucherNote() else "",
-            life798LoggedIn = token798.isNotBlank(),
-            life798Configured = api798.configured,
-            phone = store.phone798(),
-            life798Devices = store.devices798(),
-            life798SelectedId = store.selectedId798(),
-        ),
+        WaterUiState(life798Configured = api798.configured),
     )
     val state = _state.asStateFlow()
+
+    // 避免构造 WaterViewModel 时在主线程同步读写加密 SharedPreferences 阻塞冷启动首帧。
+    private val hydrateJob: Job = viewModelScope.launch(Dispatchers.IO) {
+        val savedProvider = store.activeProvider()
+        val savedTmallCookies = LinkedHashMap(store.tmallCookies())
+        val savedTmallAccount = store.tmallAccountId()
+        val savedTmallDevices = store.devicesTmall()
+        val savedTmallSelected = store.selectedIdTmall()
+        val savedVoucherCookies = LinkedHashMap(store.elemeVoucherCookies())
+        val savedVoucherUserId = store.elemeVoucherUserId()
+        val savedVoucherDismissed = store.isVoucherDismissed()
+        val savedVoucherClaimed = store.isVoucherClaimedToday()
+        val savedVoucherNote = if (savedVoucherClaimed) store.voucherNote() else ""
+        val savedToken798 = store.token798()
+        val savedPhone798 = store.phone798()
+        val savedDevices798 = store.devices798()
+        val savedSelected798 = store.selectedId798()
+
+        withContext(Dispatchers.Main.immediate) {
+            if (tmallCookies.isEmpty()) tmallCookies = savedTmallCookies
+            if (voucherCookies.isEmpty()) voucherCookies = savedVoucherCookies
+            if (voucherUserId.isBlank()) voucherUserId = savedVoucherUserId
+            if (token798.isBlank()) token798 = savedToken798
+            _state.update { cur ->
+                if (cur.busy) cur else cur.copy(
+                    provider = savedProvider,
+                    tmallLoggedIn = !tmallCookies["cookie2"].isNullOrBlank(),
+                    tmallAccount = cur.tmallAccount.ifBlank { savedTmallAccount },
+                    tmallDevices = cur.tmallDevices.ifEmpty { savedTmallDevices },
+                    tmallSelectedId = cur.tmallSelectedId.ifBlank { savedTmallSelected },
+                    voucherLoggedIn = voucherCookies.isNotEmpty(),
+                    voucherDismissed = savedVoucherDismissed,
+                    voucherClaimedToday = savedVoucherClaimed,
+                    voucherNote = cur.voucherNote.ifBlank { savedVoucherNote },
+                    life798LoggedIn = token798.isNotBlank(),
+                    phone = cur.phone.ifBlank { savedPhone798 },
+                    life798Devices = cur.life798Devices.ifEmpty { savedDevices798 },
+                    life798SelectedId = cur.life798SelectedId.ifBlank { savedSelected798 },
+                )
+            }
+        }
+    }
 
     private companion object {
         val PAYMENT_FALLBACK_CODES = setOf(-82, -88, -20)
@@ -156,34 +190,62 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun enter() {
-        val claimedToday = store.isVoucherClaimedToday()
-        if (_state.value.voucherClaimedToday != claimedToday) {
-            _state.update {
-                it.copy(
-                    voucherClaimedToday = claimedToday,
-                    voucherNote = if (claimedToday) store.voucherNote() else "",
-                )
-            }
-        }
-        if (voucherCookies.isNotEmpty() && !claimedToday && !_state.value.voucherExpired) {
-            claimDailyVoucher(silent = true)
-        }
-        if (_state.value.busy) return
-        // Silently sync from patched Tmall Campus if running in background.
         viewModelScope.launch {
-            val pull = withContext(Dispatchers.IO) { CookiePuller.pullDetailed() }
+            hydrateJob.join()
+            val (claimedToday, noteText) = withContext(Dispatchers.IO) {
+                val claimed = store.isVoucherClaimedToday()
+                claimed to if (claimed) store.voucherNote() else ""
+            }
+            if (_state.value.voucherClaimedToday != claimedToday) {
+                _state.update {
+                    it.copy(
+                        voucherClaimedToday = claimedToday,
+                        voucherNote = noteText,
+                    )
+                }
+            }
+            if (voucherCookies.isNotEmpty() && !claimedToday && !_state.value.voucherExpired) {
+                claimDailyVoucher(silent = true)
+            }
             if (_state.value.busy) return@launch
-            when (pull) {
-                is CookiePullResult.Success -> {
-                    val pulled = pull.cookies
-                    if (!_state.value.tmallLoggedIn || pulled != tmallCookies) {
-                        val client = MtopClient(LinkedHashMap(pulled))
-                        val probe = withContext(Dispatchers.IO) { TmallWaterApi(client).probeCampusSession() }
-                        if (_state.value.busy) return@launch
-                        when (probe) {
-                            is CampusProbeResult.Ok -> {
-                                runCatching { adoptTmallCookies(client.export(), "已自动同步天猫校园登录态") }
-                                    .onFailure { err ->
+            // Silently sync from patched Tmall Campus if running in background.
+            val pull = withContext(Dispatchers.IO) { CookiePuller.pullDetailed() }
+            if (!_state.value.busy) {
+                when (pull) {
+                    is CookiePullResult.Success -> {
+                        val pulled = pull.cookies
+                        if (!_state.value.tmallLoggedIn || pulled != tmallCookies) {
+                            val client = MtopClient(LinkedHashMap(pulled))
+                            val probe = withContext(Dispatchers.IO) { TmallWaterApi(client).probeCampusSession() }
+                            if (!_state.value.busy) {
+                                when (probe) {
+                                    is CampusProbeResult.Ok -> {
+                                        runCatching { adoptTmallCookies(client.export(), "已自动同步天猫校园登录态") }
+                                            .onFailure { err ->
+                                                if (!_state.value.tmallLoggedIn) {
+                                                    val installed = withContext(Dispatchers.IO) {
+                                                        top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
+                                                    }
+                                                    _state.update {
+                                                        it.copy(
+                                                            tmallSyncDiag = TmallSyncDiagnostic(
+                                                                source = "自动同步",
+                                                                steps = listOf(
+                                                                    stepInstalled(installed),
+                                                                    TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}（${pull.elapsedMs}ms）"),
+                                                                    TmallSyncStep(3, "读取并解析 Cookie", true, "共 ${pull.keyNames.size} 项，含 cookie2"),
+                                                                    TmallSyncStep(4, "校园身份校验", true, "通过（_m_h5_tk=${if (probe.tokenPresent) "正常" else "空"}）"),
+                                                                    TmallSyncStep(5, "本机加密保存", false, "${err.javaClass.simpleName}: ${err.message ?: "保存失败"}"),
+                                                                ),
+                                                                guide = "本机加密存储写入失败，请重试或重启应用后再同步。",
+                                                                succeeded = false,
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                    }
+                                    is CampusProbeResult.Failed -> {
                                         if (!_state.value.tmallLoggedIn) {
                                             val installed = withContext(Dispatchers.IO) {
                                                 top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
@@ -195,79 +257,57 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                                                         steps = listOf(
                                                             stepInstalled(installed),
                                                             TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}（${pull.elapsedMs}ms）"),
-                                                            TmallSyncStep(3, "读取并解析 Cookie", true, "共 ${pull.keyNames.size} 项，含 cookie2"),
-                                                            TmallSyncStep(4, "校园身份校验", true, "通过（_m_h5_tk=${if (probe.tokenPresent) "正常" else "空"}）"),
-                                                            TmallSyncStep(5, "本机加密保存", false, "${err.javaClass.simpleName}: ${err.message ?: "保存失败"}"),
+                                                            TmallSyncStep(3, "读取并解析 Cookie", true, "共 ${pull.keyNames.size} 项，键=${pull.keyNames.take(8).joinToString(",")}"),
+                                                            TmallSyncStep(4, "校园身份校验", false, "${probe.code}：${probe.detail}（Set-Cookie=${probe.setCookieCount}）"),
                                                         ),
-                                                        guide = "本机加密存储写入失败，请重试或重启应用后再同步。",
+                                                        guide = probe.guide,
                                                         succeeded = false,
                                                     ),
                                                 )
                                             }
                                         }
                                     }
-                            }
-                            is CampusProbeResult.Failed -> {
-                                if (!_state.value.tmallLoggedIn) {
-                                    val installed = withContext(Dispatchers.IO) {
-                                        top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
-                                    }
-                                    _state.update {
-                                        it.copy(
-                                            tmallSyncDiag = TmallSyncDiagnostic(
-                                                source = "自动同步",
-                                                steps = listOf(
-                                                    stepInstalled(installed),
-                                                    TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}（${pull.elapsedMs}ms）"),
-                                                    TmallSyncStep(3, "读取并解析 Cookie", true, "共 ${pull.keyNames.size} 项，键=${pull.keyNames.take(8).joinToString(",")}"),
-                                                    TmallSyncStep(4, "校园身份校验", false, "${probe.code}：${probe.detail}（Set-Cookie=${probe.setCookieCount}）"),
-                                                ),
-                                                guide = probe.guide,
-                                                succeeded = false,
-                                            ),
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
-                }
-                is CookiePullResult.Failed -> {
-                    // Only surface silent-sync diagnostics when patched Tmall Campus port was actually reachable
-                    // (e.g. user opened patched Tmall Campus and switched back, but cookie wasn't ready yet).
-                    if (!_state.value.tmallLoggedIn && pull.portReachable) {
-                        val installed = withContext(Dispatchers.IO) {
-                            top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
-                        }
-                        val steps = buildList {
-                            add(stepInstalled(installed))
-                            if (pull.stage == PullFailureStage.READ_TIMEOUT) {
-                                add(TmallSyncStep(2, "连接本地同步端口", false, "${pull.summary}（${pull.detail}）"))
-                            } else {
-                                add(TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}"))
-                                add(TmallSyncStep(3, "读取并解析 Cookie", false, "${pull.summary}（${pull.detail}）"))
+                    is CookiePullResult.Failed -> {
+                        // Only surface silent-sync diagnostics when patched Tmall Campus port was actually reachable
+                        // (e.g. user opened patched Tmall Campus and switched back, but cookie wasn't ready yet).
+                        if (!_state.value.tmallLoggedIn && pull.portReachable) {
+                            val installed = withContext(Dispatchers.IO) {
+                                top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
                             }
-                        }
-                        _state.update {
-                            it.copy(
-                                tmallSyncDiag = TmallSyncDiagnostic(
-                                    source = "自动同步",
-                                    steps = steps,
-                                    guide = pull.guide,
-                                    succeeded = false,
-                                ),
-                            )
+                            val steps = buildList {
+                                add(stepInstalled(installed))
+                                if (pull.stage == PullFailureStage.READ_TIMEOUT) {
+                                    add(TmallSyncStep(2, "连接本地同步端口", false, "${pull.summary}（${pull.detail}）"))
+                                } else {
+                                    add(TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}"))
+                                    add(TmallSyncStep(3, "读取并解析 Cookie", false, "${pull.summary}（${pull.detail}）"))
+                                }
+                            }
+                            _state.update {
+                                it.copy(
+                                    tmallSyncDiag = TmallSyncDiagnostic(
+                                        source = "自动同步",
+                                        steps = steps,
+                                        guide = pull.guide,
+                                        succeeded = false,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-        if (_state.value.provider == WaterProvider.LIFE798 && token798.isNotBlank()) {
-            refresh()
-        }
-        refreshInstalledTmcampus()
-        if (_state.value.provider == WaterProvider.TMALL && !tmcampusCheckedOnce) {
-            checkTmcampusUpdate()
+            if (_state.value.provider == WaterProvider.LIFE798 && token798.isNotBlank()) {
+                refresh()
+            }
+            refreshInstalledTmcampus()
+            if (_state.value.provider == WaterProvider.TMALL && !tmcampusCheckedOnce) {
+                checkTmcampusUpdate()
+            }
         }
     }
 
@@ -565,7 +605,10 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         val updated = api.exportCookies()
         if (updated.isNotEmpty() && updated != voucherCookies) {
             voucherCookies = LinkedHashMap(updated)
-            runCatching { store.saveElemeVoucherSession(updated, voucherUserId) }
+            val uid = voucherUserId
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { store.saveElemeVoucherSession(updated, uid) }
+            }
         }
     }
 
@@ -663,7 +706,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) { api798.sendSms(s.phone, s.graphCode, key) }
             smsPhone = s.phone
             _state.update { it.copy(message = "短信已发送，请查收", error = false) }
-            countdown(60, sms = true)
+            countdownSms(60)
         }
     }
 
@@ -923,7 +966,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                     error = false,
                 )
             }
-            countdown(WaterStore.TMALL_COOLDOWN_SECONDS, sms = false)
+            countdownProvider(WaterProvider.TMALL, WaterStore.TMALL_COOLDOWN_SECONDS)
         }
     }
 
@@ -1095,15 +1138,27 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 error = false,
             )
         }
-        countdown(WaterStore.TMALL_COOLDOWN_SECONDS, sms = false)
+        countdownProvider(WaterProvider.TMALL, WaterStore.TMALL_COOLDOWN_SECONDS)
     }
 
     private suspend fun start798Device(id: String) {
         val currentToken = store.token798()
         if (currentToken.isBlank()) throw WaterSessionExpired()
-        val status = withContext(Dispatchers.IO) { runCatching { api798.status(currentToken, id) }.getOrNull() }
+        // 状态预检只用于给出更准确的提示；会话过期立即上抛，普通网络错误不阻止启动请求。
+        val status = withContext(Dispatchers.IO) {
+            try {
+                api798.status(currentToken, id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WaterSessionExpired) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
         if (status?.offline == true) throw IOException("设备当前不在线，请稍后再试")
         if (status?.disabled == true) throw IOException("设备已被禁用，请联系管理员")
+        if (status != null && !status.available) throw IOException("设备正在使用中，请稍后再试")
 
         store.markControlAttempt()
         try {
@@ -1121,14 +1176,16 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         _state.update { it.copy(lastQuickDevice = null, message = "设备已启动，请在饮水机上选择水温并接水", error = false) }
-        countdown(WaterStore.CONTROL_COOLDOWN_SECONDS, sms = false)
+        countdownProvider(WaterProvider.LIFE798, WaterStore.CONTROL_COOLDOWN_SECONDS)
     }
 
     private fun persistUpdatedTmallCookies(client: MtopClient) {
         val updated = client.export()
         if (updated != tmallCookies && !updated["cookie2"].isNullOrBlank()) {
             tmallCookies = LinkedHashMap(updated)
-            runCatching { store.saveTmallCookies(updated) }
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { store.saveTmallCookies(updated) }
+            }
         }
     }
 
@@ -1154,6 +1211,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(busy = true, processingDeviceId = deviceId, message = null, error = false, lastQuickDevice = null) }
         viewModelScope.launch {
             try {
+                hydrateJob.join()
                 action()
             } catch (e: CancellationException) {
                 throw e
@@ -1233,15 +1291,42 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         apkDownloader.resumePendingInstallIfPermitted(context)
     }
 
-    private fun countdown(seconds: Int, sms: Boolean) {
+    private fun countdownSms(seconds: Int) {
+        smsCooldownJob?.cancel()
         val deadline = SystemClock.elapsedRealtime() + seconds * 1000L
-        _state.update { if (sms) it.copy(smsSeconds = seconds) else it.copy(startSeconds = seconds) }
-        viewModelScope.launch {
+        _state.update { it.copy(smsSeconds = seconds) }
+        smsCooldownJob = viewModelScope.launch {
             do {
                 delay(1000)
                 val remaining = ((deadline - SystemClock.elapsedRealtime() + 999) / 1000).toInt().coerceAtLeast(0)
-                _state.update { if (sms) it.copy(smsSeconds = remaining) else it.copy(startSeconds = remaining) }
+                _state.update { it.copy(smsSeconds = remaining) }
             } while (remaining > 0)
+        }
+    }
+
+    private fun countdownProvider(provider: WaterProvider, seconds: Int) {
+        when (provider) {
+            WaterProvider.TMALL -> tmallCooldownJob?.cancel()
+            WaterProvider.LIFE798 -> life798CooldownJob?.cancel()
+        }
+        val deadline = SystemClock.elapsedRealtime() + seconds * 1000L
+        val setRemaining: (Int) -> Unit = { value ->
+            _state.update {
+                if (provider == WaterProvider.TMALL) it.copy(tmallStartSeconds = value)
+                else it.copy(life798StartSeconds = value)
+            }
+        }
+        setRemaining(seconds)
+        val job = viewModelScope.launch {
+            do {
+                delay(1000)
+                val remaining = ((deadline - SystemClock.elapsedRealtime() + 999) / 1000).toInt().coerceAtLeast(0)
+                setRemaining(remaining)
+            } while (remaining > 0)
+        }
+        when (provider) {
+            WaterProvider.TMALL -> tmallCooldownJob = job
+            WaterProvider.LIFE798 -> life798CooldownJob = job
         }
     }
 }

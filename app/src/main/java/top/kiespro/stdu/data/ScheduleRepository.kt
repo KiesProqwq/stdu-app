@@ -39,12 +39,14 @@ class ScheduleRepository(
      */
     suspend fun sync(
         requested: TermSpec? = null,
+        passwordOverride: String? = null,
         onLog: (String) -> Unit = {},
     ): SyncOutcome = withContext(Dispatchers.IO) {
         try {
             val s = settings.first()
             if (s.account.isBlank()) return@withContext SyncOutcome.Failure("尚未绑定账号")
-            val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+            val password = passwordOverride?.takeIf { it.isNotEmpty() }
+                ?: runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
             val savedCookies = runCatching { Crypto.decrypt(s.stduCookiesEnc) }.getOrNull().orEmpty()
             if (savedCookies.isNotBlank()) {
                 client.restoreCookiesIfNeeded(s.account, savedCookies)
@@ -66,7 +68,7 @@ class ScheduleRepository(
 
             var lastError = ""
             for (candidate in listOf(target)) {
-                val wantTermStart = requested == null && candidate == target
+                val wantTermStart = requested == null && candidate == target && !s.hasTermStartFor(target)
                 onLog("连接石铁大教务系统，获取 ${candidate.xnm}-${candidate.xnm + 1} 学年第 ${candidate.term} 学期课表…")
                 try {
                     val result = fetchMutex.withLock {
@@ -140,45 +142,55 @@ class ScheduleRepository(
         }
     }
 
-    /** 课程异动对比：按课名匹配，检测 新增 / 取消 / 调整（上课时间或教室变化） */
-    private fun diffSchedule(old: CachedSchedule, new: CachedSchedule, now: Long): List<CourseChange> {
-        fun key(c: CourseBlock) = Triple(c.dayOfWeek, c.startPeriod, c.endPeriod)
-        val oldByName = old.courses.groupBy { it.name }
-        val newByName = new.courses.groupBy { it.name }
-        val out = mutableListOf<CourseChange>()
-        fun dowName(d: Int) = "周${"一二三四五六日"[d - 1]}"
-        fun CourseBlock.slotDesc() = "${dowName(dayOfWeek)} $startPeriod-${endPeriod}节 · ${place.ifBlank { "待定" }}"
+    /** 课程异动对比：按课名匹配，精准定位实际变动的节次/教室 */
+    internal fun diffSchedule(old: CachedSchedule, new: CachedSchedule, now: Long): List<CourseChange> =
+        Companion.diffSchedule(old, new, now)
 
-        for ((name, newList) in newByName) {
-            val oldList = oldByName[name]
-            when {
-                oldList == null -> out += CourseChange(
-                    type = ChangeType.ADDED, course = name,
-                    detail = "新增 ${newList.minByOrNull { it.startPeriod }!!.slotDesc()}",
-                    detectedAt = now,
-                )
-                oldList.map { key(it) to it.place }.toSet() !=
-                    newList.map { key(it) to it.place }.toSet() -> {
-                    val o = oldList.minByOrNull { it.startPeriod }!!
-                    val n = newList.minByOrNull { it.startPeriod }!!
+    companion object {
+        internal fun diffSchedule(old: CachedSchedule, new: CachedSchedule, now: Long): List<CourseChange> {
+            fun slotSig(c: CourseBlock) = "${c.dayOfWeek}|${c.startPeriod}|${c.endPeriod}|${c.place}"
+            val oldByName = old.courses.groupBy { it.name }
+            val newByName = new.courses.groupBy { it.name }
+            val out = mutableListOf<CourseChange>()
+            fun dowName(d: Int) = "周${"一二三四五六日"[(d - 1).coerceIn(0, 6)]}"
+            fun CourseBlock.slotDesc() = "${dowName(dayOfWeek)} $startPeriod-${endPeriod}节 · ${place.ifBlank { "待定" }}"
+
+            for ((name, newList) in newByName) {
+                val oldList = oldByName[name]
+                when {
+                    oldList == null -> out += CourseChange(
+                        type = ChangeType.ADDED, course = name,
+                        detail = "新增 ${newList.minByOrNull { it.startPeriod }!!.slotDesc()}",
+                        detectedAt = now,
+                    )
+                    else -> {
+                        val oldSigs = oldList.associateBy(::slotSig)
+                        val newSigs = newList.associateBy(::slotSig)
+                        if (oldSigs.keys != newSigs.keys) {
+                            val removedSlot = oldList.firstOrNull { slotSig(it) !in newSigs }
+                                ?: oldList.minByOrNull { it.startPeriod }!!
+                            val addedSlot = newList.firstOrNull { slotSig(it) !in oldSigs }
+                                ?: newList.minByOrNull { it.startPeriod }!!
+                            out += CourseChange(
+                                type = ChangeType.CHANGED, course = name,
+                                detail = "${removedSlot.slotDesc()} → ${addedSlot.slotDesc()}",
+                                detectedAt = now,
+                            )
+                        }
+                    }
+                }
+            }
+            for ((name, oldList) in oldByName) {
+                if (name !in newByName) {
                     out += CourseChange(
-                        type = ChangeType.CHANGED, course = name,
-                        detail = "${o.slotDesc()} → ${n.slotDesc()}",
+                        type = ChangeType.REMOVED, course = name,
+                        detail = "取消 ${oldList.minByOrNull { it.startPeriod }!!.slotDesc()}",
                         detectedAt = now,
                     )
                 }
             }
+            val order = mapOf(ChangeType.CHANGED to 0, ChangeType.ADDED to 1, ChangeType.REMOVED to 2)
+            return out.sortedWith(compareBy({ order[it.type] ?: 3 }, { it.course }))
         }
-        for ((name, oldList) in oldByName) {
-            if (name !in newByName) {
-                out += CourseChange(
-                    type = ChangeType.REMOVED, course = name,
-                    detail = "取消 ${oldList.minByOrNull { it.startPeriod }!!.slotDesc()}",
-                    detectedAt = now,
-                )
-            }
-        }
-        val order = mapOf(ChangeType.CHANGED to 0, ChangeType.ADDED to 1, ChangeType.REMOVED to 2)
-        return out.sortedWith(compareBy({ order[it.type] ?: 3 }, { it.course }))
     }
 }

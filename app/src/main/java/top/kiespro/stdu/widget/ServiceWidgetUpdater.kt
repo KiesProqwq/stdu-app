@@ -11,6 +11,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import top.kiespro.stdu.R
 import top.kiespro.stdu.data.water.WaterStore
 import top.kiespro.stdu.widget.service.ServiceWidgetStore
@@ -40,15 +44,23 @@ data class ServiceWidgetVisual(
 )
 
 object ServiceWidgetUpdater {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun requestUpdateAll(context: Context) {
+        val app = context.applicationContext
+        scope.launch { runCatching { updateAll(app) } }
+    }
+
     fun service(context: Context, id: Int): WidgetService? {
         val cls = AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider?.className
         return if (cls == WaterControlWidgetProvider::class.java.name) WidgetService.WATER else null
     }
 
     fun updateAll(context: Context) {
-        val manager = AppWidgetManager.getInstance(context)
-        manager.getAppWidgetIds(ComponentName(context, WaterControlWidgetProvider::class.java))
-            .forEach { update(context, it) }
+        val manager = AppWidgetManager.getInstance(context) ?: return
+        val ids = manager.getAppWidgetIds(ComponentName(context, WaterControlWidgetProvider::class.java))
+        if (ids.isEmpty()) return
+        ids.forEach { update(context, it) }
     }
 
     fun update(context: Context, id: Int) {

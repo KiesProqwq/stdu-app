@@ -62,6 +62,7 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.launch
 import top.kiespro.stdu.ui.card.CampusCardViewModel
 import top.kiespro.stdu.ui.card.IdentityQrDialog
+import top.kiespro.stdu.ui.ekta.EktaViewModel
 import top.kiespro.stdu.ui.outing.OutingViewModel
 import top.kiespro.stdu.ui.glass.AppSprings
 import top.kiespro.stdu.ui.glass.DampedDragAnimation
@@ -129,6 +130,7 @@ fun MainScaffold(viewModel: MainViewModel) {
     val miscModel: MiscViewModel = viewModel()
     val cardModel: CampusCardViewModel = viewModel()
     val outingModel: OutingViewModel = viewModel()
+    val ektaModel: EktaViewModel = viewModel()
     val xuexitongModel: top.kiespro.stdu.ui.xuexitong.XuexitongViewModel = viewModel()
     val communityModel: top.kiespro.stdu.ui.community.CommunityViewModel = viewModel()
     top.kiespro.stdu.ui.xuexitong.XuexitongNotificationPermissionEffect(xuexitongModel)
@@ -143,17 +145,16 @@ fun MainScaffold(viewModel: MainViewModel) {
     var arrangeActive by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
-    val sheetBackdropScale by animateFloatAsState(
+    val sheetBackdropScaleState = animateFloatAsState(
         targetValue = if (showThemePicker) 0.985f else 1f,
         animationSpec = AppSprings.Sheet,
         label = "themeSheetBackdropScale",
     )
-    val sheetBackdropBlurDp by animateDpAsState(
+    val sheetBackdropBlurDpState = animateDpAsState(
         targetValue = if (showThemePicker) 10.dp else 0.dp,
         animationSpec = AppSprings.SheetDp,
         label = "themeSheetBackdropBlur",
     )
-    val sheetBackdropBlurPx = with(density) { sheetBackdropBlurDp.toPx() }
 
     Box(
         Modifier
@@ -164,10 +165,13 @@ fun MainScaffold(viewModel: MainViewModel) {
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = sheetBackdropScale
-                    scaleY = sheetBackdropScale
+                    val scale = sheetBackdropScaleState.value
+                    scaleX = scale
+                    scaleY = scale
                 }
-                .backdropBlurIfSupported(sheetBackdropBlurPx)
+                .backdropBlurIfSupported {
+                    with(density) { sheetBackdropBlurDpState.value.toPx() }
+                }
         ) {
             // 内容注册为玻璃折射源：底栏实时折射滚动的课程卡片
             Box(
@@ -190,7 +194,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                         ) {
                         when (tab) {
                             1 -> ServiceScreen(waterModel, laundryModel)
-                            2 -> MiscScreen(viewModel, miscModel, cardModel, outingModel)
+                            2 -> MiscScreen(viewModel, miscModel, cardModel, outingModel, ektaModel)
                             3 -> ProfileScreen(viewModel, waterModel, laundryModel, xuexitongModel, communityModel)
                             else -> ScheduleScreen(viewModel, xuexitongModel)
                         }
@@ -547,11 +551,13 @@ private fun GlassBottomBar(
                             shape = { Capsule() },
                             effects = {
                                 val progress = dampedDragAnimation.pressProgress
-                                lens(
-                                    10f.dp.toPx() * progress,
-                                    14f.dp.toPx() * progress,
-                                    chromaticAberration = true
-                                )
+                                if (progress > 0.001f) {
+                                    lens(
+                                        10f.dp.toPx() * progress,
+                                        14f.dp.toPx() * progress,
+                                        chromaticAberration = true
+                                    )
+                                }
                             },
                             highlight = {
                                 val progress = dampedDragAnimation.pressProgress

@@ -484,7 +484,7 @@ private fun TuitionCard(
         Spacer(Modifier.height(2.dp))
 
         // 每节课价值（大数字，金额固定琥珀）
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row {
             Text(
                 "%.1f".format(perLesson),
                 fontSize = 40.sp,
@@ -493,12 +493,13 @@ private fun TuitionCard(
                 lineHeight = 44.sp,
                 letterSpacing = (-0.5).sp,
                 style = NUM_STYLE,
+                modifier = Modifier.alignByBaseline(),
             )
             Text(
                 " 元 / 节",
                 fontSize = 13.sp,
                 color = TEXT_WEAK,
-                modifier = Modifier.padding(bottom = 7.dp),
+                modifier = Modifier.alignByBaseline(),
             )
         }
         Text(
@@ -1061,18 +1062,20 @@ private fun AdviceBlock(text: String) {
 private fun PrisonIndexCard(p: StatsCalculator.PrisonIndex) {
     val color = degreeColor(p.score)
     StatCard(Icons.Outlined.EventSeat, "课程坐牢指数", RED) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                "${p.score}",
-                fontSize = 46.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = color,
-                lineHeight = 48.sp,
-                letterSpacing = (-0.5).sp,
-                style = NUM_STYLE,
-            )
-            Text(" 分", fontSize = 13.sp, color = TEXT_WEAK, modifier = Modifier.padding(bottom = 8.dp))
-            Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.weight(1f)) {
+                Text(
+                    "${p.score}",
+                    fontSize = 46.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = color,
+                    lineHeight = 48.sp,
+                    letterSpacing = (-0.5).sp,
+                    style = NUM_STYLE,
+                    modifier = Modifier.alignByBaseline(),
+                )
+                Text(" 分", fontSize = 13.sp, color = TEXT_WEAK, modifier = Modifier.alignByBaseline())
+            }
             SoftPill(p.level, softOf(color), deepOf(color))
         }
         Spacer(Modifier.height(10.dp))

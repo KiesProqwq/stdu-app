@@ -835,17 +835,20 @@ private fun FoodWheelCanvas(
         shops.map { FoodWheelMath.formatSliceLabel(it.title, shops.size) }
     }
 
-    // 空闲时外圈微呼吸流光
-    val idleTransition = rememberInfiniteTransition(label = "wheelIdleGlow")
-    val idlePulse by idleTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "idlePulse",
-    )
+    // 仅在中奖瞬间做有限次庆贺脉冲，空闲静置时保持 0 帧重绘，避免 GPU 与外层 backdrop 持续空转
+    val wonPulseAnim = remember { Animatable(0f) }
+    LaunchedEffect(wonIndex, isSpinning) {
+        if (!isSpinning && wonIndex >= 0) {
+            wonPulseAnim.snapTo(0f)
+            repeat(3) {
+                wonPulseAnim.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+                wonPulseAnim.animateTo(0.25f, tween(420, easing = FastOutSlowInEasing))
+            }
+        } else {
+            wonPulseAnim.snapTo(0f)
+        }
+    }
+    val idlePulse = wonPulseAnim.value
 
     val textPaint = remember {
         Paint().apply {
@@ -1220,12 +1223,6 @@ private fun CenterSpinHubButton(
     speedRatio: Float,
     onClick: () -> Unit,
 ) {
-    val hubSpin by rememberInfiniteTransition(label = "hubSpin").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(720, easing = LinearEasing)),
-        label = "hubSpinAngle",
-    )
     Box(
         modifier = Modifier
             .offset(y = 6.dp)
@@ -1251,15 +1248,7 @@ private fun CenterSpinHubButton(
         contentAlignment = Alignment.Center,
     ) {
         if (isSpinning) {
-            Canvas(Modifier.fillMaxSize().padding(6.dp)) {
-                drawArc(
-                    color = Color.White.copy(alpha = 0.55f + speedRatio * 0.4f),
-                    startAngle = hubSpin,
-                    sweepAngle = 110f,
-                    useCenter = false,
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-                )
-            }
+            SpinningHubArc(speedRatio = speedRatio)
             Text(
                 text = "GO",
                 color = BrandOnColor,
@@ -1283,6 +1272,25 @@ private fun CenterSpinHubButton(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SpinningHubArc(speedRatio: Float) {
+    val hubSpin by rememberInfiniteTransition(label = "hubSpin").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(720, easing = LinearEasing)),
+        label = "hubSpinAngle",
+    )
+    Canvas(Modifier.fillMaxSize().padding(6.dp)) {
+        drawArc(
+            color = Color.White.copy(alpha = 0.55f + speedRatio * 0.4f),
+            startAngle = hubSpin,
+            sweepAngle = 110f,
+            useCenter = false,
+            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+        )
     }
 }
 

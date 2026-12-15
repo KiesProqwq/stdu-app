@@ -37,5 +37,28 @@ class ScheduleCacheTest {
         assertTrue(cache.save(current))
         assertEquals(legacy, cache.load(TermSpec(2025, 2)))
         assertEquals(current, cache.load())
+        // Re-open from disk to prove legacy single file was actually persisted into schedule_terms/.
+        val fresh = ScheduleCache(folder.root)
+        assertEquals(legacy, fresh.load(TermSpec(2025, 2)))
+        assertEquals(current, fresh.load())
+    }
+
+    @Test fun coldStartUsesFilenameRankCachesInMemoryAndClearsCleanly() {
+        val termsDir = File(folder.root, "schedule_terms").apply { mkdirs() }
+        // Older term with invalid JSON should not interfere with loading highest-ranked term.
+        File(termsDir, "2023_1.json").writeText("{broken")
+        val latest = schedule(2026, 2, "最新学期")
+        File(termsDir, "2026_2.json").writeText(Json.encodeToString(CachedSchedule.serializer(), latest))
+
+        val cache = ScheduleCache(folder.root)
+        assertEquals(latest, cache.load())
+        // Deleting backing file should still hit in-memory cache until clear() is called.
+        assertTrue(File(termsDir, "2026_2.json").delete())
+        assertEquals(latest, cache.load())
+        assertEquals(latest, cache.load(TermSpec(2026, 2)))
+
+        cache.clear()
+        assertNull(cache.load())
+        assertNull(cache.load(TermSpec(2026, 2)))
     }
 }

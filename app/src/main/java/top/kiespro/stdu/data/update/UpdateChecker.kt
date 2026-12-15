@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import top.kiespro.stdu.data.SharedHttpClient
 import java.io.IOException
 import java.net.IDN
 import java.util.concurrent.TimeUnit
@@ -56,7 +57,7 @@ class UpdateChecker(
     private val currentVersionCode: Int = 0,
 ) {
 
-    private val http = OkHttpClient.Builder()
+    private val http = SharedHttpClient.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)

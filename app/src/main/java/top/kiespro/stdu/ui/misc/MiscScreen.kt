@@ -1,25 +1,35 @@
 package top.kiespro.stdu.ui.misc
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.LocalActivity
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,21 +44,31 @@ import top.kiespro.stdu.ui.LocalOpenIdentityQr
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.card.CampusCardPanel
 import top.kiespro.stdu.ui.card.CampusCardViewModel
+import top.kiespro.stdu.ui.ekta.EktaPanel
+import top.kiespro.stdu.ui.ekta.EktaViewModel
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
 import top.kiespro.stdu.ui.navigation.LocalPageActive
 import top.kiespro.stdu.ui.navigation.PageStack
 import top.kiespro.stdu.ui.outing.OutingPanel
 import top.kiespro.stdu.ui.outing.OutingViewModel
 import top.kiespro.stdu.ui.profile.*
+import top.kiespro.stdu.ui.scanner.QrScannerContract
 import top.kiespro.stdu.ui.theme.InkDark
+import top.kiespro.stdu.ui.theme.InkMid
+import top.kiespro.stdu.ui.theme.SheetColor
 import top.kiespro.stdu.ui.theme.appBackground
 import java.net.URLEncoder
 import java.util.Locale
+
+internal object EktaDeepLink {
+    var pendingOpen by mutableStateOf(false)
+}
 
 internal enum class MiscPage(val title: String) {
     HOME("杂项"),
     EMPTY_CLASSROOM("空教室"),
     GRADES("成绩查询"),
+    EKTA("第二课堂"),
     LIBRARY("图书系统"),
     CAMPUS_CARD("校园卡"),
     OUTING("龙山外出登记"),
@@ -61,14 +81,22 @@ fun MiscScreen(
     miscViewModel: MiscViewModel,
     cardViewModel: CampusCardViewModel,
     outingViewModel: OutingViewModel,
+    ektaViewModel: EktaViewModel,
 ) {
     val mainState by mainViewModel.state.collectAsStateWithLifecycle()
     val miscState by miscViewModel.state.collectAsStateWithLifecycle()
     val cardState by cardViewModel.state.collectAsStateWithLifecycle()
     val outingState by outingViewModel.state.collectAsStateWithLifecycle()
+    val ektaState by ektaViewModel.state.collectAsStateWithLifecycle()
     val openIdentityQr = LocalOpenIdentityQr.current
     var showPortalVerify by rememberSaveable { mutableStateOf(false) }
     var xgxtVerifyUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var showEktaLogoutConfirm by rememberSaveable { mutableStateOf(false) }
+    val ektaQrLauncher = rememberLauncherForActivityResult(QrScannerContract()) { raw ->
+        if (!raw.isNullOrBlank()) {
+            ektaViewModel.handleQrScanResult(raw)
+        }
+    }
     val currentTerm = mainState.term ?: TermCalculator.autoTerm()
     val scheduleHasLongshan = mainState.schedule?.courses?.takeIf { it.isNotEmpty() }?.any { "龙山" in it.campus }
     val preferredCampusId = mainState.settings.effectiveCampusId(scheduleHasLongshan)
@@ -80,6 +108,7 @@ fun MiscScreen(
             currentWeek = mainState.week,
             preferredCampusId = preferredCampusId,
         )
+        ektaViewModel.refreshEntryMetaIfLoggedIn()
     }
 
     val pageStateHolder = rememberSaveableStateHolder()
@@ -87,6 +116,12 @@ fun MiscScreen(
     LaunchedEffect(preferredCampusId) {
         if (preferredCampusId != CAMPUS_LONGSHAN && MiscPage.FOOD_WHEEL.name in stack) {
             stack = stack.filterNot { it == MiscPage.FOOD_WHEEL.name }.ifEmpty { listOf(MiscPage.HOME.name) }
+        }
+    }
+    LaunchedEffect(EktaDeepLink.pendingOpen) {
+        if (EktaDeepLink.pendingOpen) {
+            EktaDeepLink.pendingOpen = false
+            if (stack.lastOrNull() != MiscPage.EKTA.name) stack = stack + MiscPage.EKTA.name
         }
     }
     fun go(next: MiscPage) {
@@ -116,7 +151,23 @@ fun MiscScreen(
                                     icon = Icons.Outlined.School,
                                     subtitle = "正方教务各学期成绩、绩点与加权均分",
                                     value = if (miscState.grades.isNotEmpty()) "${miscState.grades.size} 门" else null,
+                                    divider = true,
                                 ) { go(MiscPage.GRADES) }
+                                SettingsItem(
+                                    title = "第二课堂",
+                                    icon = Icons.Outlined.LocalActivity,
+                                    subtitle = "五育学时成绩单、活动报名、扫码签到、诚信申诉与奖励申报",
+                                    value = when {
+                                        ektaState.showNoticeRedDot && ektaState.serverUnreadNotices > 0 ->
+                                            "${ektaState.serverUnreadNotices} 条新通知"
+                                        ektaState.profile != null -> {
+                                            val h = "%.2f".format(Locale.US, ektaState.profile!!.hours).trimEnd('0').trimEnd('.')
+                                            "$h 学时"
+                                        }
+                                        ektaState.loggedIn -> "已登录"
+                                        else -> null
+                                    },
+                                ) { go(MiscPage.EKTA) }
                             }
                             if (preferredCampusId == CAMPUS_LONGSHAN) {
                                 SettingsSection("学工办事") {
@@ -215,6 +266,58 @@ fun MiscScreen(
                                 state = miscState,
                                 onRefresh = miscViewModel::refreshGrades,
                                 onSelectTerm = miscViewModel::selectGradeTerm,
+                            )
+                        }
+                    }
+
+                    MiscPage.EKTA -> {
+                        LaunchedEffect(Unit) {
+                            ektaViewModel.enter()
+                        }
+                        val launchEktaQr = {
+                            ektaQrLauncher.launch("对准第二课堂签到 / 签退二维码即可自动识别")
+                        }
+                        MiscSubPage(
+                            title = page.title,
+                            onBack = ::back,
+                            trailing = if (ektaState.loggedIn) {
+                                {
+                                    IconButton(
+                                        onClick = launchEktaQr,
+                                        enabled = !ektaState.qrSubmitting,
+                                    ) {
+                                        Icon(Icons.Outlined.QrCodeScanner, "扫码签到/签退", tint = InkDark, modifier = Modifier.size(22.dp))
+                                    }
+                                    IconButton(onClick = ektaViewModel::openNotices) {
+                                        Box {
+                                            Icon(Icons.Outlined.Notifications, "二课通知", tint = InkDark, modifier = Modifier.size(22.dp))
+                                            if (ektaState.showNoticeRedDot) {
+                                                Box(
+                                                    Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFFE53935)),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = ektaViewModel::refreshCurrentTab,
+                                        enabled = !ektaState.activeTabBusy,
+                                    ) {
+                                        Icon(Icons.Outlined.Refresh, "刷新第二课堂", tint = InkDark, modifier = Modifier.size(22.dp))
+                                    }
+                                    IconButton(onClick = { showEktaLogoutConfirm = true }) {
+                                        Icon(Icons.AutoMirrored.Outlined.Logout, "退出第二课堂", tint = InkDark, modifier = Modifier.size(22.dp))
+                                    }
+                                }
+                            } else null,
+                        ) {
+                            EktaPanel(
+                                state = ektaState,
+                                viewModel = ektaViewModel,
+                                onLaunchQrScan = launchEktaQr,
                             )
                         }
                     }
@@ -378,6 +481,27 @@ fun MiscScreen(
             onConfirmCookies = { cookies ->
                 mainViewModel.completeWebViewLogin(cookies, mainState.settings.baseUrl, syncAfter = false)
                     .onSuccess { outingViewModel.refreshAll() }
+            },
+        )
+    }
+    if (showEktaLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showEktaLogoutConfirm = false },
+            containerColor = SheetColor,
+            title = { Text("退出第二课堂", color = InkDark, fontWeight = FontWeight.Bold) },
+            text = { Text("仅清除本机保存的第二课堂登录凭据与缓存，不影响教务与学工账号。", color = InkMid) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showEktaLogoutConfirm = false
+                    ektaViewModel.logout()
+                }) {
+                    Text("确认退出", color = InkDark, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEktaLogoutConfirm = false }) {
+                    Text("取消", color = InkMid)
+                }
             },
         )
     }

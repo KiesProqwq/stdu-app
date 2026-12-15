@@ -117,3 +117,31 @@ fun Modifier.backdropBlurIfSupported(blurRadiusPx: Float): Modifier {
             .asComposeRenderEffect()
     }
 }
+
+/**
+ * 延迟读取动画半径的景深模糊：仅在 graphicsLayer 阶段读值并按 0.5px 步进复用 RenderEffect，
+ * 避免动画期间触发整棵主界面组合树每帧重组。
+ */
+fun Modifier.backdropBlurIfSupported(blurRadiusPxProvider: () -> Float): Modifier {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return this
+    var lastQuantized = -1
+    var cachedEffect: androidx.compose.ui.graphics.RenderEffect? = null
+    return this.graphicsLayer {
+        val raw = blurRadiusPxProvider()
+        if (raw <= 0.5f) {
+            renderEffect = null
+            lastQuantized = 0
+            cachedEffect = null
+        } else {
+            val q = (raw * 2f).toInt()
+            if (q != lastQuantized || cachedEffect == null) {
+                val radius = q / 2f
+                cachedEffect = RenderEffect
+                    .createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+                    .asComposeRenderEffect()
+                lastQuantized = q
+            }
+            renderEffect = cachedEffect
+        }
+    }
+}

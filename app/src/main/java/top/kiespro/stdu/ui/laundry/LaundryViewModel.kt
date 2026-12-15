@@ -9,6 +9,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.kiespro.stdu.data.laundry.*
 
 data class LaundryUiState(
@@ -52,21 +54,43 @@ data class LaundryUiState(
 }
 
 class LaundryViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = LaundryStore(app)
-    private val api = YiheLaundryApi()
+    private val store by lazy { LaundryStore(app) }
+    private val api by lazy { YiheLaundryApi() }
 
-    private val _state = MutableStateFlow(
-        LaundryUiState(
-            account = store.loadAccount(),
-            devices = store.loadDevices(),
-            noticeDismissed = store.isNoticeDismissed(),
-            loginPromptDismissed = store.isLoginPromptDismissed(),
-        ),
-    )
+    private val _state = MutableStateFlow(LaundryUiState())
     val state = _state.asStateFlow()
 
     private var smsTimerJob: Job? = null
     private var refreshJob: Job? = null
+
+    private val hydrateJob: Job = viewModelScope.launch {
+        val (acc, devs, noticeDismissed, loginDismissed) = withContext(Dispatchers.IO) {
+            listOf(
+                store.loadAccount(),
+                store.loadDevices(),
+                store.isNoticeDismissed(),
+                store.isLoginPromptDismissed(),
+            )
+        }
+        @Suppress("UNCHECKED_CAST")
+        val loadedAccount = acc as YiheAccount?
+        @Suppress("UNCHECKED_CAST")
+        val loadedDevices = devs as List<YiheDevice>
+        val loadedNotice = noticeDismissed as Boolean
+        val loadedLogin = loginDismissed as Boolean
+        _state.update { cur ->
+            cur.copy(
+                account = cur.account ?: loadedAccount,
+                devices = cur.devices.ifEmpty { loadedDevices },
+                noticeDismissed = cur.noticeDismissed || loadedNotice,
+                loginPromptDismissed = cur.loginPromptDismissed || loadedLogin,
+            )
+        }
+    }
+
+    private suspend fun persistAccount(account: YiheAccount) {
+        withContext(Dispatchers.IO) { store.saveAccount(account) }
+    }
 
     fun onPageResume() {
         refreshAll(silent = true)
@@ -95,6 +119,7 @@ class LaundryViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAll(silent: Boolean = false) {
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
+            hydrateJob.join()
             val snapshot = _state.value
             val devices = snapshot.devices
             val active = snapshot.activeDevice
@@ -124,7 +149,7 @@ class LaundryViewModel(app: Application) : AndroidViewModel(app) {
                     }
 
                     accDeferred?.await()?.onSuccess { freshAcc ->
-                        store.saveAccount(freshAcc)
+                        persistAccount(freshAcc)
                         _state.update { it.copy(account = freshAcc) }
                     }
 
@@ -191,7 +216,7 @@ class LaundryViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (acc != null) {
                 runCatching { api.queryAccountInfo(acc.phone, acc.ispId, acc.accId) }.onSuccess { fresh ->
-                    store.saveAccount(fresh)
+                    persistAccount(fresh)
                     _state.update { it.copy(account = fresh) }
                 }
             }
@@ -319,7 +344,7 @@ class LaundryViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val account = api.loginBySms(phone, code)
                 val hydrated = hydrateAfterLogin(account)
-                store.saveAccount(hydrated)
+                persistAccount(hydrated)
                 _state.update {
                     it.copy(
                         account = hydrated,
@@ -353,7 +378,7 @@ class LaundryViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val account = api.loginByPassword(phone, password)
                 val hydrated = hydrateAfterLogin(account)
-                store.saveAccount(hydrated)
+                persistAccount(hydrated)
                 _state.update {
                     it.copy(
                         account = hydrated,
@@ -407,9 +432,9 @@ class LaundryViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val targetIspId = device.ispId.takeIf { it > 0 } ?: YiheLaundryApi.DEFAULT_STDU_ISP_ID
                 var acc = if (currentAcc.ispId == 0) {
-                    api.bindIsp(currentAcc.phone, targetIspId, currentAcc.accId).also(store::saveAccount)
+                    api.bindIsp(currentAcc.phone, targetIspId, currentAcc.accId).also { persistAccount(it) }
                 } else {
-                    api.queryAccountInfo(currentAcc.phone, currentAcc.ispId, currentAcc.accId).also(store::saveAccount)
+                    api.queryAccountInfo(currentAcc.phone, currentAcc.ispId, currentAcc.accId).also { persistAccount(it) }
                 }
                 _state.update { it.copy(account = acc) }
 
@@ -477,7 +502,7 @@ class LaundryViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     acc = runCatching { api.queryAccountInfo(acc.phone, effectiveIspId, acc.accId) }
-                        .getOrDefault(acc).also(store::saveAccount)
+                        .getOrDefault(acc).also { persistAccount(it) }
                     _state.update {
                         it.copy(
                             account = acc,
@@ -491,7 +516,7 @@ class LaundryViewModel(app: Application) : AndroidViewModel(app) {
                 }
 
                 acc = runCatching { api.queryAccountInfo(acc.phone, effectiveIspId, acc.accId) }
-                    .getOrDefault(acc).also(store::saveAccount)
+                    .getOrDefault(acc).also { persistAccount(it) }
                 _state.update {
                     it.copy(
                         account = acc,

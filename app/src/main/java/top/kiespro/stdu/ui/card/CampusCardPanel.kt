@@ -256,13 +256,13 @@ private fun CardBalanceHero(
                     color = Color.White.copy(alpha = 0.78f),
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
+                Row {
                     Text(
                         "¥",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
-                        modifier = Modifier.padding(bottom = 4.dp, end = 2.dp),
+                        modifier = Modifier.alignByBaseline().padding(end = 2.dp),
                     )
                     Text(
                         balanceText,
@@ -270,6 +270,7 @@ private fun CardBalanceHero(
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         letterSpacing = (-0.5).sp,
+                        modifier = Modifier.alignByBaseline(),
                     )
                 }
                 if (syncLabel != null) {

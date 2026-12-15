@@ -41,7 +41,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -90,12 +93,16 @@ fun IdentityQrDialog(
 
     val profile = state.identityProfile
 
-    // 每 30 秒自动刷新一次离线二维码时间戳
-    LaunchedEffect(profile) {
+    // 前台可见时每 30 秒自动刷新一次离线二维码时间戳；切后台暂停，回到前台立即补刷
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(profile, lifecycleOwner) {
         if (profile == null) return@LaunchedEffect
-        while (true) {
-            delay(30_000L)
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             refreshTick = System.currentTimeMillis()
+            while (true) {
+                delay(30_000L)
+                refreshTick = System.currentTimeMillis()
+            }
         }
     }
 

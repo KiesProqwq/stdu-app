@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.*
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -63,7 +65,25 @@ import top.kiespro.stdu.ui.glass.AppSprings
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.glass.rememberAppHaptics
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/** 全应用共享的精选预设主题色（用于初次引导与外观调色板面板）。 */
+internal val PresetThemeSwatches: List<Pair<Int, String>> = listOf(
+    DEFAULT_THEME_SEED_ARGB to "经典铁大蓝",
+    0xFF0F6B75.toInt() to "碧海青",
+    0xFF2E7D32.toInt() to "松柏绿",
+    0xFFD96B27.toInt() to "落日橙",
+    0xFFEC7FA9.toInt() to "樱花粉",
+    0xFF6D4CBB.toInt() to "暮山紫",
+)
+
+private fun isCloseColorArgb(a: Int, b: Int, tolerance: Int = 2): Boolean {
+    val dr = abs(((a ushr 16) and 0xFF) - ((b ushr 16) and 0xFF))
+    val dg = abs(((a ushr 8) and 0xFF) - ((b ushr 8) and 0xFF))
+    val db = abs((a and 0xFF) - (b and 0xFF))
+    return dr <= tolerance && dg <= tolerance && db <= tolerance
+}
 
 private val HueSpectrumColors = listOf(
     Color(0xFFFF0000),
@@ -139,7 +159,7 @@ fun ThemePickerSheet(
     }
 
     val pickedArgb = hsvToArgb(hue, sat, value)
-    val isDefaultBlue = !useDynamicColor && pickedArgb == DEFAULT_THEME_SEED_ARGB
+    val isDefaultBlue = !useDynamicColor && isCloseColorArgb(pickedArgb, DEFAULT_THEME_SEED_ARGB)
 
     val groupedCardColor = if (isDark) {
         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -365,6 +385,31 @@ fun ThemePickerSheet(
                                     .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                // 精选预设主题色
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PresetThemeSwatches.forEach { (swatchArgb, label) ->
+                                        val isSwatchSelected = !useDynamicColor && isCloseColorArgb(pickedArgb, swatchArgb)
+                                        ThemeColorSwatchDot(
+                                            color = Color(swatchArgb),
+                                            label = label,
+                                            selected = isSwatchSelected,
+                                            onClick = {
+                                                focusManager.clearFocus()
+                                                val (h, s, v) = argbToHsv(swatchArgb)
+                                                if (s > 0.01f && v > 0.01f) hue = h
+                                                sat = s
+                                                value = v
+                                                hexInput = formatHexColor(swatchArgb).removePrefix("#")
+                                                onCommitColor(swatchArgb)
+                                            },
+                                        )
+                                    }
+                                }
+
                                 // 实时颜色预览 + Hex 色号输入 + 恢复默认按钮
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -616,7 +661,7 @@ private fun SaturationValueBoard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(168.dp)
+            .height(152.dp)
             .clip(shape)
             .border(0.75.dp, Hairline, shape)
             .pointerInput(Unit) {
@@ -847,6 +892,67 @@ internal fun ThemeModeSegmentedControl(
                         maxLines = 1,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ThemeColorSwatchDot(
+    color: Color,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val ringWidth by animateDpAsState(
+        targetValue = if (selected) 2.2.dp else 0.dp,
+        animationSpec = AppSprings.FluidDp,
+        label = "swatchRing",
+    )
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .semantics {
+                this.selected = selected
+                contentDescription = label
+            }
+            .liquidPress(
+                pressedScale = 0.88f,
+                haptic = HapticType.TICK,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .then(
+                if (ringWidth > 0.2.dp) {
+                    Modifier.border(ringWidth, color, CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(color)
+                .border(
+                    width = 0.6.dp,
+                    color = if (isDark) Color.White.copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.10f),
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = contrastOnColor(color),
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }

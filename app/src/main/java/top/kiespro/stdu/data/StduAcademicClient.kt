@@ -28,6 +28,12 @@ class StduAcademicClient(
 ) {
     private val sessions = ConcurrentHashMap<String, SessionBundle>()
 
+    /** 账号密码错误、触发验证码等认证拒绝：必须直接展示服务端原提示且禁止重复提交。 */
+    class AuthenticationException(message: String) : IOException(message)
+
+    /** 教务会话过期或被重定向回登录页：允许清理旧会话后自动重登一次。 */
+    class SessionExpiredException(message: String) : IOException(message)
+
     private data class SessionBundle(
         val client: OkHttpClient,
         val jar: InMemoryCookieJar,
@@ -102,7 +108,7 @@ class StduAcademicClient(
 
     /** 微信扫码第 2 步：长轮询扫码状态（408 等待 / 404 已扫码 / 405 已确认并带 wx_code / 402 过期 / 403 取消）。 */
     fun pollWeChatQr(uuid: String, lastCode: Int = 0): WeChatPollResult {
-        val pollClient = (clientBuilder?.invoke() ?: OkHttpClient.Builder())
+        val pollClient = (clientBuilder?.invoke() ?: SharedHttpClient.newBuilder())
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(35, TimeUnit.SECONDS)
             .callTimeout(40, TimeUnit.SECONDS)
@@ -258,7 +264,7 @@ class StduAcademicClient(
                 .build()
             val resp = httpPost(http, "$base/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005", form, ajax = true)
             val trimmed = resp.body.trimStart()
-            if (!trimmed.startsWith("{")) throw IOException("教务会话已失效")
+            if (!trimmed.startsWith("{")) throw SessionExpiredException("教务会话已失效")
             parseGrades(JSONObject(trimmed))
         }
     }
@@ -284,7 +290,7 @@ class StduAcademicClient(
                 .build()
             val resp = httpPost(http, "$base/cdjy/cdjy_cxXqjc.html?gnmkdm=N2155", form, ajax = true)
             val trimmed = resp.body.trimStart()
-            if (!trimmed.startsWith("{")) throw IOException("教务会话已失效")
+            if (!trimmed.startsWith("{")) throw SessionExpiredException("教务会话已失效")
             parseCampusClassroomMeta(campusId, JSONObject(trimmed))
         }
     }
@@ -330,7 +336,7 @@ class StduAcademicClient(
                 .build()
             val resp = httpPost(http, "$base/cdjy/cdjy_cxKxcdlb.html?doType=query&gnmkdm=N2155", form, ajax = true)
             val trimmed = resp.body.trimStart()
-            if (!trimmed.startsWith("{")) throw IOException("教务会话已失效")
+            if (!trimmed.startsWith("{")) throw SessionExpiredException("教务会话已失效")
             parseEmptyClassrooms(JSONObject(trimmed))
         }
     }
@@ -345,10 +351,12 @@ class StduAcademicClient(
         if (existing != null) {
             return try {
                 block(existing.client)
-            } catch (firstErr: Throwable) {
+            } catch (authErr: AuthenticationException) {
+                throw authErr
+            } catch (expired: SessionExpiredException) {
                 invalidateSession(account)
                 if (password.isBlank()) {
-                    throw IOException("当前扫码/网页登录态已过期，请重新登录（${firstErr.message ?: "会话失效"}）")
+                    throw IOException("当前扫码/网页登录态已过期，请重新登录（${expired.message ?: "会话失效"}）")
                 }
                 val fresh = loginAndStore(account, password, base)
                 block(fresh.client)
@@ -370,7 +378,7 @@ class StduAcademicClient(
 
     private fun newSessionBundle(): SessionBundle {
         val jar = InMemoryCookieJar()
-        val client = (clientBuilder?.invoke() ?: OkHttpClient.Builder())
+        val client = (clientBuilder?.invoke() ?: SharedHttpClient.newBuilder())
             .cookieJar(jar)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -393,12 +401,10 @@ class StduAcademicClient(
                     return
                 }
                 null
+            } catch (e: AuthenticationException) {
+                // 账号密码错误 / 触发验证码等认证拒绝直接抛出，绝不回退二次提交
+                throw e
             } catch (e: Throwable) {
-                // 账号密码错误 / 触发验证码直接抛出，不再无意义回退
-                val msg = e.message.orEmpty()
-                if (msg.contains("密码") || msg.contains("账号") || msg.contains("验证码") || msg.contains("锁定")) {
-                    throw e
-                }
                 e
             }
             // 回退到 $base/xtgl/login_slogin.html（覆盖校园网内直出正方登录表单的场景）
@@ -566,11 +572,20 @@ class StduAcademicClient(
             .build()
         val resp = httpPost(http, "$base/xtgl/login_slogin.html?time=$now", form)
         val html = resp.body
+        val tip = extractZfsoftError(html)
+        if (tip.isNotBlank()) {
+            throw AuthenticationException(tip)
+        }
+        val stillOnLoginPage = (resp.finalUrl.encodedPath.contains("login_slogin", ignoreCase = true) ||
+            extractAttr(html, CSRF_REGEX) != null) &&
+            html.contains("name=\"yhm\"", ignoreCase = true)
+        if (stillOnLoginPage && !html.contains("index_initMenu") && !html.contains("退出")) {
+            throw AuthenticationException("教务系统登录失败，请检查账号和密码")
+        }
         if (html.contains("value=\"$account\"") || html.contains("index_initMenu") || html.contains("退出")) {
             return
         }
-        val tip = extractZfsoftError(html)
-        throw IOException(tip.ifBlank { "教务系统登录失败，请检查账号和密码" })
+        throw AuthenticationException("教务系统登录失败，请检查账号和密码")
     }
 
     private fun postScheduleJson(http: OkHttpClient, base: String, year: Int, term: Int): JSONObject {
@@ -583,7 +598,7 @@ class StduAcademicClient(
         val resp = httpPost(http, "$base/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151", form, ajax = true)
         val trimmed = resp.body.trimStart()
         if (!trimmed.startsWith("{")) {
-            throw IOException("教务会话已失效")
+            throw SessionExpiredException("教务会话已失效")
         }
         return JSONObject(trimmed)
     }
@@ -818,6 +833,9 @@ class StduAcademicClient(
         internal fun execute(http: OkHttpClient, req: Request): HttpResult {
             http.newCall(req).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
+                if (resp.code == 401) {
+                    throw SessionExpiredException("教务会话已失效（HTTP 401）")
+                }
                 if (resp.code == 483 || resp.code == 403) {
                     if (body.contains("wengine-auth-failed", ignoreCase = true) || body.contains("访问策略禁止")) {
                         throw IOException("校园网关拒绝了当前 IP（403），请关闭影响校园域名的代理或切换至校园网后重试")
@@ -845,7 +863,7 @@ class StduAcademicClient(
                 ?: throw IOException("统一身份认证地址解析失败")
             val kaptchaStatus = httpGet(http, kaptchaUrl.toString()).body.trim().lowercase()
             if (kaptchaStatus == "true") {
-                throw IOException("统一身份认证当前触发了验证码，请先在浏览器完成一次登录后重试")
+                throw AuthenticationException("统一身份认证当前触发了验证码，请先在浏览器完成一次登录后重试")
             }
 
             val pubKeyUrl = casUrl.resolve("v2/getPubKey")
@@ -877,7 +895,7 @@ class StduAcademicClient(
                 postResp.finalUrl.encodedPath.contains("/cas/login")
             ) {
                 val err = extractCasError(postResp.body)
-                throw IOException(err.ifBlank { "统一身份认证登录失败，请检查学号或密码" })
+                throw AuthenticationException(err.ifBlank { "统一身份认证登录失败，请检查学号或密码" })
             }
             return postResp
         }
@@ -920,20 +938,34 @@ class StduAcademicClient(
         private fun extractAttr(html: String, regex: Regex): String? =
             regex.find(html)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
 
-        private fun extractCasError(html: String): String {
+        private fun cleanHtmlText(inner: String): String = inner
+            .replace(Regex("<[^>]+>"), " ")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+
+        internal fun extractCasError(html: String): String {
             for (id in listOf("errormsg", "msg")) {
-                val m = Regex("""id=["']$id["'][^>]*>(.*?)</(?:p|span|div)>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-                    .find(html) ?: continue
-                val text = m.groupValues[1].replace(Regex("<[^>]+>"), " ").replace(Regex("""\s+"""), " ").trim()
+                val m = Regex(
+                    """<([a-z0-9]+)\b[^>]*\bid\s*=\s*["']$id["'][^>]*>(.*?)</\1>""",
+                    setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+                ).find(html) ?: continue
+                val text = cleanHtmlText(m.groupValues[2])
                 if (text.isNotBlank()) return text
             }
             return ""
         }
 
-        private fun extractZfsoftError(html: String): String {
-            val m = Regex("""id=["']tips["'][^>]*>(.*?)</""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(html)
-                ?: return ""
-            return m.groupValues[1].replace(Regex("<[^>]+>"), " ").replace(Regex("""\s+"""), " ").trim()
+        internal fun extractZfsoftError(html: String): String {
+            val m = Regex(
+                """<([a-z0-9]+)\b[^>]*\bid\s*=\s*["']tips["'][^>]*>(.*?)</\1>""",
+                setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+            ).find(html) ?: return ""
+            return cleanHtmlText(m.groupValues[2])
         }
 
         internal fun parseTermStart(html: String, year: Int, term: Int): String {
@@ -1045,45 +1077,77 @@ class StduAcademicClient(
             return Base64.getEncoder().encodeToString(encrypted)
         }
 
-        internal fun parseSchedule(root: JSONObject, account: String, year: Int, term: Int): CachedSchedule {
-            val xsxx = root.optJSONObject("xsxx") ?: JSONObject()
-            val kbList = root.optJSONArray("kbList") ?: JSONArray()
-
-            val rawBlocks = buildList {
-                for (i in 0 until kbList.length()) {
-                    val item = kbList.optJSONObject(i) ?: continue
-                    val name = item.optString("kcmc").trim()
-                    if (name.isBlank()) continue
-                    val day = item.optString("xqj").toIntOrNull() ?: item.optInt("xqj", -1)
-                    if (day !in 1..7) continue
-                    val weeksText = item.optString("zcd")
-                    val weeks = parseWeeks(weeksText)
-                    if (weeks.isEmpty()) continue
-                    val (start, end) = parseSection(item.optString("jcs").ifBlank { item.optString("jc") }.ifBlank { "1" })
-                    add(
-                        CourseBlock(
-                            name = name,
-                            place = item.optString("cdmc"),
-                            teacher = item.optString("xm"),
-                            campus = item.optString("xqmc"),
-                            dayOfWeek = day,
-                            startPeriod = start,
-                            endPeriod = end,
-                            weeks = weeks,
-                            weeksText = weeksText,
-                        )
-                    )
+        private fun flattenKbItems(array: JSONArray?, out: MutableList<JSONObject>) {
+            if (array == null) return
+            for (i in 0 until array.length()) {
+                when (val item = array.opt(i)) {
+                    is JSONObject -> out.add(item)
+                    is JSONArray -> flattenKbItems(item, out)
                 }
             }
+        }
 
-            // 同课程同时段条目合并周次
-            val merged = LinkedHashMap<String, CourseBlock>()
-            for (b in rawBlocks) {
-                val key = "${b.name}|${b.dayOfWeek}|${b.startPeriod}|${b.endPeriod}|${b.place}|${b.teacher}"
-                val prev = merged[key]
-                merged[key] = if (prev == null) b else prev.copy(
-                    weeks = (prev.weeks + b.weeks).distinct().sorted(),
-                )
+        internal fun parseSchedule(root: JSONObject, account: String, year: Int, term: Int): CachedSchedule {
+            val xsxx = root.optJSONObject("xsxx") ?: JSONObject()
+            val kbItems = ArrayList<JSONObject>()
+            flattenKbItems(root.optJSONArray("kbList"), kbItems)
+
+            val merged = LinkedHashMap<String, CourseBlock>(kbItems.size.coerceAtLeast(8))
+            for (item in kbItems) {
+                val name = item.optString("kcmc").trim()
+                if (name.isBlank()) continue
+                val day = item.optString("xqj").toIntOrNull() ?: item.optInt("xqj", -1)
+                if (day !in 1..7) continue
+                val weeksText = item.optString("zcd").trim()
+                val weeks = parseWeeks(weeksText)
+                if (weeks.isEmpty()) continue
+                val rawSection = item.optString("jcs").trim().ifBlank { item.optString("jc").trim() }
+                val sections = parseSections(rawSection)
+                if (sections.isEmpty()) continue
+
+                val place = item.optString("cdmc").trim()
+                val teacher = item.optString("xm").trim()
+                val campus = item.optString("xqmc").trim()
+                val jxbmc = item.optString("jxbmc").trim()
+                val cxbj = item.optString("cxbj").trim()
+                val kcxz = item.optString("kcxzmc").trim().ifBlank { item.optString("kcxz").trim() }
+                val isRetake = (cxbj == "1") || ("重修" in cxbj) || ("重修" in kcxz) || ("重修" in jxbmc)
+                val className = if (isRetake && "重修" !in jxbmc) {
+                    if (jxbmc.isNotEmpty()) "$jxbmc 重修" else "重修"
+                } else {
+                    jxbmc
+                }
+
+                for ((start, end) in sections) {
+                    val b = CourseBlock(
+                        name = name,
+                        place = place,
+                        teacher = teacher,
+                        campus = campus,
+                        dayOfWeek = day,
+                        startPeriod = start,
+                        endPeriod = end,
+                        weeks = weeks,
+                        weeksText = weeksText,
+                        className = className,
+                    )
+                    // 同课程、同教学班、同时段条目合并周次与 weeksText；不同教学班或重修课保留独立条目
+                    val key = "${b.name}|${b.dayOfWeek}|${b.startPeriod}|${b.endPeriod}|${b.place}|${b.teacher}|${b.className}"
+                    val prev = merged[key]
+                    merged[key] = if (prev == null) {
+                        b
+                    } else {
+                        val combinedText = when {
+                            prev.weeksText.isBlank() -> b.weeksText
+                            b.weeksText.isBlank() || prev.weeksText == b.weeksText -> prev.weeksText
+                            else -> "${prev.weeksText} ${b.weeksText}"
+                        }
+                        prev.copy(
+                            weeks = (prev.weeks + b.weeks).distinct().sorted(),
+                            weeksText = combinedText,
+                        )
+                    }
+                }
             }
 
             val student = StudentInfo(
@@ -1099,7 +1163,7 @@ class StduAcademicClient(
                 term = term,
                 fetchedAt = System.currentTimeMillis(),
                 student = student,
-                courses = merged.values.sortedWith(compareBy({ it.dayOfWeek }, { it.startPeriod })),
+                courses = merged.values.sortedWith(compareBy({ it.dayOfWeek }, { it.startPeriod }, { it.endPeriod }, { it.name })),
             )
         }
 
@@ -1248,14 +1312,18 @@ class StduAcademicClient(
             return out.sortedWith(compareBy<EmptyClassroom> { it.building }.thenBy { it.name })
         }
 
-        internal fun parseSection(section: String): Pair<Int, Int> {
-            val first = section.split(",", "，").firstOrNull { it.isNotBlank() } ?: "1"
-            val nums = Regex("""\d+""").findAll(first).mapNotNull { it.value.toIntOrNull() }.toList()
-            return when {
-                nums.isEmpty() -> 1 to 1
-                nums.size == 1 -> nums[0] to nums[0]
-                else -> minOf(nums[0], nums[1]) to maxOf(nums[0], nums[1])
+        /** "1-2" -> [(1,2)]；"3" -> [(3,3)]；"1-2,5-6" -> [(1,2), (5,6)]；"1-2-3" -> [(1,3)] */
+        internal fun parseSections(section: String?): List<Pair<Int, Int>> {
+            val text = section?.trim().orEmpty()
+            if (text.isEmpty()) return emptyList()
+            val numRegex = Regex("""\d+""")
+            val out = ArrayList<Pair<Int, Int>>(2)
+            for (part in text.split(',', '，', ';', '；', '、')) {
+                val nums = numRegex.findAll(part).mapNotNull { it.value.toIntOrNull() }.filter { it > 0 }.toList()
+                if (nums.isEmpty()) continue
+                out.add(nums.min() to nums.max())
             }
+            return out
         }
     }
 }

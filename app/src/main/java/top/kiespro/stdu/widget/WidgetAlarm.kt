@@ -5,12 +5,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import java.time.Instant
+import java.time.ZoneId
 
 /**
- * 分钟级刷新调度：
- * - 有同日倒计时/上课中 → 每分钟对齐刷新（倒计时文案随真实时间变化）
- * - 其余状态（明天/假期/无数据）→ 只在次日 00:00:30 翻转状态
- * 精确闹钟权限不可用时自动退化为非精确（桌面 Widget 分钟级足够）。
+ * 桌面 Widget 刷新调度：
+ * - 统一采用非唤醒 [AlarmManager.RTC]，绝不在息屏/Doze 休眠期强拉 CPU；
+ * - 上课中/临近上课 → 对齐到下一个整分钟；
+ * - 其余活跃倒计时/课间 → 按建议间隔（5/15 分钟）；
+ * - 当天结束/今天无课/假期/无数据 → 仅对齐次日 00:00:30 翻转，避免夜间周期唤醒。
  */
 object WidgetAlarm {
 
@@ -22,20 +25,44 @@ object WidgetAlarm {
         val pi = pendingIntent(context)
         am.cancel(pi)
 
-        // 按状态分档：上课中/临近上课 → 分钟级；当天倒计时中 → 数分钟；
-        // 其余静态状态（明天/假期/无数据）→ 30 分钟兜底（覆盖深浅切换、跨天、天气过期）
-        val minutes = snap.status.refreshMinutes.coerceIn(1, 30)
-        val target = System.currentTimeMillis() + minutes * 60_000L
+        val target = computeNextTriggerAt(System.currentTimeMillis(), snap.status)
         try {
             val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
             if (exactAllowed) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pi)
+                am.setExact(AlarmManager.RTC, target, pi)
             } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pi)
+                am.set(AlarmManager.RTC, target, pi)
             }
-        } catch (e: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pi)
+        } catch (_: SecurityException) {
+            am.set(AlarmManager.RTC, target, pi)
         }
+    }
+
+    internal fun computeNextTriggerAt(
+        nowMillis: Long,
+        status: WidgetStatus,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val isStatic = status.kind == WidgetStatus.Kind.DAY_OVER ||
+            status.kind == WidgetStatus.Kind.NO_TODAY ||
+            status.kind == WidgetStatus.Kind.VACATION ||
+            status.kind == WidgetStatus.Kind.NO_DATA
+        if (isStatic) {
+            val nextMidnight = Instant.ofEpochMilli(nowMillis)
+                .atZone(zone)
+                .toLocalDate()
+                .plusDays(1)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli()
+            return nextMidnight + 30_000L
+        }
+        val minutes = status.refreshMinutes.coerceIn(1, 30)
+        if (minutes == 1) {
+            // 对齐到下一个整分钟 + 1 秒，确保倒计时按真实分钟切换且不过早触发
+            return (nowMillis / 60_000L + 1L) * 60_000L + 1_000L
+        }
+        return nowMillis + minutes * 60_000L
     }
 
     fun cancel(context: Context) {

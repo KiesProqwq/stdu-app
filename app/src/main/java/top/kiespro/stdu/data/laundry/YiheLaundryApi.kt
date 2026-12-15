@@ -7,6 +7,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import top.kiespro.stdu.data.SharedHttpClient
 import java.io.IOException
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -314,7 +315,7 @@ class YiheLaundryApi(
         private val DEV_MAC_REGEX = Regex("(?i)(?:^|[?&]name=|\\b)(YH[A-Z0-9]{6,20})(?:$|[&#\\s])")
         private val PHONE_REGEX = Regex("^1[3-9]\\d{9}$")
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultClient(): OkHttpClient = SharedHttpClient.newBuilder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

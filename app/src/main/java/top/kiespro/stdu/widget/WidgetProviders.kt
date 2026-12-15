@@ -5,9 +5,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /**
  * 桌面 Widget Provider 基类。
@@ -16,7 +13,7 @@ import kotlinx.coroutines.launch
 abstract class BaseWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        refreshInBackground(context)
+        refreshInBackground(context, fromAlarm = false)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -25,34 +22,30 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: android.os.Bundle,
     ) {
-        refreshInBackground(context)
+        refreshInBackground(context, fromAlarm = false)
     }
 
     override fun onEnabled(context: Context) {
-        refreshInBackground(context)
+        refreshInBackground(context, fromAlarm = false)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == WidgetAlarm.ACTION_TICK) {
-            refreshInBackground(context)
+            refreshInBackground(context, fromAlarm = true)
         } else {
             super.onReceive(context, intent)
         }
     }
 
     override fun onDisabled(context: Context) {
-        WidgetAlarm.cancel(context)
+        if (!anyBound(context)) {
+            WidgetAlarm.cancel(context)
+        }
     }
 
-    private fun refreshInBackground(context: Context) {
+    private fun refreshInBackground(context: Context, fromAlarm: Boolean) {
         val result = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                WidgetUpdater.updateAll(context.applicationContext)
-            } finally {
-                result.finish()
-            }
-        }
+        WidgetUpdater.launchForReceiver(context.applicationContext, fromAlarm, result)
     }
 
     companion object {

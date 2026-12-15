@@ -7,7 +7,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sync
@@ -19,16 +22,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.kiespro.stdu.BuildConfig
 import top.kiespro.stdu.R
 import top.kiespro.stdu.data.laundry.YiheLaundryApi
+import top.kiespro.stdu.data.update.ChangelogEntry
+import top.kiespro.stdu.data.update.ChangelogParser
 import top.kiespro.stdu.ui.MainUiState
 import top.kiespro.stdu.ui.MainViewModel
+import top.kiespro.stdu.ui.glass.HapticType
+import top.kiespro.stdu.ui.glass.liquidPress
+import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.laundry.LaundryExternalLauncher
 import top.kiespro.stdu.ui.laundry.LaundryLoginCard
 import top.kiespro.stdu.ui.laundry.LaundryUiState
@@ -150,6 +162,7 @@ private fun ServiceAccountDetails(account: String, busy: Boolean, name: String, 
 
 @Composable
 internal fun AboutPage(
+    openChangelog: () -> Unit,
     openLicenses: () -> Unit,
     state: MainUiState,
     onCheckUpdate: () -> Unit,
@@ -189,8 +202,274 @@ internal fun AboutPage(
             }
         },
     )
-    SettingsSection { SettingsItem("开源许可", Icons.Outlined.Description, onClick = openLicenses) }
+    SettingsSection {
+        SettingsItem(
+            title = "更新日志",
+            icon = Icons.Outlined.History,
+            subtitle = "查看每次版本具体更新内容",
+            value = "v${BuildConfig.VERSION_NAME}",
+            divider = true,
+            onClick = openChangelog,
+        )
+        SettingsItem("开源许可", Icons.Outlined.Description, onClick = openLicenses)
+    }
     SettingsHint("课表数据来自石家庄铁道大学新版正方教务系统。教务凭据仅保存在本机，课表同步直连学校；校园服务模块预留后续适配。")
+}
+
+/**
+ * 每次更新后首次打开 App 时在「我的」页名字卡与「课程与同步」之间展示的更新日志提示条。
+ */
+@Composable
+internal fun UpdateLogPromptBanner(
+    versionName: String,
+    summary: String,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptics = rememberAppHaptics()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(BrandGreenSoft)
+            .liquidPress(
+                pressedScale = 0.985f,
+                pressedAlpha = 0.92f,
+                haptic = HapticType.TAP,
+                onClick = onOpen,
+            )
+            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(BrandGreen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.NewReleases,
+                contentDescription = null,
+                tint = BrandOnColor,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "已更新至 v$versionName",
+                    color = InkDark,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "更新日志",
+                    color = BrandAccentText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(CardWhite.copy(alpha = 0.78f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            Text(
+                text = summary,
+                color = InkMid,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Text(
+                text = "查看每次更新具体内容 ›",
+                color = BrandAccentText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 5.dp),
+            )
+        }
+        IconButton(
+            onClick = {
+                haptics.tap()
+                onDismiss()
+            },
+            modifier = Modifier.size(32.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "关闭更新日志提示",
+                tint = InkGray,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ChangelogPage(
+    model: ProfileInfoViewModel,
+    seenBeforeVersionCode: Int,
+) {
+    val state by model.changelog.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { model.loadChangelog() }
+    if (state.loading) LoadingHint("正在读取更新日志…")
+    state.error?.let {
+        SettingsHint(it, error = true)
+        TextButton(onClick = model::loadChangelog) { Text("重试") }
+    }
+    if (!state.loading && state.error == null && state.entries.isEmpty()) {
+        SettingsHint("暂无更新日志记录")
+    }
+    state.entries.forEach { entry ->
+        val isCurrent = entry.versionCode == BuildConfig.VERSION_CODE ||
+            (BuildConfig.VERSION_CODE == 0 && entry.version == BuildConfig.VERSION_NAME)
+        val isNewlyUpdated = ChangelogParser.isEntryNewlyUpdated(
+            entry = entry,
+            entries = state.entries,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            seenBeforeVersionCode = seenBeforeVersionCode,
+        )
+        ChangelogEntryCard(
+            entry = entry,
+            isCurrent = isCurrent,
+            isNewlyUpdated = isNewlyUpdated,
+        )
+    }
+    if (state.entries.isNotEmpty()) {
+        SettingsHint("可随时在「我的 → 关于 → 更新日志」中查看当前及历次版本更新记录")
+    }
+}
+
+@Composable
+private fun ChangelogEntryCard(
+    entry: ChangelogEntry,
+    isCurrent: Boolean,
+    isNewlyUpdated: Boolean,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(CardWhite)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "v${entry.version}",
+                    color = InkDark,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                when {
+                    isNewlyUpdated && isCurrent -> Text(
+                        text = "本次更新",
+                        color = BrandOnColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(BrandGreen)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                    isNewlyUpdated -> Text(
+                        text = "新更新",
+                        color = BrandOnColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(BrandGreen)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                    isCurrent -> Text(
+                        text = "当前版本",
+                        color = BrandAccentText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(BrandGreenSoft)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            if (entry.date.isNotBlank()) {
+                Text(
+                    text = entry.date,
+                    color = InkGray,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+        HorizontalDivider(thickness = 0.5.dp, color = Hairline)
+        entry.sections.forEach { section ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (section.heading.isNotBlank()) {
+                    val isFeature = "新增" in section.heading
+                    Text(
+                        text = section.heading,
+                        color = if (isFeature) BrandAccentText else InkMid,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isFeature) BrandGreenSoft else SageBg)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+                section.items.forEach { bullet ->
+                    val dotColor = if ("新增" in section.heading) BrandIcon else InkGray
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "•",
+                            color = dotColor,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = buildAnnotatedString {
+                                if (bullet.lead.isNotBlank()) {
+                                    withStyle(SpanStyle(color = InkDark, fontWeight = FontWeight.SemiBold)) {
+                                        append(bullet.lead)
+                                        if (bullet.body.isNotBlank()) append("：")
+                                    }
+                                }
+                                append(bullet.body)
+                            },
+                            color = InkMid,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

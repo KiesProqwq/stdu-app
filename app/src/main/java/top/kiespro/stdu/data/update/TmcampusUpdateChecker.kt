@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import top.kiespro.stdu.data.SharedHttpClient
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -65,7 +66,7 @@ class TmcampusUpdateChecker(
     private val owner: String = UpdateChecker.DEFAULT_OWNER,
     private val repo: String = UpdateChecker.DEFAULT_REPO,
 ) {
-    private val http = OkHttpClient.Builder()
+    private val http = SharedHttpClient.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)

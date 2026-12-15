@@ -6,6 +6,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import top.kiespro.stdu.BuildConfig
+import top.kiespro.stdu.data.SharedHttpClient
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -23,7 +24,7 @@ class WaterApiException(message: String, val code: Int) : IOException(message)
 class Life798WaterApi(
     private val gateway: String = BuildConfig.WATER_API_GATEWAY,
     private val cid: String = BuildConfig.WATER_API_CID,
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = SharedHttpClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
@@ -48,27 +49,29 @@ class Life798WaterApi(
     }
 
     private fun json(path: String, token: String = "", body: JSONObject? = null, app: Boolean = true): JSONObject {
-        client.newCall(request(path, token, body, app)).execute().use { response ->
-            if (response.code == 401) throw WaterSessionExpired()
-            if (!response.isSuccessful) throw IOException("服务暂时不可用（${response.code}）")
-            val result = JSONObject(response.body?.string() ?: throw IOException("服务返回为空"))
-            val code = result.optInt("code", Int.MIN_VALUE)
-            if (code == -99) throw WaterSessionExpired()
-            if (code == -21) throw WaterSessionExpired("设备登录未被接受，请重新登录")
-            if (code != 0) throw WaterApiException(
-                when (code) {
-                    -88 -> "请先在慧生活798完成代扣签约"
-                    -87 -> "代扣签约已过期，请在慧生活798重新签约"
-                    -52 -> "账户欠费，请充值后使用"
-                    -20 -> "请先在慧生活798绑定一卡通账户"
-                    -19 -> "设备准备中，请稍后再试"
-                    -82 -> "请先在慧生活798完成支付"
-                    else -> result.optString("msg").ifBlank { "请求失败（$code）" }
-                },
-                code,
-            )
-            return result
-        }
+        return client.newCall(request(path, token, body, app)).execute().use { parse(it) }
+    }
+
+    private fun parse(response: okhttp3.Response): JSONObject {
+        if (response.code == 401) throw WaterSessionExpired()
+        if (!response.isSuccessful) throw IOException("服务暂时不可用（${response.code}）")
+        val result = JSONObject(response.body?.string() ?: throw IOException("服务返回为空"))
+        val code = result.optInt("code", Int.MIN_VALUE)
+        if (code == -99) throw WaterSessionExpired()
+        if (code == -21) throw WaterSessionExpired("设备登录未被接受，请重新登录")
+        if (code != 0) throw WaterApiException(
+            when (code) {
+                -88 -> "请先在慧生活798完成代扣签约"
+                -87 -> "代扣签约已过期，请在慧生活798重新签约"
+                -52 -> "账户欠费，请充值后使用"
+                -20 -> "请先在慧生活798绑定一卡通账户"
+                -19 -> "设备准备中，请稍后再试"
+                -82 -> "请先在慧生活798完成支付"
+                else -> result.optString("msg").ifBlank { "请求失败（$code）" }
+            },
+            code,
+        )
+        return result
     }
 
     fun captcha(key: String): ByteArray {
@@ -83,9 +86,22 @@ class Life798WaterApi(
         json("/acc/login/code", body = JSONObject().put("un", phone).put("authCode", graph).put("s", key))
     }
 
+    /**
+     * 登录使用官方 iOS 3.1.9 客户端身份（不带 ApplicationType），
+     * sign = md5("authCode=<短信码>&un=<手机号>" + LOGIN_SALT)，避免旧盐/Android 头触发升级拦截。
+     */
     fun login(phone: String, code: String): String {
-        val sign = md5("authCode=$code&un=$phone$SIGN_SALT")
-        return json("/acc/login?sign=$sign", body = JSONObject().put("authCode", code).put("un", phone))
+        require(gateway.isNotBlank() && cid.isNotBlank()) { "慧生活798服务暂未配置，请检查 water.properties" }
+        val sign = md5("authCode=$code&un=$phone$LOGIN_SALT")
+        val body = JSONObject().put("authCode", code).put("un", phone)
+        val req = Request.Builder()
+            .url(gateway.trimEnd('/') + "/acc/login?sign=$sign")
+            .header("VersionCode", LOGIN_VERSION_CODE)
+            .header("User-Agent", LOGIN_USER_AGENT)
+            .header("Content-Type", "application/json")
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        return client.newCall(req).execute().use { parse(it) }
             .optJSONObject("data")?.optJSONObject("al")?.optString("token")
             ?.takeIf { it.isNotBlank() && it != "null" } ?: throw IOException("登录未返回有效凭据，请重试")
     }
@@ -133,6 +149,10 @@ class Life798WaterApi(
     companion object {
         const val VERSION_CODE = "3.1.9"
         const val USER_AGENT = "Android_ilife798_$VERSION_CODE"
-        private const val SIGN_SALT = "AbCdEfGhIjKlMnOpQrStUvWxYz12345"
+
+        private const val LOGIN_VERSION_CODE = "3.1.9"
+        private const val LOGIN_USER_AGENT =
+            "iLife798/3.1.9 (iPhone; iOS 17.0; Scale/3.00) iOS_ilife798_3.1.9"
+        private const val LOGIN_SALT = "aB3dF6hJ9kL2nP5rT8wY1eG4iM7oQ0v"
     }
 }

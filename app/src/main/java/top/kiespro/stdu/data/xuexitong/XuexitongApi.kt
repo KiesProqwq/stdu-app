@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import top.kiespro.stdu.data.SharedHttpClient
 import java.io.IOException
 import java.net.URLDecoder
 import java.security.MessageDigest
@@ -37,7 +38,7 @@ class XuexitongApi(
     private val moocBase: String = "https://mooc1.chaoxing.com",
 ) {
 
-    private val http: OkHttpClient = (client ?: OkHttpClient())
+    private val http: OkHttpClient = (client ?: SharedHttpClient.instance)
         .newBuilder()
         .cookieJar(cookieJar)
         .connectTimeout(15, TimeUnit.SECONDS)

@@ -44,6 +44,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -70,7 +71,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
-import androidx.compose.foundation.Canvas as ComposeCanvas
 
 /**
  * Drop-in ActivityResultContract for high-sensitivity WeChat-style QR scanning:
@@ -418,57 +418,70 @@ private fun QrScannerScreen(
 
 @Composable
 private fun ScannerOverlay(hitDetected: Boolean, focusPoint: Offset?) {
-    val transition = rememberInfiniteTransition(label = "scanLine")
-    val progress by transition.animateFloat(
-        initialValue = 0.22f,
-        targetValue = 0.68f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "scanY",
-    )
-    ComposeCanvas(Modifier.fillMaxSize()) {
-        val lineY = size.height * progress
-        val lineBrush = Brush.horizontalGradient(
-            colors = listOf(
-                Color.Transparent,
-                Color(0xFF07C160).copy(alpha = 0.85f),
-                Color(0xFF5CE69C),
-                Color(0xFF07C160).copy(alpha = 0.85f),
-                Color.Transparent,
+    val progressState = if (!hitDetected) {
+        val transition = rememberInfiniteTransition(label = "scanLine")
+        transition.animateFloat(
+            initialValue = 0.22f,
+            targetValue = 0.68f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
             ),
-            startX = size.width * 0.08f,
-            endX = size.width * 0.92f,
+            label = "scanY",
         )
-        if (!hitDetected) {
-            drawLine(
-                brush = lineBrush,
-                start = Offset(size.width * 0.08f, lineY),
-                end = Offset(size.width * 0.92f, lineY),
-                strokeWidth = 3.dp.toPx(),
-            )
-        } else {
-            drawCircle(
-                color = Color.White,
-                radius = 22.dp.toPx(),
-                center = center,
-            )
-            drawCircle(
-                color = Color(0xFF07C160),
-                radius = 18.dp.toPx(),
-                center = center,
-            )
-        }
-        focusPoint?.let { pt ->
-            drawCircle(
-                color = Color.White.copy(alpha = 0.85f),
-                radius = 26.dp.toPx(),
-                center = pt,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()),
-            )
-        }
-    }
+    } else null
+    Spacer(
+        Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val lineBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFF07C160).copy(alpha = 0.85f),
+                        Color(0xFF5CE69C),
+                        Color(0xFF07C160).copy(alpha = 0.85f),
+                        Color.Transparent,
+                    ),
+                    startX = size.width * 0.08f,
+                    endX = size.width * 0.92f,
+                )
+                val lineStrokePx = 3.dp.toPx()
+                val hitOuterR = 22.dp.toPx()
+                val hitInnerR = 18.dp.toPx()
+                val focusR = 26.dp.toPx()
+                val focusStroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+                onDrawBehind {
+                    if (!hitDetected) {
+                        val lineY = size.height * (progressState?.value ?: 0.22f)
+                        drawLine(
+                            brush = lineBrush,
+                            start = Offset(size.width * 0.08f, lineY),
+                            end = Offset(size.width * 0.92f, lineY),
+                            strokeWidth = lineStrokePx,
+                        )
+                    } else {
+                        drawCircle(
+                            color = Color.White,
+                            radius = hitOuterR,
+                            center = center,
+                        )
+                        drawCircle(
+                            color = Color(0xFF07C160),
+                            radius = hitInnerR,
+                            center = center,
+                        )
+                    }
+                    focusPoint?.let { pt ->
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.85f),
+                            radius = focusR,
+                            center = pt,
+                            style = focusStroke,
+                        )
+                    }
+                }
+            },
+    )
 }
 
 @Composable

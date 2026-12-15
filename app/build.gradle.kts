@@ -38,6 +38,30 @@ android {
         }
     }
 
+    androidResources {
+        localeFilters += listOf("zh", "zh-rCN", "en")
+    }
+
+    packaging {
+        jniLibs {
+            // 直发 APK 场景启用原生库压缩，可将 ML Kit libbarhopper_v3.so 由 ~4.7 MB 压至 ~2.0 MB
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "kotlin/**/*.kotlin_builtins",
+                "/*.properties",
+                "META-INF/*.version",
+                "META-INF/androidx.*.version",
+                "META-INF/com.google.*",
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/version-control-info.textproto",
+            )
+        }
+    }
+
     // 签名：正式密钥库放在项目根的 timetable-release.jks，凭据在 keystore.properties。
     // 未提供密钥时生成未签名 release，绝不使用调试签名冒充正式发布。
     signingConfigs {
@@ -124,9 +148,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.material.icons.extended)
+    implementation(libs.androidx.profileinstaller)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)
 

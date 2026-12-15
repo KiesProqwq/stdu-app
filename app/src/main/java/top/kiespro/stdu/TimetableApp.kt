@@ -14,27 +14,29 @@ import top.kiespro.stdu.data.update.AppApkDownloader
 import top.kiespro.stdu.data.xuexitong.XuexitongRepository
 import java.time.Duration
 
-/** 手工依赖容器（规模小，不引入 Hilt） */
+/** 手工依赖容器（按需懒加载，避免冷启动及后台唤醒时构造无关模块） */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
-    val settings = SettingsStore(appContext)
-    val cache = ScheduleCache(appContext)
-    val gradesCache = GradesCache(appContext)
-    val libraryStatsCache = LibraryStatsCache(appContext)
-    val campusCardStore = CampusCardStore(appContext)
-    val outingStore = OutingStore(appContext)
-    val longshanFoodCache = LongshanFoodCache(appContext)
-    val changes = CourseChangeStore(appContext)
-    val notes = CourseNoteStore(appContext)
-    val academicClient = StduAcademicClient()
-    val libraryClient = StduLibraryClient(sharedClientProvider = academicClient::sessionClientFor)
-    val cardClient = StduCardClient(sharedClientProvider = academicClient::sessionClientFor)
-    val outingClient = StduOutingClient(sharedClientProvider = academicClient::sessionClientFor)
-    val longshanFoodApi = top.kiespro.stdu.data.food.LongshanFoodApi()
-    val repository = ScheduleRepository(appContext, settings, cache, changes, academicClient)
-    val xuexitong = XuexitongRepository(appContext)
-    val apkDownloader = AppApkDownloader(appContext)
-    val communityApi = top.kiespro.stdu.data.community.CommunityApi()
+    val settings by lazy { SettingsStore(appContext) }
+    val cache by lazy { ScheduleCache(appContext) }
+    val gradesCache by lazy { GradesCache(appContext) }
+    val libraryStatsCache by lazy { LibraryStatsCache(appContext) }
+    val campusCardStore by lazy { CampusCardStore(appContext) }
+    val outingStore by lazy { OutingStore(appContext) }
+    val longshanFoodCache by lazy { LongshanFoodCache(appContext) }
+    val ektaStore by lazy { top.kiespro.stdu.data.ekta.EktaStore(appContext) }
+    val changes by lazy { CourseChangeStore(appContext) }
+    val notes by lazy { CourseNoteStore(appContext) }
+    val academicClient by lazy { StduAcademicClient() }
+    val libraryClient by lazy { StduLibraryClient(sharedClientProvider = academicClient::sessionClientFor) }
+    val cardClient by lazy { StduCardClient(sharedClientProvider = academicClient::sessionClientFor) }
+    val outingClient by lazy { StduOutingClient(sharedClientProvider = academicClient::sessionClientFor) }
+    val longshanFoodApi by lazy { top.kiespro.stdu.data.food.LongshanFoodApi() }
+    val ektaApi by lazy { top.kiespro.stdu.data.ekta.EktaApi() }
+    val repository by lazy { ScheduleRepository(appContext, settings, cache, changes, academicClient) }
+    val xuexitong by lazy { XuexitongRepository(appContext) }
+    val apkDownloader by lazy { AppApkDownloader(appContext) }
+    val communityApi by lazy { top.kiespro.stdu.data.community.CommunityApi() }
     // 展示本进程内最近的后台同步结果，不改变原任务或持久化结构。
     val backgroundSyncError = MutableStateFlow<String?>(null)
 }
@@ -47,9 +49,13 @@ class TimetableApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        // 进程刚起来时把笔记提醒排上：闹钟被系统清掉（强停/重启）后也能恢复
-        // 读的是几十条的小 JSON，仍放后台线程，避免拖慢冷启动首帧
-        Thread { runCatching { top.kiespro.stdu.notify.NoteReminders.reschedule(this) } }.start()
+        // 仅当存在本地笔记文件时才恢复提醒闹钟，避免冷启动白读 JSON 与调用 AlarmManager
+        if (java.io.File(filesDir, "course_notes.json").exists()) {
+            Thread { runCatching { top.kiespro.stdu.notify.NoteReminders.reschedule(this) } }.start()
+        }
+        if (java.io.File(applicationInfo.dataDir, "shared_prefs/ekta_account.xml").exists()) {
+            Thread { runCatching { top.kiespro.stdu.notify.EktaReminders.reschedule(this) } }.start()
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

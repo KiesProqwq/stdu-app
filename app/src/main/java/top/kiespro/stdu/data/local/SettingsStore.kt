@@ -70,6 +70,8 @@ data class AppSettings(
     val updateSnoozeUntilAt: Long = 0L,
     /** 上次检查更新的时间（毫秒） */
     val lastUpdateCheckAt: Long = 0L,
+    /** 用户已查看或关闭过更新日志提示的最高 versionCode（0 表示尚未记录） */
+    val lastSeenChangelogVersionCode: Int = 0,
     /** 匿名社区与消息收信标识（随机生成，不关联学号，退出教务账户时保留） */
     val communityUserId: String = "",
     /** 公开留言室上次使用的昵称（留空即匿名同学） */
@@ -195,6 +197,7 @@ class SettingsStore(private val context: Context) {
         val busyBlocks = stringPreferencesKey("busy_blocks_json")
         val updateSnoozeUntilAt = longPreferencesKey("update_snooze_until_at")
         val lastUpdateCheckAt = longPreferencesKey("last_update_check_at")
+        val lastSeenChangelogVersionCode = intPreferencesKey("last_seen_changelog_version_code")
         val communityUserId = stringPreferencesKey("community_user_id")
         val guestbookNickname = stringPreferencesKey("guestbook_nickname")
         val uxImprovementPrompted = booleanPreferencesKey("ux_improvement_prompted")
@@ -264,6 +267,7 @@ class SettingsStore(private val context: Context) {
                 ?: emptyList(),
             updateSnoozeUntilAt = p[Keys.updateSnoozeUntilAt] ?: 0L,
             lastUpdateCheckAt = p[Keys.lastUpdateCheckAt] ?: 0L,
+            lastSeenChangelogVersionCode = p[Keys.lastSeenChangelogVersionCode] ?: 0,
             communityUserId = p[Keys.communityUserId].orEmpty(),
             guestbookNickname = p[Keys.guestbookNickname].orEmpty(),
             uxImprovementPrompted = p[Keys.uxImprovementPrompted] ?: false,
@@ -273,12 +277,16 @@ class SettingsStore(private val context: Context) {
 
     suspend fun first(): AppSettings = flow.first()
 
-    suspend fun initializeWelcome(hasExistingProfile: Boolean) = context.dataStore.edit { p ->
+    suspend fun initializeWelcome(hasExistingProfile: Boolean, currentVersionCode: Int = 0) = context.dataStore.edit { p ->
         if (p[Keys.welcomeInitialized] != true) {
             val progress = WelcomeProgress.resolve(false, false, 0, hasExistingProfile)
             p[Keys.welcomeInitialized] = true
             p[Keys.welcomeCompleted] = progress.completed
             p[Keys.welcomeStep] = progress.step
+            // 全新安装默认记录当前版本，避免首装误显示「已更新」；旧版升级保持 0 以触发更新日志提示
+            if (!hasExistingProfile && currentVersionCode > 0 && p[Keys.lastSeenChangelogVersionCode] == null) {
+                p[Keys.lastSeenChangelogVersionCode] = currentVersionCode
+            }
         }
     }
 
@@ -491,6 +499,14 @@ class SettingsStore(private val context: Context) {
     /** 记录一次检查更新的时间（自动检查的频控用） */
     suspend fun setLastUpdateCheckAt(at: Long) = context.dataStore.edit {
         it[Keys.lastUpdateCheckAt] = at
+    }
+
+    /** 记录用户已查看或关闭过某版本的更新日志提示 */
+    suspend fun setLastSeenChangelogVersionCode(versionCode: Int) = context.dataStore.edit { p ->
+        val current = p[Keys.lastSeenChangelogVersionCode] ?: 0
+        if (versionCode > current) {
+            p[Keys.lastSeenChangelogVersionCode] = versionCode
+        }
     }
 
     /** 获取或首次生成持久化匿名用户 ID（供定向消息、反馈与后台匿名活跃统计使用）。 */

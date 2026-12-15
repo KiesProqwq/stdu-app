@@ -4,10 +4,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import top.kiespro.stdu.TimetableApp
 import top.kiespro.stdu.data.xuexitong.*
@@ -58,14 +61,23 @@ data class XuexitongUiState(
 /** 学习通账户与通知的共享状态（首页卡片、通知抽屉、设置页、初次设置共用）。 */
 class XuexitongViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository = (application as TimetableApp).container.xuexitong
-    private val _state = MutableStateFlow(snapshot())
+    private val repository get() = (getApplication<Application>() as TimetableApp).container.xuexitong
+    private val _state = MutableStateFlow(XuexitongUiState())
     val state = _state.asStateFlow()
 
     private var lastAutoRefreshAt = 0L
 
-    init {
-        if (repository.hasSession() && repository.notifyEnabled()) {
+    private val hydrateJob: Job = viewModelScope.launch {
+        val loaded = withContext(Dispatchers.IO) { snapshot() }
+        _state.update { old ->
+            loaded.copy(
+                busy = old.busy,
+                homeworkBusy = old.homeworkBusy,
+                loginAccount = old.loginAccount.ifBlank { loaded.loginAccount },
+                loginPassword = old.loginPassword,
+            )
+        }
+        if (loaded.loggedIn && loaded.notifyEnabled) {
             XuexitongNoticeScheduler.ensure(application)
         }
     }
@@ -101,9 +113,10 @@ class XuexitongViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
-    private fun syncState(message: String? = null, error: Boolean = false) {
+    private suspend fun syncState(message: String? = null, error: Boolean = false) {
+        val snap = withContext(Dispatchers.IO) { snapshot(message, error) }
         _state.update { old ->
-            snapshot(message, error).copy(
+            snap.copy(
                 busy = old.busy,
                 homeworkBusy = old.homeworkBusy,
                 loginAccount = old.loginAccount,
@@ -126,14 +139,19 @@ class XuexitongViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** 进入首页时调用：缓存够新就不打网络，避免每次启动都登录/抓取。 */
     fun enter() {
-        if (!repository.hasSession() || _state.value.busy) return
-        // 后台 Worker 可能已经抓取过；先回读本地缓存，再决定是否需要联网。
-        syncState()
-        val now = System.currentTimeMillis()
-        val stale = now - repository.lastFetchAt() > 10 * 60_000L
-        if (stale && now - lastAutoRefreshAt > 60_000L) {
-            lastAutoRefreshAt = now
-            refresh(silent = true)
+        viewModelScope.launch {
+            hydrateJob.join()
+            val hasSession = withContext(Dispatchers.IO) { repository.hasSession() }
+            if (!hasSession || _state.value.busy) return@launch
+            // 后台 Worker 可能已经抓取过；先回读本地缓存，再决定是否需要联网。
+            syncState()
+            val now = System.currentTimeMillis()
+            val lastFetch = withContext(Dispatchers.IO) { repository.lastFetchAt() }
+            val stale = now - lastFetch > 10 * 60_000L
+            if (stale && now - lastAutoRefreshAt > 60_000L) {
+                lastAutoRefreshAt = now
+                refresh(silent = true)
+            }
         }
     }
 
@@ -251,23 +269,31 @@ class XuexitongViewModel(application: Application) : AndroidViewModel(applicatio
     suspend fun fetchRawHtml(url: String): String = repository.fetchRawHtml(url)
 
     fun markRead(id: String) {
-        repository.markRead(id)
-        syncState()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.markRead(id) }
+            syncState()
+        }
     }
 
     fun markAllRead() {
-        repository.markAllRead()
-        syncState("已全部标记为已读")
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.markAllRead() }
+            syncState("已全部标记为已读")
+        }
     }
 
     fun archive(id: String) {
-        repository.archive(id)
-        syncState()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.archive(id) }
+            syncState()
+        }
     }
 
     fun unarchive(id: String) {
-        repository.unarchive(id)
-        syncState()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.unarchive(id) }
+            syncState()
+        }
     }
 
     /**
@@ -275,29 +301,40 @@ class XuexitongViewModel(application: Application) : AndroidViewModel(applicatio
      * 这是用户最常用的那个动作——已读的留着只会把新通知顶下去。
      */
     fun archiveRead() {
-        repository.archiveAllRead()
-        syncState()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.archiveAllRead() }
+            syncState()
+        }
     }
 
     fun setTaskDone(key: String, done: Boolean) {
-        repository.setTaskDone(key, done)
-        syncState()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.setTaskDone(key, done) }
+            syncState()
+        }
     }
 
     fun setNotifyEnabled(value: Boolean) {
-        repository.setNotifyEnabled(value)
-        if (value && repository.hasSession()) {
-            XuexitongNoticeScheduler.ensure(getApplication())
-        } else {
-            XuexitongNoticeScheduler.cancel(getApplication())
+        viewModelScope.launch {
+            val hasSession = withContext(Dispatchers.IO) {
+                repository.setNotifyEnabled(value)
+                repository.hasSession()
+            }
+            if (value && hasSession) {
+                XuexitongNoticeScheduler.ensure(getApplication())
+            } else {
+                XuexitongNoticeScheduler.cancel(getApplication())
+            }
+            syncState()
         }
-        syncState()
     }
 
     fun notifyPermissionDenied() {
-        repository.setNotifyEnabled(false)
-        XuexitongNoticeScheduler.cancel(getApplication())
-        syncState("未授予通知权限，已关闭后台提醒；可在系统设置中开启", error = true)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repository.setNotifyEnabled(false) }
+            XuexitongNoticeScheduler.cancel(getApplication())
+            syncState("未授予通知权限，已关闭后台提醒；可在系统设置中开启", error = true)
+        }
     }
 
     fun logout() {

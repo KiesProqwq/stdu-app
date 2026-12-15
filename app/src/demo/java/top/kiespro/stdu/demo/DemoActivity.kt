@@ -89,7 +89,7 @@ class DemoActivity : ComponentActivity() {
                 "empty" -> setState(water, water.state.value.copy(tmallDevices = emptyList(), tmallSelectedId = ""))
                 "busy" -> setState(water, water.state.value.copy(busy = true))
                 "error" -> setState(water, water.state.value.copy(refreshFailed = true, error = true, message = "设备更新失败，请重试"))
-                "started" -> setState(water, water.state.value.copy(startSeconds = 12))
+                "started" -> setState(water, water.state.value.copy(tmallStartSeconds = 5))
             }
             setState(misc, MiscUiState(
                 gradesLoaded = true,

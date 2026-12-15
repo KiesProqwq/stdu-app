@@ -31,18 +31,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.widget.WidgetWeather
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.CourseNote
 import top.kiespro.stdu.data.model.PeriodTime
@@ -60,10 +58,11 @@ import top.kiespro.stdu.ui.water.ServiceMessage
 import top.kiespro.stdu.ui.xuexitong.*
 import java.time.LocalDate
 import java.time.LocalTime
-import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 
 private val DAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+private val EmojiFontFamily by lazy {
+    FontFamily(android.graphics.Typeface.create("sans-serif-emoji", android.graphics.Typeface.NORMAL))
+}
 
 // 学期/周次选框 chip 配色（跟随当前主题配色与明暗模式）
 private val ChipBg get() = if (IsDark) Color(0xFF3A3A42) else Color(0xFFEFF0F3)
@@ -145,6 +144,7 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
     var showXuexitongLogin by remember { mutableStateOf(false) }
     var webDetailTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var detailCourse by remember { mutableStateOf<CourseBlock?>(null) }
+    var conflictGroup by remember { mutableStateOf<ScheduleSlotGroup?>(null) }
     // 「改课表」预填：从课表异动卡把新时间/地点带进添加课程表单，用户确认后才落库
     var pendingChange by remember { mutableStateOf<top.kiespro.stdu.data.xuexitong.ScheduleChange?>(null) }
 
@@ -186,9 +186,11 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
         if (!state.courseNotesLoaded) viewModel.loadCourseNotes()
     }
 
-    // 石家庄铁道大学实时天气（Open-Meteo，无Key；失败自动隐藏）：大 emoji 与详情行都由天气决定
-    var weather by remember { mutableStateOf<WeatherNow?>(null) }
-    LaunchedEffect(Unit) { weather = fetchCampusWeather() }
+    // 石家庄铁道大学实时天气（与桌面 Widget 共享 15 分钟内存+磁盘缓存，切 Tab 不重复发请求）
+    var weather by remember { mutableStateOf(WidgetWeather.cached(context)) }
+    LaunchedEffect(Unit) {
+        WidgetWeather.getOrRefresh(context)?.let { weather = it }
+    }
 
     // 卡片内容的折射源（与底栏完全同机制）
     val scheduleBackdrop = rememberLayerBackdrop()
@@ -199,20 +201,21 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
     val hour = remember { java.time.LocalTime.now().hour }
     val (greetEmoji, greetingText) = buildGreeting(rawName, birthday, hour, today)
 
-    // 一级信息：正在上 / 下一节课状态（每 30 秒刷新）
-    val nowClock by produceState(initialValue = java.time.LocalTime.now()) {
-        while (true) {
-            kotlinx.coroutines.delay(30_000)
-            value = java.time.LocalTime.now()
+    // 一级信息与待办倒计时共享单一前台感知时钟：仅在前台每 30 秒更新，切后台自动挂起
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val clockTick by produceState(
+        initialValue = java.time.LocalTime.now() to System.currentTimeMillis(),
+        key1 = lifecycleOwner,
+    ) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            value = java.time.LocalTime.now() to System.currentTimeMillis()
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                value = java.time.LocalTime.now() to System.currentTimeMillis()
+            }
         }
     }
-    // 待办倒计时也要跟着走：「还剩 3 小时」不能停在打开页面的那一刻
-    val nowMillis by produceState(initialValue = System.currentTimeMillis()) {
-        while (true) {
-            kotlinx.coroutines.delay(60_000)
-            value = System.currentTimeMillis()
-        }
-    }
+    val (nowClock, nowMillis) = clockTick
     val courseStatus = remember(nowClock, courses, settings) {
         computeCourseStatus(
             courses = courses,
@@ -257,7 +260,7 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                 greetEmoji,
                 fontSize = 34.sp,
                 // ColorOS 等把 emoji 渲染成方形单色字形：强制用系统彩色 emoji 字体
-                fontFamily = FontFamily(android.graphics.Typeface.create("sans-serif-emoji", android.graphics.Typeface.NORMAL)),
+                fontFamily = EmojiFontFamily,
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
@@ -269,7 +272,7 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    weather?.line ?: "",
+                    weather?.displayLine() ?: "",
                     fontSize = 12.sp,
                     color = InkGray,
                     maxLines = 1,
@@ -381,7 +384,11 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                             onGesture = a::onGesture,
                         )
                     },
-                    onCourseClick = { if (arrange == null) detailCourse = it },
+                    onSlotClick = { group ->
+                        if (arrange == null) {
+                            if (group.hasConflict) conflictGroup = group else detailCourse = group.primary
+                        }
+                    },
                 )
             }
         }
@@ -602,6 +609,43 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
 
     // ---- 添加课程（可带「课表异动」预填） ----
 
+    // ---- 冲突课程选择 ----
+    conflictGroup?.let { picked ->
+        val currentDayCourses = courses.filter {
+            it.dayOfWeek == picked.dayOfWeek &&
+                it.coversWeek(state.week) &&
+                it.stableKey !in settings.hiddenCourses
+        }
+        val liveGroup = groupDayConflicts(currentDayCourses).firstOrNull { g ->
+            g.startPeriod <= picked.endPeriod && picked.startPeriod <= g.endPeriod
+        }
+        if (liveGroup == null || !liveGroup.hasConflict) {
+            LaunchedEffect(picked, liveGroup) { conflictGroup = null }
+        } else {
+            ConflictCoursesSheet(
+                group = liveGroup,
+                paletteMap = paletteMap,
+                periodTimes = settings.periodTimes(),
+                onDismiss = { conflictGroup = null },
+                onPickCourse = { course ->
+                    conflictGroup = null
+                    detailCourse = course
+                },
+                onHideCourse = { course ->
+                    viewModel.toggleCourseHidden(course.stableKey)
+                    Toast.makeText(context, "已隐藏《${course.name}》，可在设置中恢复", Toast.LENGTH_SHORT).show()
+                },
+                onDeleteCustomCourse = { course ->
+                    val match = settings.customCourses.firstOrNull { it.toCourseBlock() == course }
+                    if (match != null) {
+                        viewModel.removeCustomCourse(match)
+                        Toast.makeText(context, "已删除手动课程《${course.name}》", Toast.LENGTH_SHORT).show()
+                    }
+                },
+            )
+        }
+    }
+
     // ---- 课程详情 ----
     detailCourse?.let { course ->
         var noteEditor by remember(course.stableKey) { mutableStateOf<CourseNote?>(null) }
@@ -673,7 +717,7 @@ private fun WeekAnimatedGrid(
     termStart: LocalDate,
     today: LocalDate,
     draft: GridDraft? = null,
-    onCourseClick: (CourseBlock) -> Unit,
+    onSlotClick: (ScheduleSlotGroup) -> Unit,
 ) {
     val settings = state.settings
     AnimatedContent(
@@ -716,7 +760,7 @@ private fun WeekAnimatedGrid(
                 paletteMap = paletteMap,
                 showWeekend = settings.showWeekend,
                 draft = draft,
-                onCourseClick = onCourseClick,
+                onSlotClick = onSlotClick,
             )
             Spacer(Modifier.height(116.dp))
         }
@@ -794,6 +838,163 @@ private fun Modifier.pointerDragWeekSwitch(onSwitch: (Int) -> Unit): Modifier =
             change.consume()
         }
     }
+
+// ---------------------------------------------------------------- 冲突课程选择
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConflictCoursesSheet(
+    group: ScheduleSlotGroup,
+    paletteMap: Map<String, CoursePalette>,
+    periodTimes: List<PeriodTime>,
+    onDismiss: () -> Unit,
+    onPickCourse: (CourseBlock) -> Unit,
+    onHideCourse: (CourseBlock) -> Unit,
+    onDeleteCustomCourse: (CourseBlock) -> Unit,
+) {
+    val dayLabel = DAY_NAMES[(group.dayOfWeek - 1).coerceIn(0, 6)]
+    val spanLabel = periodSpanText(group.startPeriod, group.endPeriod)
+    val conflictRed = if (IsDark) Color(0xFFF08A8A) else Color(0xFFD64541)
+    val customAmber = if (IsDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = SheetColor,
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(conflictRed)
+                )
+                Text(
+                    "课程冲突",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark,
+                )
+            }
+            Text(
+                "$dayLabel $spanLabel 共有 ${group.courses.size} 门重叠课程，点击查看详情",
+                fontSize = 12.5.sp,
+                color = InkMid,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Spacer(Modifier.height(14.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CardWhite)
+                    .border(1.dp, Hairline, RoundedCornerShape(18.dp))
+            ) {
+                group.courses.forEachIndexed { idx, course ->
+                    val pal = paletteMap[course.name] ?: paletteFor(course.name)
+                    val tagText = when {
+                        course.isCustom -> "手动添加"
+                        "重修" in course.className -> "重修"
+                        else -> "教务"
+                    }
+                    val tagTint = when {
+                        "重修" in course.className -> conflictRed
+                        course.isCustom -> customAmber
+                        else -> InkMid
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onPickCourse(course) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(4.dp)
+                                .height(36.dp)
+                                .clip(CircleShape)
+                                .background(pal.dot)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    course.name,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = InkDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(tagTint.copy(alpha = 0.14f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        tagText,
+                                        fontSize = 10.sp,
+                                        lineHeight = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tagTint,
+                                    )
+                                }
+                            }
+                            Text(
+                                "${periodSpanText(course.startPeriod, course.endPeriod)} · ${periodRangeText(periodTimes, course.startPeriod, course.endPeriod)}",
+                                fontSize = 12.sp,
+                                color = InkMid,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val meta = listOf(course.place, course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    meta,
+                                    fontSize = 11.5.sp,
+                                    color = InkGray,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        if (course.isCustom) {
+                            TextButton(onClick = { onDeleteCustomCourse(course) }) {
+                                Text("删除", fontSize = 12.sp, color = conflictRed, fontWeight = FontWeight.Medium)
+                            }
+                        } else {
+                            TextButton(onClick = { onHideCourse(course) }) {
+                                Text("隐藏", fontSize = 12.sp, color = InkMid, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                    if (idx < group.courses.lastIndex) {
+                        HorizontalDivider(
+                            Modifier.padding(start = 30.dp),
+                            thickness = 0.5.dp,
+                            color = Hairline,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 // ---------------------------------------------------------------- 课程详情
 
@@ -1069,70 +1270,6 @@ private fun computeCourseStatus(
     return if (inTerm) CourseStatus("今日课程已结束", "近期无更多课程", "", "")
     else CourseStatus("假期中", "暂无课程安排", "", "")
 }
-
-// ---------------------------------------------------------------- 石家庄铁道大学天气
-
-@Serializable
-private data class CampusWeatherResp(
-    val current: Current? = null,
-    @Suppress("PropertyName") val minutely_15: Minutely? = null,
-)
-
-@Serializable
-private data class Current(val temperature_2m: Double = 0.0, val weather_code: Int = 0)
-
-@Serializable
-private data class Minutely(@Suppress("PropertyName") val precipitation: List<Double> = emptyList())
-
-private object WeatherHttp {
-    val client = OkHttpClient.Builder()
-        .callTimeout(4, TimeUnit.SECONDS)
-        .build()
-}
-
-private val weatherJson = Json { ignoreUnknownKeys = true }
-
-/** 拉取石家庄铁道大学当前天气与未来两小时降水；任何失败返回 null 并隐藏天气行 */
-private data class WeatherNow(val emoji: String, val line: String)
-
-private suspend fun fetchCampusWeather(): WeatherNow? = withContext(Dispatchers.IO) {
-    runCatching {
-        val url = "https://api.open-meteo.com/v1/forecast" +
-            "?latitude=38.078&longitude=114.513" +
-            "&current=temperature_2m,weather_code" +
-            "&minutely_15=precipitation&forecast_minutely_15=8" +
-            "&timezone=Asia%2FShanghai"
-        WeatherHttp.client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
-            val body = resp.body?.string() ?: return@withContext null
-            val w = weatherJson.decodeFromString(CampusWeatherResp.serializer(), body)
-            val cur = w.current ?: return@withContext null
-            val (emoji, desc) = when (cur.weather_code) {
-                0 -> "☀️" to "晴"
-                1 -> "🌤️" to "晴间多云"
-                2 -> "⛅" to "多云"
-                3 -> "☁️" to "阴"
-                45, 48 -> "🌫️" to "雾"
-                in 51..57 -> "🌦️" to "毛毛雨"
-                in 61..67, in 80..82 -> "🌧️" to "雨"
-                in 71..77, in 85..86 -> "❄️" to "雪"
-                in 95..99 -> "⛈️" to "雷雨"
-                else -> "⛅" to "多云"
-            }
-            val slots = w.minutely_15?.precipitation.orEmpty().take(8)
-            val firstRain = slots.indexOfFirst { it > 0.05 }
-            val advice = when {
-                firstRain == 0 -> "记得带伞"
-                firstRain > 0 -> "约${firstRain * 15}分钟后有雨"
-                else -> ""
-            }
-            val line = listOf("$emoji ${cur.temperature_2m.roundToInt()}°", desc, advice)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-            WeatherNow(emoji, line)
-        }
-    }.getOrNull()
-}
-
 
 
 /**

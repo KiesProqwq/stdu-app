@@ -1,5 +1,7 @@
 package top.kiespro.stdu.data
 
+import top.kiespro.stdu.data.model.CourseBlock
+import top.kiespro.stdu.data.model.CustomCourse
 import top.kiespro.stdu.data.model.EmptyClassroomQuery
 import top.kiespro.stdu.data.model.builtinPeriodProfiles
 import top.kiespro.stdu.data.model.defaultPeriodTimes
@@ -8,6 +10,7 @@ import top.kiespro.stdu.data.model.shiftPeriods
 import top.kiespro.stdu.data.model.summarizeGrades
 import top.kiespro.stdu.data.model.weekBitmask
 import top.kiespro.stdu.ui.schedule.buildGreeting
+import top.kiespro.stdu.ui.schedule.groupDayConflicts
 import top.kiespro.stdu.ui.schedule.isBirthdayToday
 import java.time.LocalDate
 import okhttp3.mockwebserver.Dispatcher
@@ -463,5 +466,180 @@ class StduAcademicClientTest {
         } finally {
             server.shutdown()
         }
+    }
+
+    @Test
+    fun parseSectionsAndScheduleKeepMultiSegmentsRetakesAndNestedConflicts() {
+        assertEquals(listOf(1 to 2, 5 to 6), StduAcademicClient.parseSections("1-2,5-6"))
+        assertEquals(listOf(1 to 3), StduAcademicClient.parseSections("1-2-3"))
+        assertEquals(listOf(3 to 3, 7 to 8, 10 to 11), StduAcademicClient.parseSections("3；7-8、10-11"))
+
+        val raw = JSONObject(
+            """
+            {
+              "xsxx": {"XM": "测试同学", "BJMC": "信2608-2"},
+              "kbList": [
+                {"kcmc":"物理实验","cdmc":"实验楼201","xqmc":"本部","xm":"赵老师","zcd":"1-4周","xqj":"1","jcs":"1-2,5-6","jxbmc":"物理实验-01"},
+                {"kcmc":"物理实验","cdmc":"实验楼201","xqmc":"本部","xm":"赵老师","zcd":"9-12周","xqj":"1","jcs":"1-2","jxbmc":"物理实验-01"},
+                [
+                  {"kcmc":"高等数学","cdmc":"新教A101","xqmc":"龙山校区","xm":"王老师","zcd":"1-16周","xqj":"1","jcs":"1-2","jxbmc":"高数-重修1班","cxbj":"1"},
+                  {"kcmc":"线性代数","cdmc":"新教B202","xqmc":"龙山校区","xm":"张老师","zcd":"1-16周","xqj":"1","jcs":"2-3","jxbmc":"线代-01"}
+                ]
+              ]
+            }
+            """.trimIndent()
+        )
+        val parsed = StduAcademicClient.parseSchedule(raw, "20264043", 2026, 1)
+        assertEquals(4, parsed.courses.size)
+
+        val exp12 = parsed.courses.first { it.name == "物理实验" && it.startPeriod == 1 }
+        assertEquals(listOf(1, 2, 3, 4, 9, 10, 11, 12), exp12.weeks)
+        assertEquals("1-4周 9-12周", exp12.weeksText)
+        assertTrue(parsed.courses.any { it.name == "物理实验" && it.startPeriod == 5 && it.endPeriod == 6 })
+
+        val retake = parsed.courses.first { it.name == "高等数学" }
+        assertTrue("重修" in retake.className)
+
+        // Conflict grouping clusters chained overlaps (1-2 with 2-3) and puts official courses before custom courses.
+        val custom = CustomCourse(
+            name = "自习",
+            dayOfWeek = 1,
+            startPeriod = 1,
+            endPeriod = 2,
+            startWeek = 1,
+            endWeek = 16,
+        ).toCourseBlock()
+        assertTrue(custom.isCustom)
+        val groups = groupDayConflicts(parsed.courses + custom)
+        assertEquals(2, groups.size)
+        val conflict = groups[0]
+        assertTrue(conflict.hasConflict)
+        assertEquals(1, conflict.startPeriod)
+        assertEquals(3, conflict.endPeriod)
+        assertEquals(4, conflict.courses.size)
+        assertFalse(conflict.primary.isCustom)
+        assertTrue(conflict.courses.last().isCustom)
+        assertFalse(groups[1].hasConflict)
+    }
+
+    @Test
+    fun zfsoftWrongPasswordWithPrefilledAccountAndNestedTipsThrowsOnce() {
+        val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }
+        val pair = kpg.generateKeyPair()
+        val pubSpec = java.security.KeyFactory.getInstance("RSA")
+            .getKeySpec(pair.public, RSAPublicKeySpec::class.java)
+        val modB64 = Base64.getEncoder().encodeToString(pubSpec.modulus.toByteArray())
+        val expB64 = Base64.getEncoder().encodeToString(pubSpec.publicExponent.toByteArray())
+
+        var postCount = 0
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/xtgl/login_slogin.html") && request.method == "GET" -> MockResponse()
+                        .setBody("""<input id="csrftoken" name="csrftoken" value="csrf-123"/>""")
+                    path.startsWith("/xtgl/login_getPublicKey.html") -> MockResponse()
+                        .setBody("""{"modulus":"$modB64","exponent":"$expB64"}""")
+                    path.startsWith("/xtgl/login_slogin.html") && request.method == "POST" -> {
+                        postCount++
+                        MockResponse().setBody(
+                            """
+                            <html><body>
+                              <input name="csrftoken" value="csrf-new"/>
+                              <input name="yhm" value="20264043"/>
+                              <p id="tips" class="bg_danger"><span class="glyphicon"></span>用户名或密码不正确，请重新输入！</p>
+                            </body></html>
+                            """.trimIndent()
+                        )
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        try {
+            val base = server.url("/").toString().removeSuffix("/")
+            val client = StduAcademicClient(defaultBaseUrl = base)
+            val err = org.junit.Assert.assertThrows(StduAcademicClient.AuthenticationException::class.java) {
+                client.fetchSchedule("20264043", "wrongpass", 2026, 1, baseUrl = base)
+            }
+            assertEquals("用户名或密码不正确，请重新输入！", err.message)
+            assertEquals(1, postCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun casWrongPasswordWithArbitraryMessageDoesNotRetryAndExpiredSessionReloginsOnce() {
+        val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }
+        val pair = kpg.generateKeyPair()
+        val pubSpec = java.security.KeyFactory.getInstance("RSA")
+            .getKeySpec(pair.public, RSAPublicKeySpec::class.java)
+        val modB64 = Base64.getEncoder().encodeToString(pubSpec.modulus.toByteArray())
+        val expB64 = Base64.getEncoder().encodeToString(pubSpec.publicExponent.toByteArray())
+
+        // Verify nested CAS error extraction without keyword reliance
+        val casHtml = """<div id="errormsg"><span></span>口令校验未通过&nbsp;(剩余2次)</div>"""
+        assertEquals("口令校验未通过 (剩余2次)", StduAcademicClient.extractCasError(casHtml))
+
+        // Verify expired session triggers single automatic re-login
+        var loginCount = 0
+        var kbCalls = 0
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/xtgl/login_slogin.html") && request.method == "GET" -> MockResponse()
+                        .setBody("""<input id="csrftoken" name="csrftoken" value="csrf-123"/>""")
+                    path.startsWith("/xtgl/login_getPublicKey.html") -> MockResponse()
+                        .setBody("""{"modulus":"$modB64","exponent":"$expB64"}""")
+                    path.startsWith("/xtgl/login_slogin.html") && request.method == "POST" -> {
+                        loginCount++
+                        MockResponse().setBody("""<html><body>index_initMenu 退出</body></html>""")
+                    }
+                    path.startsWith("/kbcx/xskbcx_cxXsKb.html") -> {
+                        kbCalls++
+                        if (kbCalls == 2) {
+                            MockResponse().setBody("""<html>login page</html>""")
+                        } else {
+                            MockResponse().setBody("""{"xsxx":{"XM":"测试同学"},"kbList":[{"kcmc":"高数","cdmc":"A101","xqmc":"本部","xm":"王老师","zcd":"1-16周","xqj":"1","jcs":"1-2"}]}""")
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        try {
+            val base = server.url("/").toString().removeSuffix("/")
+            val client = StduAcademicClient(defaultBaseUrl = base)
+            client.fetchSchedule("20264043", "pass123", 2026, 1, baseUrl = base)
+            assertEquals(1, loginCount)
+            // Second call gets non-JSON (session expired), re-logins once, then succeeds on 3rd kb call.
+            val refreshed = client.fetchSchedule("20264043", "pass123", 2026, 1, baseUrl = base)
+            assertEquals(2, loginCount)
+            assertEquals(3, kbCalls)
+            assertEquals(1, refreshed.schedule.courses.size)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun diffScheduleReportsExactChangedSlotForMultiSlotCourse() {
+        val unchanged = CourseBlock("高等数学", "新教A101", "王老师", "本部", 1, 1, 2, listOf(1, 2), "1-2周")
+        val oldSlot = CourseBlock("高等数学", "新教A101", "王老师", "本部", 3, 5, 6, listOf(1, 2), "1-2周")
+        val newSlot = CourseBlock("高等数学", "新教B305", "王老师", "本部", 4, 7, 8, listOf(1, 2), "1-2周")
+        val oldSchedule = top.kiespro.stdu.data.model.CachedSchedule(xnm = 2026, term = 1, courses = listOf(unchanged, oldSlot))
+        val newSchedule = top.kiespro.stdu.data.model.CachedSchedule(xnm = 2026, term = 1, courses = listOf(unchanged, newSlot))
+
+        val changes = ScheduleRepository.diffSchedule(oldSchedule, newSchedule, now = 1000L)
+        assertEquals(1, changes.size)
+        assertEquals(top.kiespro.stdu.data.model.ChangeType.CHANGED, changes[0].type)
+        assertTrue(changes[0].detail.contains("周三 5-6节 · 新教A101"))
+        assertTrue(changes[0].detail.contains("周四 7-8节 · 新教B305"))
     }
 }

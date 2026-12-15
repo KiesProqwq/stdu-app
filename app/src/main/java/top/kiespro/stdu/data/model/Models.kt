@@ -18,12 +18,18 @@ data class CourseBlock(
     val weeks: List<Int>,
     val weeksText: String,
     val className: String = "",
+    val isCustom: Boolean = false,
 ) {
     fun coversWeek(week: Int): Boolean = week in weeks
 
     /** 本地管理（隐藏/恢复）用的稳定标识：同一门课的同一格子 */
     val stableKey: String
-        get() = listOf(name, dayOfWeek, startPeriod, endPeriod, teacher, className).joinToString("|")
+        get() = buildString(name.length + teacher.length + className.length + 24) {
+            append(name).append('|').append(dayOfWeek).append('|')
+            append(startPeriod).append('|').append(endPeriod).append('|')
+            append(teacher).append('|').append(className)
+            if (isCustom) append("|custom")
+        }
 }
 
 @Serializable
@@ -95,7 +101,7 @@ data class CustomCourse(
         return CourseBlock(
             name = name, place = place, teacher = teacher, campus = "",
             dayOfWeek = dayOfWeek, startPeriod = startPeriod, endPeriod = endPeriod,
-            weeks = weeks, weeksText = "",
+            weeks = weeks, weeksText = "", isCustom = true,
         )
     }
 }

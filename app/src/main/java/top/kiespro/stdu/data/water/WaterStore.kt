@@ -178,9 +178,7 @@ class WaterStore(context: Context) {
     // ---------------- Shared Cooldown & Widget Helpers ----------------
 
     fun markControlAttempt() {
-        check(prefs798.edit().putLong("last_control_attempt", System.currentTimeMillis()).commit()) {
-            "启动状态保存失败"
-        }
+        prefs798.edit().putLong("last_control_attempt", System.currentTimeMillis()).apply()
     }
 
     fun controlCooldownRemaining(): Long =
@@ -188,9 +186,7 @@ class WaterStore(context: Context) {
             .coerceIn(0L, CONTROL_COOLDOWN_MS)
 
     fun markTmallControlAttempt() {
-        check(prefsTmall.edit().putLong("last_tmall_control_attempt", System.currentTimeMillis()).commit()) {
-            "解锁状态保存失败"
-        }
+        prefsTmall.edit().putLong("last_tmall_control_attempt", System.currentTimeMillis()).apply()
     }
 
     fun tmallCooldownRemaining(): Long =
@@ -198,7 +194,7 @@ class WaterStore(context: Context) {
             .coerceIn(0L, TMALL_COOLDOWN_MS)
 
     companion object {
-        const val CONTROL_COOLDOWN_SECONDS = 15
+        const val CONTROL_COOLDOWN_SECONDS = 5
         const val CONTROL_COOLDOWN_MS = CONTROL_COOLDOWN_SECONDS * 1000L
         const val TMALL_COOLDOWN_SECONDS = 5
         const val TMALL_COOLDOWN_MS = TMALL_COOLDOWN_SECONDS * 1000L

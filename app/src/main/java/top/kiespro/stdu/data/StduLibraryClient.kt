@@ -186,7 +186,7 @@ class StduLibraryClient(
     }
 
     private fun newSessionClient(): OkHttpClient =
-        (clientBuilder?.invoke() ?: OkHttpClient.Builder())
+        (clientBuilder?.invoke() ?: SharedHttpClient.newBuilder())
             .cookieJar(StduAcademicClient.InMemoryCookieJar())
             .followRedirects(true)
             .followSslRedirects(true)

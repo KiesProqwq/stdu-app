@@ -22,6 +22,7 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RootDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $GradleFile = Join-Path $RootDir "app\build.gradle.kts"
 $UpdateMdFile = Join-Path $RootDir "UPDATE.md"
+$ChangelogAssetFile = Join-Path $RootDir "app\src\main\assets\changelog.json"
 $KeystorePropsFile = Join-Path $RootDir "keystore.properties"
 $LocalPropsFile = Join-Path $RootDir "local.properties"
 $GradlwBat = Join-Path $RootDir "gradlew.bat"
@@ -176,6 +177,45 @@ function Read-UpdateMdNotes([string]$Path) {
     return (($result -join "`n").Trim())
 }
 
+function Update-BundledChangelog([string]$Path, [string]$Version, [int]$VersionCode, [string]$Date, [string]$Notes) {
+    $existing = New-Object System.Collections.Generic.List[object]
+    if (Test-Path $Path) {
+        $raw = [System.IO.File]::ReadAllText($Path, $Utf8NoBom).Trim()
+        if ($raw.Length -gt 0) {
+            $parsed = ConvertFrom-Json -InputObject $raw
+            if ($null -ne $parsed) {
+                foreach ($item in @($parsed)) {
+                    if ($null -eq $item) { continue }
+                    $itemVer = if ($item.PSObject.Properties["version"]) { [string]$item.version } else { "" }
+                    $itemCode = if ($item.PSObject.Properties["versionCode"]) { [int]$item.versionCode } else { 0 }
+                    if ($itemVer -eq $Version -or ($VersionCode -gt 0 -and $itemCode -eq $VersionCode)) { continue }
+                    $existing.Add([ordered]@{
+                        version     = $itemVer
+                        versionCode = $itemCode
+                        date        = if ($item.PSObject.Properties["date"]) { [string]$item.date } else { "" }
+                        notes       = if ($item.PSObject.Properties["notes"]) { ([string]$item.notes -replace "`r`n", "`n").Trim() } else { "" }
+                    })
+                }
+            }
+        }
+    }
+    $cleanNotes = ($Notes -replace "`r`n", "`n").Trim()
+    $all = New-Object System.Collections.Generic.List[object]
+    $all.Add([ordered]@{
+        version     = $Version
+        versionCode = $VersionCode
+        date        = $Date
+        notes       = $cleanNotes
+    })
+    foreach ($entry in $existing) { $all.Add($entry) }
+    $parentDir = Split-Path -Parent $Path
+    if ($parentDir -and -not (Test-Path $parentDir)) {
+        New-Item -ItemType Directory -Force -Path $parentDir | Out-Null
+    }
+    $jsonText = (ConvertTo-Json -InputObject @($all.ToArray()) -Depth 4) + "`n"
+    [System.IO.File]::WriteAllText($Path, $jsonText, $Utf8NoBom)
+}
+
 function Invoke-Git([string[]]$GitArgs, [switch]$AllowFailure) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -197,6 +237,9 @@ $OriginalGradleText = $null
 $GradleModified = $false
 $OriginalUpdateMdText = $null
 $UpdateMdModified = $false
+$OriginalChangelogText = $null
+$ChangelogExisted = $false
+$ChangelogModified = $false
 
 try {
     Write-Step "1/6 环境与签名配置检查"
@@ -399,6 +442,19 @@ try {
     $GradleModified = $true
     Write-Ok "已更新为 $Version (versionCode = $VersionCode)"
 
+    $ChangelogExisted = Test-Path $ChangelogAssetFile
+    if ($ChangelogExisted) {
+        $OriginalChangelogText = [System.IO.File]::ReadAllText($ChangelogAssetFile, $Utf8NoBom)
+    }
+    Update-BundledChangelog `
+        -Path $ChangelogAssetFile `
+        -Version $Version `
+        -VersionCode $VersionCode `
+        -Date ([DateTimeOffset]::Now.ToString("yyyy-MM-dd")) `
+        -Notes $Notes
+    $ChangelogModified = $true
+    Write-Ok "已同步更新内置更新日志 (app/src/main/assets/changelog.json)"
+
     Write-Step "4/6 执行测试与正式签名打包"
     $gradleTasks = @()
     if (-not $SkipTests) { $gradleTasks += ":app:testDebugUnitTest" }
@@ -476,6 +532,7 @@ try {
 
     $notesTempFile = Join-Path $versionDir "RELEASE_NOTES.md"
     [System.IO.File]::WriteAllText($notesTempFile, $Notes + "`n", $Utf8NoBom)
+    [System.IO.File]::WriteAllText((Join-Path $latestDir "RELEASE_NOTES.md"), $Notes + "`n", $Utf8NoBom)
 
     $sizeMb = [Math]::Round($apkInfo.Length / 1MB, 2)
     Write-Ok "已生成签名包 ($sizeMb MB) 与 latest.json"
@@ -486,11 +543,12 @@ try {
     if ($SkipUpload) {
         Write-Step "6/6 已跳过 Git 推送与 GitHub Release 上传 (-SkipUpload)"
         $GradleModified = $false
+        $ChangelogModified = $false
         exit 0
     }
 
     Write-Step "6/6 提交版本、推送 Tag 并发布 GitHub Release"
-    Invoke-Git @("add", "app/build.gradle.kts") | Out-Null
+    Invoke-Git @("add", "app/build.gradle.kts", "app/src/main/assets/changelog.json") | Out-Null
     if ($UsedUpdateMd) {
         $OriginalUpdateMdText = [System.IO.File]::ReadAllText($UpdateMdFile, $Utf8NoBom)
         [System.IO.File]::WriteAllText($UpdateMdFile, $UpdateMdTemplate, $Utf8NoBom)
@@ -502,10 +560,12 @@ try {
     if ($stagedDiff.Output) {
         Invoke-Git @("commit", "-m", "release: $tagName") | Out-Null
         $GradleModified = $false
+        $ChangelogModified = $false
         $UpdateMdModified = $false
         Write-Ok "已提交版本变更 (release: $tagName)"
     } else {
         $GradleModified = $false
+        $ChangelogModified = $false
         $UpdateMdModified = $false
     }
 
@@ -621,6 +681,15 @@ try {
         Write-Warn "构建/发布未完成，已自动还原 app/build.gradle.kts"
         [System.IO.File]::WriteAllText($GradleFile, $OriginalGradleText, $Utf8NoBom)
         Invoke-Git @("reset", "-q", "HEAD", "--", "app/build.gradle.kts") -AllowFailure | Out-Null
+    }
+    if ($ChangelogModified) {
+        Write-Warn "已自动还原 app/src/main/assets/changelog.json"
+        if ($ChangelogExisted -and $null -ne $OriginalChangelogText) {
+            [System.IO.File]::WriteAllText($ChangelogAssetFile, $OriginalChangelogText, $Utf8NoBom)
+        } elseif (Test-Path $ChangelogAssetFile) {
+            Remove-Item -Force $ChangelogAssetFile
+        }
+        Invoke-Git @("reset", "-q", "HEAD", "--", "app/src/main/assets/changelog.json") -AllowFailure | Out-Null
     }
     if ($UpdateMdModified -and $null -ne $OriginalUpdateMdText) {
         Write-Warn "已自动还原 UPDATE.md"

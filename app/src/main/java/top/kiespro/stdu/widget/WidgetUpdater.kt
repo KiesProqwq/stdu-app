@@ -1,15 +1,17 @@
 package top.kiespro.stdu.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.os.PowerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Widget 刷新入口：读数据 → 渲染推送 → 调度下一分钟闹钟 → 天气异步补刷。
+ * Widget 刷新入口：先确认桌面存在已绑定组件 → 读数据 → 渲染推送 → 调度非唤醒 RTC 闹钟 → 亮屏时补刷天气。
  * 任意线程可安全调用 [requestUpdateAll]。
  */
 object WidgetUpdater {
@@ -21,24 +23,56 @@ object WidgetUpdater {
         scope.launch { runCatching { updateAll(app) } }
     }
 
-    suspend fun updateAll(context: Context) {
-        val mgr = AppWidgetManager.getInstance(context) ?: return
-        val snap = WidgetData.load(context)
-        val weather = WidgetWeather.cached(context)
-        pushAll(context, mgr, snap, weather)
-        WidgetAlarm.scheduleNext(context, snap)
+    fun launchForReceiver(
+        context: Context,
+        fromAlarm: Boolean,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                runCatching { updateAll(app, fromAlarm = fromAlarm) }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
 
-        // 天气只在过期时补拉一次；拿到新值后仅重绘角标，不重复计算课表
-        if (!WidgetWeather.isFresh(context)) {
-            WidgetWeather.refreshAsync(context) { fresh ->
-                if (fresh != null) {
-                    runCatching {
-                        AppWidgetManager.getInstance(context)?.let { pushAll(context, it, snap, fresh) }
-                    }
+    suspend fun updateAll(context: Context, fromAlarm: Boolean = false) {
+        val app = context.applicationContext
+        // 桌面未添加任何小组件时，立即清除遗留闹钟并退出，避免无意义唤醒与后台流量
+        if (!BaseWidgetProvider.anyBound(app)) {
+            WidgetAlarm.cancel(app)
+            return
+        }
+        val mgr = AppWidgetManager.getInstance(app) ?: return
+        val interactive = isScreenInteractive(app)
+        val snap = WidgetData.load(app)
+        // 息屏状态下由后台闹钟触发时，不重绘 RemoteViews、不拉天气，仅维持下次非唤醒调度
+        if (fromAlarm && !interactive) {
+            WidgetAlarm.scheduleNext(app, snap)
+            return
+        }
+        val weather = WidgetWeather.cached(app)
+        pushAll(app, mgr, snap, weather)
+        WidgetAlarm.scheduleNext(app, snap)
+
+        // 天气只在亮屏且缓存过期时在当前协程内补拉一次（受 goAsync 监管、并发去重）
+        if (interactive && !WidgetWeather.isFresh(app)) {
+            val fresh = WidgetWeather.refresh(app)
+            if (fresh != null) {
+                runCatching {
+                    AppWidgetManager.getInstance(app)?.let { pushAll(app, it, snap, fresh) }
                 }
             }
         }
     }
+
+    private fun isScreenInteractive(context: Context): Boolean =
+        runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isInteractive ?: true
+        }.getOrDefault(true)
 
     private fun pushAll(
         context: Context,

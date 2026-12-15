@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -72,7 +73,7 @@ fun ScheduleGrid(
     paletteMap: Map<String, CoursePalette> = emptyMap(),
     showWeekend: Boolean = true,
     draft: GridDraft? = null,
-    onCourseClick: (CourseBlock) -> Unit,
+    onSlotClick: (ScheduleSlotGroup) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 只由设置决定：勾选“显示周六 / 周日”就恒显示 7 列（即使当周末没课），
@@ -88,6 +89,9 @@ fun ScheduleGrid(
     val narrow = shownDays.last > 5
     val headerBg = if (IsDark) Color(0xFF1C1C20) else Color.White
     val weekendColor = BrandIcon
+    val dayGroups = remember(weekCourses) {
+        weekCourses.groupBy { it.dayOfWeek }.mapValues { (_, list) -> groupDayConflicts(list) }
+    }
 
     Column(modifier) {
         // ---- 横轴：交叉角月份（强调色）+ 单字星期 + 日期 + 圆点 ----
@@ -240,24 +244,22 @@ fun ScheduleGrid(
                                 }
                             }
                         }
-                        // 课程卡：位置与高度严格由节次决定
-                        weekCourses
-                            .filter { it.dayOfWeek == day }
-                            .forEach { course ->
-                                val top = ((course.startPeriod - 1) * RowHeight.value).dp + 3.dp
-                                val cardHeight =
-                                    ((course.endPeriod - course.startPeriod + 1) * RowHeight.value).dp - 6.dp
-                                CourseCard(
-                                    course = course,
-                                    narrow = narrow,
-                                    paletteMap = paletteMap,
-                                    modifier = Modifier
-                                        .offset(y = top)
-                                        .height(cardHeight)
-                                        .padding(horizontal = 2.dp),
-                                    onClick = { onCourseClick(course) },
-                                )
-                            }
+                        // 课程卡：按同天重叠分组渲染，冲突时段以叠卡 + 红点 ×N 醒目提示
+                        dayGroups[day].orEmpty().forEach { group ->
+                            val top = ((group.startPeriod - 1) * RowHeight.value).dp + 3.dp
+                            val cardHeight =
+                                ((group.endPeriod - group.startPeriod + 1) * RowHeight.value).dp - 6.dp
+                            CourseCard(
+                                group = group,
+                                narrow = narrow,
+                                paletteMap = paletteMap,
+                                modifier = Modifier
+                                    .offset(y = top)
+                                    .height(cardHeight)
+                                    .padding(horizontal = 2.dp),
+                                onClick = { onSlotClick(group) },
+                            )
+                        }
                         // 排课草稿：半透明幽灵卡，压在真课程上面才看得见冲突
                         draft?.slots?.forEachIndexed { index, slot ->
                             if (slot.day != day) return@forEachIndexed
@@ -336,8 +338,8 @@ fun ScheduleGrid(
                                         draft.onGesture(GridGesture.Drag(it.first, it.second))
                                     }
                                 }
-                                if (!moved) {
-                                    // 只是点了一下空白格：按一下的范围当两节连堂
+                                if (!moved && draftHit < 0) {
+                                    // 只是点了一下空白格：按一下的范围当两节连堂；轻点已有草稿块不误改其节次
                                     draft.onGesture(
                                         GridGesture.Drag(at.first, (at.second + 1).coerceAtMost(maxPeriod))
                                     )
@@ -418,69 +420,116 @@ private fun GhostCard(
     }
 }
 
-/** 马卡龙课程卡：淡色底 + 同色系深色文字；名称顶部居中，教师/教室沉入底部浅色遮罩并居中 */
+/** 马卡龙课程卡：淡色底 + 同色系深色文字；存在冲突时右下露出叠卡底边并在顶部展示红点 ×N */
 @Composable
 private fun CourseCard(
-    course: CourseBlock,
+    group: ScheduleSlotGroup,
     narrow: Boolean,
     paletteMap: Map<String, CoursePalette>,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val course = group.primary
+    val conflicted = group.hasConflict
     val pal = paletteMap[course.name] ?: paletteFor(course.name)
-    Column(
-        modifier
-            .shadow(elevation = 1.dp, shape = RoundedCornerShape(5.dp), clip = false)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(5.dp))
-            .background(pal.container)
-            .liquidPress(pressedScale = 0.96f, pressedAlpha = 0.92f, haptic = HapticType.TAP, onClick = onClick)
-    ) {
-        // 课程名（一级，顶部居中）
-        Text(
-            course.name,
-            fontSize = if (narrow) 10.sp else 12.sp,
-            lineHeight = if (narrow) 12.sp else 14.sp,
-            fontWeight = FontWeight.Bold,
-            color = pal.title,
-            maxLines = if (narrow) 3 else 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-        )
-        Spacer(Modifier.weight(1f).heightIn(min = 2.dp))
-        // 底部浅色遮罩：教师 + 教室（居中）
-        if (course.teacher.isNotBlank() || course.place.isNotBlank()) {
-            Column(
+    val shape = RoundedCornerShape(5.dp)
+
+    Box(modifier.fillMaxWidth()) {
+        if (conflicted) {
+            val backFill = if (IsDark) Color(0xFF332227) else Color(0xFFF7E2E4)
+            val backBorder = TodayAccent.copy(alpha = if (IsDark) 0.45f else 0.35f)
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .background(Color.White.copy(alpha = 0.5f))
-                    .padding(horizontal = 3.dp, vertical = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (course.teacher.isNotBlank()) {
+                    .fillMaxSize()
+                    .padding(start = 3.dp, top = 3.dp)
+                    .clip(shape)
+                    .background(backFill)
+                    .border(0.8.dp, backBorder, shape)
+            )
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .then(if (conflicted) Modifier.padding(end = 3.dp, bottom = 3.dp) else Modifier)
+                .shadow(elevation = 1.dp, shape = shape, clip = false)
+                .clip(shape)
+                .background(pal.container)
+                .then(
+                    if (conflicted) Modifier.border(0.8.dp, TodayAccent.copy(alpha = 0.45f), shape)
+                    else Modifier
+                )
+                .liquidPress(pressedScale = 0.96f, pressedAlpha = 0.92f, haptic = HapticType.TAP, onClick = onClick)
+        ) {
+            if (conflicted) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 3.dp, start = 3.dp, end = 3.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(TodayAccent)
+                    )
                     Text(
-                        course.teacher,
+                        text = "×${group.courses.size}",
                         fontSize = 9.sp,
                         lineHeight = 10.sp,
-                        color = pal.body,
+                        fontWeight = FontWeight.Bold,
+                        color = pal.title,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
                     )
                 }
-                if (course.place.isNotBlank()) {
-                    Text(
-                        course.place,
-                        fontSize = if (narrow) 8.sp else 9.sp,
-                        lineHeight = if (narrow) 9.sp else 11.sp,
-                        color = pal.body.copy(alpha = 0.85f),
-                        maxLines = if (narrow) 3 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
+            }
+            // 课程名（一级，顶部居中）
+            Text(
+                course.name,
+                fontSize = if (narrow) 10.sp else 12.sp,
+                lineHeight = if (narrow) 12.sp else 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = pal.title,
+                maxLines = if (conflicted) 2 else if (narrow) 3 else 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = if (conflicted) 2.dp else 4.dp),
+            )
+            Spacer(Modifier.weight(1f).heightIn(min = 2.dp))
+            // 底部浅色遮罩：教师 + 教室（居中）
+            if (course.teacher.isNotBlank() || course.place.isNotBlank()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color.White.copy(alpha = 0.5f))
+                        .padding(horizontal = 3.dp, vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (!conflicted && course.teacher.isNotBlank()) {
+                        Text(
+                            course.teacher,
+                            fontSize = 9.sp,
+                            lineHeight = 10.sp,
+                            color = pal.body,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (course.place.isNotBlank()) {
+                        Text(
+                            course.place,
+                            fontSize = if (narrow) 8.sp else 9.sp,
+                            lineHeight = if (narrow) 9.sp else 11.sp,
+                            color = pal.body.copy(alpha = 0.85f),
+                            maxLines = if (conflicted) 2 else if (narrow) 3 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }

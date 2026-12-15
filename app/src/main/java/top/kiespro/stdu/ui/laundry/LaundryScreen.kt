@@ -653,7 +653,6 @@ private fun LaundryAccountCard(
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
@@ -663,6 +662,7 @@ private fun LaundryAccountCard(
                         color = InkDark,
                         maxLines = 1,
                         softWrap = false,
+                        modifier = Modifier.alignByBaseline(),
                     )
                     if (acc.giftBalanceLi > 0) {
                         Text(
@@ -672,7 +672,7 @@ private fun LaundryAccountCard(
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier
-                                .padding(bottom = 3.dp)
+                                .alignByBaseline()
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(kind.soft)
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
@@ -684,7 +684,7 @@ private fun LaundryAccountCard(
                             color = InkGray,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.padding(bottom = 3.dp),
+                            modifier = Modifier.alignByBaseline(),
                         )
                     }
                 }

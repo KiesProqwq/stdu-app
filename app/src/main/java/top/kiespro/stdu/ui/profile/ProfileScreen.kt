@@ -1,5 +1,10 @@
 package top.kiespro.stdu.ui.profile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,9 +29,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import top.kiespro.stdu.BuildConfig
 import top.kiespro.stdu.SyncScheduler
 import top.kiespro.stdu.data.TermCalculator
 import top.kiespro.stdu.data.model.campusById
+import top.kiespro.stdu.data.update.ChangelogParser
 import top.kiespro.stdu.ui.LocalOpenThemePicker
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.community.CommunityViewModel
@@ -64,6 +71,7 @@ fun ProfileScreen(
     val xuexitong by xuexitongModel.state.collectAsStateWithLifecycle()
     val community by communityModel.state.collectAsStateWithLifecycle()
     val infoModel: ProfileInfoViewModel = composeViewModel()
+    val changelog by infoModel.changelog.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val openThemePicker = LocalOpenThemePicker.current
     val haptics = rememberAppHaptics()
@@ -71,6 +79,8 @@ fun ProfileScreen(
     var stack by rememberSaveable { mutableStateOf(listOf(ProfilePage.HOME.name)) }
     fun go(next: ProfilePage) { stack = pushProfilePage(stack, next) }
     fun back() { stack = popProfilePage(stack) }
+    var changelogSeenBefore by rememberSaveable { mutableIntStateOf(BuildConfig.VERSION_CODE) }
+    LaunchedEffect(Unit) { infoModel.loadChangelog() }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var showWeChatSso by rememberSaveable { mutableStateOf(false) }
@@ -94,6 +104,18 @@ fun ProfileScreen(
     }
     val scheduleHasLongshan = state.schedule?.courses?.takeIf { it.isNotEmpty() }?.any { "龙山" in it.campus }
     val currentCampus = campusById(s.effectiveCampusId(scheduleHasLongshan))
+    val currentVersionCode = BuildConfig.VERSION_CODE
+    val currentVersionName = BuildConfig.VERSION_NAME
+    val showChangelogBanner = state.bootstrapped &&
+        ChangelogParser.shouldShowUpdateBanner(
+            currentVersionCode = currentVersionCode,
+            lastSeenVersionCode = s.lastSeenChangelogVersionCode,
+        )
+    val currentChangelogEntry = changelog.entries.firstOrNull {
+        it.versionCode == currentVersionCode || it.version == currentVersionName
+    }
+    val changelogSummary = currentChangelogEntry?.let { ChangelogParser.summarize(it) }
+        ?: "点击查看本次及历次版本具体更新内容"
     SettingsTheme {
         PageStack(stack, ::back) { key ->
         val page = ProfilePage.valueOf(key)
@@ -111,6 +133,22 @@ fun ProfileScreen(
                             Text("学号 ${studentId.ifBlank { "暂无信息" }}", color = InkGray, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                         }
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = InkGray)
+                    }
+                    AnimatedVisibility(
+                        visible = showChangelogBanner,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        UpdateLogPromptBanner(
+                            versionName = currentChangelogEntry?.version ?: currentVersionName,
+                            summary = changelogSummary,
+                            onOpen = {
+                                changelogSeenBefore = s.lastSeenChangelogVersionCode
+                                viewModel.markChangelogSeen(currentVersionCode)
+                                go(ProfilePage.CHANGELOG)
+                            },
+                            onDismiss = { viewModel.markChangelogSeen(currentVersionCode) },
+                        )
                     }
                     SettingsSection("课程与同步") {
                         SettingsItem("所在校区", Icons.Outlined.LocationOn, "空教室等校园功能默认使用此校区", value = currentCampus.shortName, divider = true) { editor = "campus" }
@@ -344,6 +382,10 @@ fun ProfileScreen(
                     SettingsHint("连接设置与同步与数据使用同一份配置")
                 }
                 ProfilePage.ABOUT -> AboutPage(
+                    openChangelog = {
+                        changelogSeenBefore = currentVersionCode
+                        go(ProfilePage.CHANGELOG)
+                    },
                     openLicenses = { go(ProfilePage.LICENSES) },
                     state = state,
                     onCheckUpdate = { viewModel.checkUpdate(manual = true) },
@@ -351,6 +393,7 @@ fun ProfileScreen(
                     onCheckTmcampusUpdate = { viewModel.checkTmcampusUpdate(manual = true) },
                     onOpenTmcampusUpdate = { viewModel.openTmcampusUpdateDialog() },
                 )
+                ProfilePage.CHANGELOG -> ChangelogPage(infoModel, seenBeforeVersionCode = changelogSeenBefore)
                 ProfilePage.LICENSES -> LicensesPage(infoModel)
                 ProfilePage.INSIGHTS -> Unit
             }

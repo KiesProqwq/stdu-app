@@ -1,0 +1,38 @@
+# Baseline Profile for STDU Campus (TieDaTong):
+# Covers cold start (Application/Activity/Bootstrap), Schedule/Service/Misc/Profile tabs,
+# Liquid Glass rendering, local stores, and Notice Center.
+HSPLtop/kiespro/stdu/TimetableApp;->**(**)**
+HSPLtop/kiespro/stdu/AppContainer;->**(**)**
+HSPLtop/kiespro/stdu/MainActivity;->**(**)**
+HSPLtop/kiespro/stdu/MainActivityKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/MainViewModel;->**(**)**
+HSPLtop/kiespro/stdu/ui/MainViewModel$**;->**(**)**
+HSPLtop/kiespro/stdu/ui/MainScaffoldKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/theme/ThemeKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/theme/ColorsKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/glass/LiquidGlassSurfaceKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/glass/LiquidPressKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/schedule/ScheduleScreenKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/schedule/ScheduleGridKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/schedule/ScheduleConflictsKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/service/ServiceScreenKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/water/WaterScreenKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/water/WaterViewModel;->**(**)**
+HSPLtop/kiespro/stdu/ui/misc/MiscScreenKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/profile/ProfileScreenKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/stats/StatsScreenKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/stats/StatsCalculator;->**(**)**
+HSPLtop/kiespro/stdu/ui/xuexitong/SmartNoticeCardKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/xuexitong/NoticeCenterSheetKt;->**(**)**
+HSPLtop/kiespro/stdu/ui/xuexitong/XuexitongViewModel;->**(**)**
+HSPLtop/kiespro/stdu/data/TermCalculator;->**(**)**
+HSPLtop/kiespro/stdu/data/local/SettingsStore;->**(**)**
+HSPLtop/kiespro/stdu/data/local/ScheduleCache;->**(**)**
+HSPLtop/kiespro/stdu/data/xuexitong/NoticeFormat;->**(**)**
+HSPLtop/kiespro/stdu/data/xuexitong/NoticeExtract;->**(**)**
+Lcom/kyant/backdrop/DrawBackdropNode;
+Lcom/kyant/backdrop/DrawBackdropElement;
+Lcom/kyant/backdrop/backdrops/LayerBackdrop;
+Lcom/kyant/backdrop/backdrops/LayerBackdropNode;
+HSPLcom/kyant/backdrop/**;->**(**)**
+HSPLcom/kyant/shapes/**;->**(**)**

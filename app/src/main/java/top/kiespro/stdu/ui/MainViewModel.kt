@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,8 +90,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val apkDownloadState: StateFlow<top.kiespro.stdu.data.update.ApkDownloadState>
         get() = container.apkDownloader.state
 
-    private val today: LocalDate = TermCalculator.today()
+    /** 动态读取当日日期，避免应用跨午夜常驻内存时日期/周次停留在昨天 */
+    private val today: LocalDate get() = TermCalculator.today()
     private var manualTermSelection = false
+    /** 不记住密码登录时仅在当前会话内存中保留密码，供首次同步与重试使用 */
+    private var sessionPassword: String? = null
 
     init {
         bootstrap()
@@ -178,22 +183,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.IO) { container.notes.addImageBytes(bytes) }
 
     private fun bootstrap() = viewModelScope.launch {
-        val purgedCredentials = withContext(Dispatchers.IO) {
-            runCatching { container.settings.purgeUndecryptableCredentials() }.getOrDefault(false)
+        val (purgedCredentials, initialSettings, cached) = coroutineScope {
+            val cacheJob = async(Dispatchers.IO) { container.cache.load() }
+            val purged = withContext(Dispatchers.IO) {
+                runCatching { container.settings.purgeUndecryptableCredentials() }.getOrDefault(false)
+            }
+            val loadedSettings = container.settings.first()
+            Triple(purged, loadedSettings, cacheJob.await())
         }
-        var s = container.settings.first()
+        var s = initialSettings
         top.kiespro.stdu.ui.theme.ThemePreference.apply(
             themeMode = s.themeMode,
             themeColorArgb = s.themeColorArgb,
             dynamicColor = s.useDynamicColor,
         )
-        val cached = withContext(Dispatchers.IO) { container.cache.load() }
         if (!s.welcomeInitialized) {
-            container.settings.initializeWelcome(s.account.isNotBlank() || cached != null)
+            container.settings.initializeWelcome(
+                hasExistingProfile = s.account.isNotBlank() || cached != null,
+                currentVersionCode = top.kiespro.stdu.BuildConfig.VERSION_CODE,
+            )
             s = container.settings.first()
         }
         val calendarTerm = TermCalculator.autoTerm(today)
-        val currentCache = container.cache.load(calendarTerm)
+        val currentCache = if (cached != null && TermSpec(cached.xnm, cached.term) == calendarTerm) {
+            cached
+        } else {
+            withContext(Dispatchers.IO) { container.cache.load(calendarTerm) }
+        }
         // Keep showing the last good semester until the new one has actual courses.
         val schedule = listOfNotNull(currentCache?.takeIf { it.courses.isNotEmpty() }, cached)
             .maxWithOrNull(compareBy { schedule: CachedSchedule -> TermSpec(schedule.xnm, schedule.term).rank })
@@ -263,8 +279,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _state.update { it.copy(loginBusy = true, loginError = null) }
         viewModelScope.launch {
+            sessionPassword = password
             container.settings.saveCredentials(account, password.takeIf { remember }, baseUrl, remember)
-            container.cache.clear()
+            withContext(Dispatchers.IO) { container.cache.clear() }
             val s = container.settings.first()
             val term = TermCalculator.autoTerm(today)
             _state.update {
@@ -278,7 +295,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             SyncScheduler.ensure(getApplication())
             logTo("连接教务系统，登录账号…")
             // 自动模式（requested=null）：仓库内部按时间定位学期、逐候选回退，并附带校历抓取
-            val outcome = doSync(null) { msg -> logTo(msg) }
+            val outcome = doSync(null, passwordOverride = password) { msg -> logTo(msg) }
             if (outcome is ScheduleRepository.SyncOutcome.Failure) {
                 logTo("获取失败：${outcome.message}")
                 _state.update { it.copy(firstFetchActive = false, firstFetchFailed = true) }
@@ -413,7 +430,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(firstFetchActive = true, firstFetchFailed = false, fetchLogs = emptyList()) }
             logTo("连接教务系统，登录账号…")
             // 自动模式：附带校历抓取（同首次登录）
-            val outcome = doSync(null) { msg -> logTo(msg) }
+            val outcome = doSync(null, passwordOverride = sessionPassword) { msg -> logTo(msg) }
             if (outcome is ScheduleRepository.SyncOutcome.Failure) {
                 logTo("获取失败：${outcome.message}")
                 _state.update { it.copy(firstFetchActive = false, firstFetchFailed = true) }
@@ -435,6 +452,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         viewModelScope.launch {
+            sessionPassword = null
             container.backgroundSyncError.value = null
             val prevAccount = _state.value.settings.account
             container.settings.logout()
@@ -482,30 +500,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun selectTerm(term: TermSpec) {
         if (term == _state.value.term) return
         manualTermSelection = true
-        val s = _state.value.settings
-        val cached = container.cache.load(term)
-        if (cached == null) {
-            // Do not blank a working timetable while an uncached term is loading.
-            sync(term)
-            return
-        }
-        _state.update {
-            val keptBirthday = cached.student.birthday.ifBlank {
-                it.schedule?.student
-                    ?.takeIf { prev -> prev.studentId == cached.student.studentId }
-                    ?.birthday.orEmpty()
+        viewModelScope.launch {
+            val s = _state.value.settings
+            val cached = withContext(Dispatchers.IO) { container.cache.load(term) }
+            if (cached == null) {
+                // Do not blank a working timetable while an uncached term is loading.
+                doSync(term)
+                return@launch
             }
-            val displayCached = if (keptBirthday != cached.student.birthday) {
-                cached.copy(student = cached.student.copy(birthday = keptBirthday))
-            } else cached
-            it.copy(
-                term = term,
-                week = TermCalculator.weekOf(termStartOf(s, term), today),
-                schedule = displayCached,
-                syncMessage = null,
-            )
+            _state.update {
+                val keptBirthday = cached.student.birthday.ifBlank {
+                    it.schedule?.student
+                        ?.takeIf { prev -> prev.studentId == cached.student.studentId }
+                        ?.birthday.orEmpty()
+                }
+                val displayCached = if (keptBirthday != cached.student.birthday) {
+                    cached.copy(student = cached.student.copy(birthday = keptBirthday))
+                } else cached
+                it.copy(
+                    term = term,
+                    week = TermCalculator.weekOf(termStartOf(s, term), today),
+                    schedule = displayCached,
+                    syncMessage = null,
+                )
+            }
+            doSync(term)
         }
-        sync(term)
     }
 
     /** 后台静默同步（定期/手动刷新），无进度页 */
@@ -514,13 +534,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 可等待的同步：供登录后的首次获取 await 使用；onLog 输出阶段日志 */
     private suspend fun doSync(
         term: TermSpec? = null,
+        passwordOverride: String? = sessionPassword,
         onLog: (String) -> Unit = {},
     ): ScheduleRepository.SyncOutcome {
         if (_state.value.syncing) {
             return ScheduleRepository.SyncOutcome.Failure("已有同步任务在进行")
         }
         _state.update { it.copy(syncing = true, syncMessage = null) }
-        val outcome = container.repository.sync(term, onLog)
+        val outcome = container.repository.sync(term, passwordOverride = passwordOverride, onLog = onLog)
         when (outcome) {
             is ScheduleRepository.SyncOutcome.Success -> {
                 container.backgroundSyncError.value = null
@@ -935,6 +956,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissTmcampusDialog() {
         _state.update { it.copy(tmcampusDialogVisible = false) }
         container.apkDownloader.resetIfFinished()
+    }
+
+    /** 标记当前版本更新日志提示已查看或关闭，下次升级到更高版本前不再在「我的」页展示 */
+    fun markChangelogSeen(versionCode: Int = top.kiespro.stdu.BuildConfig.VERSION_CODE) {
+        val currentSeen = _state.value.settings.lastSeenChangelogVersionCode
+        if (versionCode <= currentSeen) return
+        _state.update { it.copy(settings = it.settings.copy(lastSeenChangelogVersionCode = versionCode)) }
+        viewModelScope.launch {
+            runCatching { container.settings.setLastSeenChangelogVersionCode(versionCode) }
+        }
     }
 
     /** 每次打开应用进入前台时自动检查更新（仅在「推迟 12 小时」有效期内跳过） */

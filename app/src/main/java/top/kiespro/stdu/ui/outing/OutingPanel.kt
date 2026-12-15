@@ -508,14 +508,20 @@ private fun TimeFieldTile(
     ) {
         Text(label, fontSize = 11.sp, color = InkMid)
         Spacer(Modifier.height(4.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkDark)
+        Row {
+            Text(
+                value,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = InkDark,
+                modifier = Modifier.alignByBaseline(),
+            )
             Spacer(Modifier.width(4.dp))
             Text(
                 fullValue.substringAfterLast(":", "00").let { ":$it" },
                 fontSize = 11.sp,
                 color = InkGray,
-                modifier = Modifier.padding(bottom = 3.dp),
+                modifier = Modifier.alignByBaseline(),
             )
         }
     }

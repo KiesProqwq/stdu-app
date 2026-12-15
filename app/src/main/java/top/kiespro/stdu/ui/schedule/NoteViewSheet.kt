@@ -1,6 +1,7 @@
 package top.kiespro.stdu.ui.schedule
 
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -21,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.kiespro.stdu.data.model.CourseNote
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
@@ -156,9 +160,56 @@ fun NoteViewSheet(
  * 缩到高度上限又会只剩窄窄一条、右边一大片空白。所以长图统一「铺满宽 + 从顶部裁」，
  * 看起来像一页纸的开头，想看全就点开全屏。
  */
+/** 笔记图片降采样解码与内存 LRU 缓存（按目标边长采样，避免主线程 I/O 与高像素 OOM）。 */
+internal object NoteBitmapCache {
+    private const val MAX_CACHE_BYTES = 16 * 1024 * 1024
+    private val cache = object : LruCache<String, ImageBitmap>(MAX_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            (value.width.toLong() * value.height.toLong() * 4L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    fun get(path: String, maxSidePx: Int): ImageBitmap? = cache.get("$path@$maxSidePx")
+
+    internal fun computeInSampleSize(rawWidth: Int, rawHeight: Int, maxSidePx: Int): Int {
+        if (rawWidth <= 0 || rawHeight <= 0 || maxSidePx <= 0) return 1
+        var sample = 1
+        while (rawWidth / (sample * 2) >= maxSidePx || rawHeight / (sample * 2) >= maxSidePx) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    fun decode(path: String, maxSidePx: Int): ImageBitmap? {
+        val key = "$path@$maxSidePx"
+        cache.get(key)?.let { return it }
+        val decoded = runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, maxSidePx)
+            }
+            BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+        }.getOrNull() ?: return null
+        cache.put(key, decoded)
+        return decoded
+    }
+}
+
+@Composable
+internal fun rememberNoteImageBitmap(path: String, maxSidePx: Int): ImageBitmap? {
+    val cached = remember(path, maxSidePx) { NoteBitmapCache.get(path, maxSidePx) }
+    val loaded by produceState<ImageBitmap?>(initialValue = cached, key1 = path, key2 = maxSidePx) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) { NoteBitmapCache.decode(path, maxSidePx) }
+        }
+    }
+    return loaded
+}
+
 @Composable
 private fun NoteBigImage(path: String, onClick: () -> Unit) {
-    val bitmap = remember(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
+    val bitmap = rememberNoteImageBitmap(path, maxSidePx = 1080)
     if (bitmap == null) {
         Box(
             Modifier
@@ -189,7 +240,7 @@ private fun NoteBigImage(path: String, onClick: () -> Unit) {
                 .clickable(onClick = onClick),
         ) {
             Image(
-                bitmap.asImageBitmap(),
+                bitmap,
                 contentDescription = "笔记图片",
                 modifier = Modifier.fillMaxSize(),
                 // 长图从顶部裁：笔记重点通常在第一行
@@ -203,7 +254,7 @@ private fun NoteBigImage(path: String, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FullScreenImage(path: String, onDismiss: () -> Unit) {
-    val bitmap = remember(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
+    val bitmap = rememberNoteImageBitmap(path, maxSidePx = 1920)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -216,7 +267,7 @@ private fun FullScreenImage(path: String, onDismiss: () -> Unit) {
         ) {
             if (bitmap != null) {
                 Image(
-                    bitmap.asImageBitmap(),
+                    bitmap,
                     contentDescription = "笔记图片",
                     modifier = Modifier
                         .fillMaxSize()

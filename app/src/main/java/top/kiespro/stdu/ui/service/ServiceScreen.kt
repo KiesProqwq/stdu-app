@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,13 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import top.kiespro.stdu.ui.glass.AppSprings
-import top.kiespro.stdu.ui.glass.GlassElevation
 import top.kiespro.stdu.ui.glass.HapticType
-import top.kiespro.stdu.ui.glass.liquidGlassSurface
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.laundry.LaundryScreen
 import top.kiespro.stdu.ui.laundry.LaundryViewModel
@@ -53,35 +49,35 @@ object ServiceSelection {
  */
 @Composable
 fun ServiceScreen(waterModel: WaterViewModel, laundryModel: LaundryViewModel) {
-    val backdrop = rememberLayerBackdrop()
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(appBackground()))
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Text(
-                "校园服务",
-                modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-                color = InkDark,
-                letterSpacing = 0.3.sp,
-            )
-            ServiceSwitcher(
-                selected = ServiceSelection.index,
-                onSelect = { ServiceSelection.index = it },
-                backdrop = backdrop,
-                modifier = Modifier.padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 10.dp),
-            )
-            Box(Modifier.weight(1f)) {
-                AnimatedContent(
-                    targetState = ServiceSelection.index,
-                    transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(160)) },
-                    label = "service",
-                ) { index ->
-                    when (index) {
-                        0 -> WaterScreen(waterModel, embedded = true)
-                        1 -> LaundryScreen(laundryModel, embedded = true)
-                        else -> PickupScreen(embedded = true)
-                    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(appBackground())
+            .statusBarsPadding(),
+    ) {
+        Text(
+            "校园服务",
+            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
+            fontSize = 34.sp,
+            fontWeight = FontWeight.Bold,
+            color = InkDark,
+            letterSpacing = 0.3.sp,
+        )
+        ServiceSwitcher(
+            selected = ServiceSelection.index,
+            onSelect = { ServiceSelection.index = it },
+            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 10.dp),
+        )
+        Box(Modifier.weight(1f)) {
+            AnimatedContent(
+                targetState = ServiceSelection.index,
+                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(160)) },
+                label = "service",
+            ) { index ->
+                when (index) {
+                    0 -> WaterScreen(waterModel, embedded = true)
+                    1 -> LaundryScreen(laundryModel, embedded = true)
+                    else -> PickupScreen(embedded = true)
                 }
             }
         }
@@ -92,7 +88,6 @@ fun ServiceScreen(waterModel: WaterViewModel, laundryModel: LaundryViewModel) {
 private fun ServiceSwitcher(
     selected: Int,
     onSelect: (Int) -> Unit,
-    backdrop: Backdrop,
     modifier: Modifier = Modifier,
 ) {
     val items = listOf(
@@ -109,17 +104,15 @@ private fun ServiceSwitcher(
         LaunchedEffect(selected) {
             position.animateTo(selected.toFloat(), AppSprings.Fluid)
         }
+        val trackShape = RoundedCornerShape(22.dp)
         Box(
-            Modifier.fillMaxSize().liquidGlassSurface(
-                backdrop = backdrop,
-                elevation = GlassElevation.Control,
-                corner = 22.dp,
-                shadowAlpha = 0.10f,
-                onSurface = {
-                    drawRect(if (IsDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.035f))
-                },
-            ),
-        ) {}
+            Modifier
+                .fillMaxSize()
+                .clip(trackShape)
+                .background(if (IsDark) Color.White.copy(alpha = 0.08f) else GlassControlColor)
+                .background(if (IsDark) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.035f))
+                .border(1.dp, GlassEdge, trackShape),
+        )
         Box(
             Modifier
                 .padding(3.dp)
