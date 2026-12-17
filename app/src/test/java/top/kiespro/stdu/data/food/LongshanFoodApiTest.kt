@@ -5,7 +5,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
-import top.kiespro.stdu.data.local.LongshanFoodCache
 import top.kiespro.stdu.ui.misc.MiscUiState
 import java.nio.file.Files
 

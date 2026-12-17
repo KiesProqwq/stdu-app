@@ -14,10 +14,29 @@
 - **统计分析与桌面微件**：统计学期进度、课时构成与每周空闲时间段；内置 2×2 / 4×2 课程桌面微件与校区实时天气提示（Open-Meteo）。
 - **演示模式**：内置 `demo` 构建变体，使用虚构课程与服务数据展示完整界面。
 
-## 构建与运行
+## 项目结构
 
-详细构建步骤见 [BUILD.md](BUILD.md)。
+| 目录 | 内容 |
+| --- | --- |
+| [app/src/main](app/src/main) | Android 主程序、资源与清单 |
+| [app/src/test](app/src/test) | JVM 单元测试，包路径与对应源码一致 |
+| [app/src/debug](app/src/debug) / [app/src/demo](app/src/demo) | 调试工具与离线演示数据 |
+| [server/api](server/api) | 社区 PHP 接口、管理页面和数据库表结构 |
+| [scripts](scripts) | 发布、服务端部署与宣传视频制作脚本 |
+| [config](config) | Android 本地配置示例 |
+| [docs](docs) | 构建说明与第三方许可 |
+| [gradle](gradle) | Gradle Wrapper 和依赖版本目录 |
+
+Android 源码位于 [top/kiespro/stdu](app/src/main/java/top/kiespro/stdu)。`ui/` 按页面组织，`notify/` 负责提醒与实况通知，`widget/` 负责桌面微件。
+
+在 [data/](app/src/main/java/top/kiespro/stdu/data) 下，同一功能的接口、专用模型和缓存放在一起。例如教务与课表在 `academic/`，校园卡在 `card/`，图书馆在 `library/`。跨功能复用的网络组件、数据模型和本地设置分别放在 `network/`、`model/` 和 `local/`。
+
+## 构建与发布
+
+在仓库根目录运行 `./gradlew :app:testDebugUnitTest :app:assembleDebug`。Windows 下可使用 `.\gradlew.bat`。环境要求、配置示例和本地文件位置见[构建指南](docs/BUILD.md)。
+
+正式发布前在 [UPDATE.md](UPDATE.md) 追加面向用户的变更说明，再运行根目录的 `release.bat`。
 
 ## 开源许可与致谢
 
-本项目代码遵循 [LICENSE](LICENSE)（MIT License），第三方组件与参考项目许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本项目代码遵循 [LICENSE](LICENSE)（MIT License），第三方组件与参考项目许可见[第三方声明](docs/THIRD_PARTY_NOTICES.md)。

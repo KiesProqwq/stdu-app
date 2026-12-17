@@ -341,16 +341,18 @@ class WaterApiTest {
     }
 
     @Test
-    fun cookiePullerReportsExactStagesWithoutNewlineDependency() {
-        fun serveOnce(responseBody: String): Int {
-            val srv = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+    fun cookiePullerReportsExactStagesWithoutNewlineDependency() = kotlinx.coroutines.runBlocking {
+        fun serveSequence(vararg responses: String): Int {
+            val srv = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
             val port = srv.localPort
             Thread {
                 srv.use { ss ->
-                    ss.accept().use { sock ->
-                        sock.getInputStream().bufferedReader().readLine()
-                        sock.getOutputStream().write(responseBody.toByteArray(Charsets.UTF_8))
-                        sock.getOutputStream().flush()
+                    for (responseBody in responses) {
+                        ss.accept().use { sock ->
+                            sock.getInputStream().bufferedReader().readLine()
+                            sock.getOutputStream().write(responseBody.toByteArray(Charsets.UTF_8))
+                            sock.getOutputStream().flush()
+                        }
                     }
                 }
             }.start()
@@ -358,18 +360,18 @@ class WaterApiTest {
         }
 
         // 1) "null" without trailing newline -> EMPTY_OR_NULL (port reachable)
-        val nullRes = CookiePuller.pullDetailed(port = serveOnce("null"), retryOnTimeout = false)
+        val nullRes = CookiePuller.pullDetailed(port = serveSequence("null"), retryOnTimeout = false)
         assertTrue(nullRes is CookiePullResult.Failed)
         assertEquals(PullFailureStage.EMPTY_OR_NULL, (nullRes as CookiePullResult.Failed).stage)
         assertTrue(nullRes.portReachable)
 
         // 2) JSON missing cookie2 -> MISSING_COOKIE2
-        val missingRes = CookiePuller.pullDetailed(port = serveOnce("""{"cookies":{"unb":"12345"}}"""), retryOnTimeout = false)
+        val missingRes = CookiePuller.pullDetailed(port = serveSequence("""{"cookies":{"unb":"12345"}}"""), retryOnTimeout = false)
         assertEquals(PullFailureStage.MISSING_COOKIE2, (missingRes as CookiePullResult.Failed).stage)
 
         // 3) Valid envelope without trailing newline -> Success
         val okRes = CookiePuller.pullDetailed(
-            port = serveOnce("""{"cookies":{"cookie2":"cm_tok_1234567890","munb":"998877"}}"""),
+            port = serveSequence("""{"cookies":{"cookie2":"cm_tok_1234567890","munb":"998877"}}"""),
             retryOnTimeout = false,
         )
         assertTrue(okRes is CookiePullResult.Success)
@@ -382,5 +384,13 @@ class WaterApiTest {
         val refused = CookiePuller.pullDetailed(port = closedPort, retryOnTimeout = false)
         assertEquals(PullFailureStage.CONNECT_REFUSED, (refused as CookiePullResult.Failed).stage)
         assertFalse(refused.portReachable)
+
+        // 5) Transient "null" followed by valid payload retries via suspending delay
+        val retryRes = CookiePuller.pullDetailed(
+            port = serveSequence("null", """{"cookies":{"cookie2":"cm_retry_9988","munb":"776655"}}"""),
+            retryOnTimeout = true,
+        )
+        assertTrue(retryRes is CookiePullResult.Success)
+        assertEquals("cm_retry_9988", (retryRes as CookiePullResult.Success).cookies["cookie2"])
     }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- 仅 Debug 包可用：供 adb 真机立即触发课前/二课灵动岛预览，不会编入 release -->
+        <receiver
+            android:name="top.kiespro.stdu.notify.LiveIslandDebugReceiver"
+            android:permission="android.permission.DUMP"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="top.kiespro.stdu.DEBUG_LIVE_ISLAND" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

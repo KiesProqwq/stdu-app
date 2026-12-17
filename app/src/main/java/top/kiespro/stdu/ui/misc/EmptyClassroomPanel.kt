@@ -24,10 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.kiespro.stdu.data.TermSpec
-import top.kiespro.stdu.data.model.EmptyClassroom
+import top.kiespro.stdu.data.academic.EmptyClassroom
+import top.kiespro.stdu.data.academic.STDU_ROOM_TYPES
+import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.model.STDU_CAMPUSES
-import top.kiespro.stdu.data.model.STDU_ROOM_TYPES
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.theme.*
 

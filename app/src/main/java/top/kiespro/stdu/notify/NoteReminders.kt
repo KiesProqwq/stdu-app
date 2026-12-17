@@ -15,7 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import top.kiespro.stdu.MainActivity
 import top.kiespro.stdu.R
-import top.kiespro.stdu.data.local.CourseNoteStore
+import top.kiespro.stdu.data.academic.CourseNoteStore
 import top.kiespro.stdu.data.model.CourseNote
 
 /**

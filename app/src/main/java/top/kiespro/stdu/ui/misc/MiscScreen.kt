@@ -34,8 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import top.kiespro.stdu.data.StduAcademicClient
-import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.data.academic.StduAcademicClient
+import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.food.FoodWheelScope
 import top.kiespro.stdu.data.food.LongshanFoodRules
 import top.kiespro.stdu.data.model.CAMPUS_LONGSHAN

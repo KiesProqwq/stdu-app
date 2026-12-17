@@ -1,5 +1,10 @@
 package top.kiespro.stdu.ui.profile
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -9,18 +14,32 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import top.kiespro.stdu.notify.CourseLiveIsland
+import top.kiespro.stdu.notify.LiveUpdates
+import top.kiespro.stdu.notify.LiveAlarms
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.glass.rememberAppHaptics
@@ -179,4 +198,157 @@ internal fun StudentAvatar(name: String, large: Boolean = false) {
     Box(Modifier.size(if (large) 76.dp else 52.dp).clip(CircleShape).background(BrandGreen), contentAlignment = Alignment.Center) {
         Text(name.trim().take(1).ifBlank { "学" }, color = BrandOnColor, fontSize = if (large) 30.sp else 22.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+@Composable
+internal fun GreetingSettingsSection(
+    showGreetingName: Boolean,
+    greetingName: String,
+    fallbackName: String,
+    onToggleShow: (Boolean) -> Unit,
+    onEditName: () -> Unit,
+    subtitleColor: Color = InkGray,
+    valueColor: Color = InkGray,
+) {
+    val resolvedName = greetingName.trim().ifEmpty { fallbackName.trim().ifEmpty { "同学" } }
+    SettingsSection("首页问候") {
+        SettingsSwitchItem(
+            title = "问候语显示称呼",
+            icon = Icons.Outlined.Badge,
+            subtitle = if (showGreetingName) {
+                "首页显示「午安，$resolvedName」"
+            } else {
+                "仅显示「午安」等时间问候，不显示名字"
+            },
+            checked = showGreetingName,
+            onChange = onToggleShow,
+            divider = true,
+            subtitleColor = subtitleColor,
+        )
+        SettingsItem(
+            title = "自定义称呼",
+            icon = Icons.Outlined.Edit,
+            subtitle = if (greetingName.isNotBlank()) "留空可恢复默认称呼" else "开启显示称呼时默认使用教务姓名",
+            value = greetingName.ifBlank { "默认" },
+            valueColor = valueColor,
+            onClick = onEditName,
+        )
+    }
+}
+
+@Composable
+internal fun LiveIslandSettingsSection(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var notifyGranted by remember { mutableStateOf(LiveUpdates.canPostNotifications(context)) }
+    var batteryExempt by remember { mutableStateOf(LiveAlarms.isBatteryExempt(context)) }
+    var exactGranted by remember { mutableStateOf(LiveAlarms.canScheduleExact(context)) }
+    var promotedGranted by remember { mutableStateOf(LiveUpdates.canPostPromotedLiveUpdates(context)) }
+
+    DisposableEffect(lifecycleOwner, context, enabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifyGranted = LiveUpdates.canPostNotifications(context)
+                batteryExempt = LiveAlarms.isBatteryExempt(context)
+                exactGranted = LiveAlarms.canScheduleExact(context)
+                promotedGranted = LiveUpdates.canPostPromotedLiveUpdates(context)
+                LiveAlarms.reschedule(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        notifyGranted = granted || LiveUpdates.canPostNotifications(context)
+        promotedGranted = LiveUpdates.canPostPromotedLiveUpdates(context)
+        if (notifyGranted) {
+            CourseLiveIsland.ensureChannel(context)
+            LiveAlarms.reschedule(context)
+        }
+    }
+
+    fun requestNotificationAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            LiveUpdates.openNotificationSettings(context)
+        }
+    }
+
+    val nativeLiveSupported = LiveUpdates.supportsNativeLiveUpdates()
+
+    SettingsSection("灵动岛与实况通知") {
+        SettingsSwitchItem(
+            title = "课前 20 分钟灵动岛",
+            icon = Icons.Outlined.NotificationsActive,
+            subtitle = if (nativeLiveSupported) {
+                "上课前 20 分钟在状态栏胶囊与锁屏显示倒计时及教室"
+            } else {
+                "上课前 20 分钟以常驻进度通知显示倒计时及教室"
+            },
+            checked = enabled,
+            onChange = { next ->
+                onToggle(next)
+                if (next && !notifyGranted) requestNotificationAccess()
+            },
+            divider = true,
+        )
+        if (!notifyGranted) {
+            SettingsItem(
+                title = "开启系统通知权限",
+                icon = Icons.Outlined.NotificationsOff,
+                subtitle = "允许通知后即可使用课前和二课提醒",
+                value = "去开启",
+                valueColor = DangerFg,
+            ) { requestNotificationAccess() }
+        } else if (!exactGranted) {
+            SettingsItem(
+                title = "闹钟和提醒",
+                icon = Icons.Outlined.Tune,
+                subtitle = "允许精确定时后自动更新排程，无需重新开启提醒",
+                value = "去允许",
+                valueColor = DangerFg,
+                divider = true,
+            ) { LiveAlarms.openSettings(context) }
+        }
+        if (notifyGranted && nativeLiveSupported) {
+            SettingsItem(
+                title = "系统实况通知权限",
+                icon = if (promotedGranted) Icons.Outlined.CheckCircle else Icons.Outlined.Tune,
+                subtitle = if (promotedGranted) {
+                    "已允许实况通知，胶囊样式和显示位置由系统决定"
+                } else {
+                    "需在系统设置允许实时更新，未授权时降级为常驻进度通知"
+                },
+                value = if (promotedGranted) "已开启" else "去授权",
+                divider = true,
+                valueColor = if (promotedGranted) BrandAccentText else DangerFg,
+            ) {
+                LiveUpdates.openLiveUpdateSettings(context)
+            }
+        }
+        if (notifyGranted) {
+            val colorOs = Build.BRAND.lowercase() in setOf("oppo", "oneplus", "realme")
+            SettingsItem(
+                title = "后台提醒",
+                icon = if (batteryExempt) Icons.Outlined.CheckCircle else Icons.Outlined.Tune,
+                subtitle = when {
+                    batteryExempt -> "铁大通已获电池优化豁免，无需再设置"
+                    colorOs -> "若仍延迟，可在「耗电管理」允许后台行为，可能增加耗电"
+                    else -> "若提醒延迟，可在应用耗电设置中允许后台运行，可能增加耗电"
+                },
+                value = if (batteryExempt) "已允许" else "查看设置",
+            ) { LiveAlarms.openBatterySettings(context) }
+        }
+    }
+    SettingsHint("未开启实况通知时，仍可在通知栏查看课前和二课倒计时。")
 }

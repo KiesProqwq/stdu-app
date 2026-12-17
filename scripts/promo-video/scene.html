@@ -1,0 +1,1486 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>铁大通 · 更新介绍</title>
+<style>
+  @font-face {
+    font-family: 'NotoSansSC';
+    src: local('Noto Sans SC'), local('Microsoft YaHei UI'), local('Microsoft YaHei'), local('SimHei');
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #08080B;
+    font-family: 'Noto Sans SC', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+
+  #stage {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+  }
+
+  /* ---------- Top Progress Rail ---------- */
+  #progress-rail {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 6px;
+    z-index: 90;
+    background: rgba(128,128,140,0.16);
+  }
+  #progress-fill {
+    height: 100%;
+    width: 0%;
+    background: #F615AC;
+    border-radius: 0 3px 3px 0;
+  }
+
+  /* ---------- Act 1: Light Editorial World ---------- */
+  #act1 {
+    position: absolute;
+    inset: 0;
+    background: #F5F5F7;
+    z-index: 10;
+    overflow: hidden;
+  }
+  .dot-grid-light {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(29,29,31,0.065) 1.5px, transparent 1.5px);
+    background-size: 36px 36px;
+    opacity: 0.9;
+  }
+  #act1-aura-1 {
+    position: absolute;
+    width: 920px; height: 920px;
+    left: -160px; top: 240px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(246,21,172,0.14) 0%, rgba(246,21,172,0.03) 48%, transparent 72%);
+  }
+  #act1-aura-2 {
+    position: absolute;
+    width: 820px; height: 820px;
+    right: -180px; bottom: 260px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,159,46,0.14) 0%, rgba(45,140,240,0.04) 50%, transparent 72%);
+  }
+
+  /* ---------- Act 2: OLED Dark Theme World (revealed by circular ripple) ---------- */
+  #act2 {
+    position: absolute;
+    inset: 0;
+    background: #08080B;
+    z-index: 20;
+    overflow: hidden;
+    clip-path: circle(0px at 540px 1040px);
+    opacity: 0;
+  }
+  .dot-grid-dark {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(255,255,255,0.055) 1.4px, transparent 1.4px);
+    background-size: 36px 36px;
+  }
+  #act2-aura-main {
+    position: absolute;
+    width: 1120px; height: 1120px;
+    left: -20px; top: 340px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(23,75,142,0.42) 0%, rgba(23,75,142,0.12) 45%, transparent 72%);
+    filter: blur(18px);
+  }
+  #act2-aura-top {
+    position: absolute;
+    width: 780px; height: 520px;
+    left: 150px; top: -160px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(23,75,142,0.28) 0%, transparent 70%);
+    filter: blur(20px);
+  }
+
+  /* ---------- Common Top Header ---------- */
+  .header-block {
+    position: absolute;
+    top: 76px; left: 68px; right: 68px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    z-index: 30;
+  }
+  .top-pill-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .brand-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 18px 8px 10px;
+    border-radius: 999px;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+  }
+  .brand-chip-light {
+    background: rgba(255,255,255,0.88);
+    color: #1D1D1F;
+    border: 1.5px solid rgba(29,29,31,0.08);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.06);
+  }
+  .brand-chip-dark {
+    background: rgba(255,255,255,0.08);
+    color: #F5F5F7;
+    border: 1.5px solid rgba(255,255,255,0.14);
+    backdrop-filter: blur(16px);
+  }
+  .step-tag {
+    padding: 9px 18px;
+    border-radius: 999px;
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+  }
+  .hero-title {
+    font-size: 56px;
+    font-weight: 800;
+    line-height: 1.18;
+    letter-spacing: -0.5px;
+  }
+  .hero-sub {
+    margin-top: 10px;
+    font-size: 25px;
+    font-weight: 500;
+    letter-spacing: 0.3px;
+  }
+
+  /* ---------- Realistic Smartphone Frame ---------- */
+  .phone-wrap {
+    position: absolute;
+    left: 50%;
+    transform-origin: center center;
+    z-index: 25;
+  }
+  .phone-shell {
+    position: relative;
+    padding: 13px;
+    border-radius: 56px;
+    background: linear-gradient(145deg, #2D2E36 0%, #16171C 45%, #23242C 100%);
+    box-shadow:
+      0 42px 90px rgba(0,0,0,0.34),
+      0 14px 32px rgba(0,0,0,0.22),
+      inset 0 1.5px 1.5px rgba(255,255,255,0.32),
+      inset 0 -1.5px 2px rgba(0,0,0,0.65);
+  }
+  .phone-shell-dark {
+    box-shadow:
+      0 44px 100px rgba(0,0,0,0.72),
+      0 0 0 1.5px rgba(255,255,255,0.14),
+      inset 0 1.5px 2px rgba(255,255,255,0.28);
+  }
+  .phone-screen {
+    position: relative;
+    overflow: hidden;
+    border-radius: 44px;
+    background: #060608;
+  }
+  .phone-notch {
+    position: absolute;
+    top: 12px; left: 50%;
+    transform: translateX(-50%);
+    width: 112px; height: 24px;
+    border-radius: 999px;
+    background: #0B0B0F;
+    z-index: 40;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+  }
+  .phone-glint {
+    position: absolute;
+    inset: 0;
+    border-radius: 44px;
+    background: linear-gradient(125deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.02) 26%, transparent 48%);
+    pointer-events: none;
+    z-index: 38;
+  }
+
+  /* ---------- Act 1 Video Screen & Floating Cards ---------- */
+  #wheel-phone-wrap {
+    top: 328px;
+    width: 536px;
+    margin-left: -268px;
+  }
+  #wheel-screen {
+    width: 510px;
+    height: 928px;
+    background: #FFFFFF;
+  }
+  #wheel-video-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .float-card-light {
+    position: absolute;
+    z-index: 40;
+    padding: 15px 22px;
+    border-radius: 22px;
+    background: #FFFFFF;
+    border: 2px solid rgba(29,29,31,0.11);
+    box-shadow: 0 22px 52px rgba(15,23,42,0.20), 0 6px 16px rgba(15,23,42,0.10);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    opacity: 0;
+  }
+  .card-icon-dot {
+    width: 42px; height: 42px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .card-t1 { font-size: 24px; font-weight: 800; color: #1D1D1F; line-height: 1.2; }
+  .card-t2 { font-size: 18px; font-weight: 500; color: rgba(60,60,67,0.75); margin-top: 2px; }
+
+  #dish-card {
+    position: absolute;
+    right: 46px;
+    top: 1068px;
+    width: 344px;
+    padding: 12px;
+    border-radius: 28px;
+    background: rgba(255,255,255,0.95);
+    box-shadow: 0 28px 64px rgba(15,18,32,0.24), 0 0 0 1.5px rgba(255,255,255,0.95);
+    z-index: 42;
+    opacity: 0;
+    transform-origin: bottom right;
+  }
+  #dish-photo-box {
+    width: 100%;
+    height: 248px;
+    border-radius: 20px;
+    overflow: hidden;
+    position: relative;
+  }
+  #dish-photo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform-origin: center center;
+  }
+  .dish-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 6px 4px;
+  }
+  .dish-badge {
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #F615AC;
+    color: #FFFFFF;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .dish-name {
+    font-size: 21px;
+    font-weight: 800;
+    color: #1D1D1F;
+  }
+
+  /* ---------- Act 2 Palette Phone & Layered Real Screenshots ---------- */
+  #palette-phone-wrap {
+    top: 318px;
+    width: 536px;
+    margin-left: -268px;
+  }
+  #palette-screen {
+    width: 510px;
+    height: 1062px;
+    background: #060608;
+  }
+  .theme-shot {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  #shot-teal { clip-path: circle(0% at 26% 52%); }
+  #shot-purple { clip-path: circle(0% at 86% 52%); }
+  #shot-pink { clip-path: circle(0% at 86% 52%); }
+
+  #sheet-overlay-wrap {
+    position: absolute;
+    inset: 0;
+    z-index: 15;
+    transform: translateY(105%);
+    opacity: 0;
+  }
+  #shot-sheet {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  /* Shimmer pulse on "即时生效" */
+  #instant-shimmer {
+    position: absolute;
+    inset: 0;
+    z-index: 22;
+    pointer-events: none;
+    background: linear-gradient(115deg, transparent 28%, rgba(255,255,255,0.22) 48%, transparent 68%);
+    transform: translateX(-130%);
+    opacity: 0;
+  }
+
+  /* Touch ripple indicator on phone */
+  #touch-ripple {
+    position: absolute;
+    width: 72px; height: 72px;
+    margin-left: -36px; margin-top: -36px;
+    border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.92);
+    background: rgba(255,255,255,0.28);
+    z-index: 30;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Floating Active Hex Pill (aligned cleanly to open dark area right of phone header) */
+  #hex-float-pill {
+    position: absolute;
+    right: 34px;
+    top: 432px;
+    padding: 13px 20px;
+    border-radius: 20px;
+    background: rgba(24,25,34,0.92);
+    backdrop-filter: blur(22px);
+    border: 1.5px solid rgba(255,255,255,0.18);
+    box-shadow: 0 18px 44px rgba(0,0,0,0.52);
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    z-index: 36;
+    opacity: 0;
+  }
+  #hex-dot {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.85);
+    background: #174B8E;
+  }
+  #hex-label {
+    font-family: 'Consolas', monospace;
+    font-size: 25px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: #FFFFFF;
+  }
+  #hex-name {
+    font-size: 19px;
+    font-weight: 600;
+    color: rgba(235,235,245,0.78);
+    padding-left: 10px;
+    border-left: 1.5px solid rgba(255,255,255,0.16);
+  }
+
+  /* Floating 6-Preset Swatch Dock */
+  #preset-dock {
+    position: absolute;
+    left: 50%;
+    top: 1426px;
+    width: 856px;
+    margin-left: -428px;
+    padding: 18px 26px;
+    border-radius: 28px;
+    background: rgba(26,27,36,0.92);
+    backdrop-filter: blur(24px);
+    border: 1.5px solid rgba(255,255,255,0.17);
+    box-shadow: 0 24px 56px rgba(0,0,0,0.56);
+    z-index: 38;
+    opacity: 0;
+  }
+  .dock-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .dock-title {
+    font-size: 21px;
+    font-weight: 700;
+    color: rgba(255,255,255,0.92);
+  }
+  .dock-sub {
+    font-size: 18px;
+    font-weight: 500;
+    color: rgba(235,235,245,0.62);
+  }
+  .swatch-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .swatch-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+    width: 118px;
+  }
+  .swatch-ring {
+    width: 56px; height: 56px;
+    border-radius: 50%;
+    padding: 4px;
+    border: 2.5px solid transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .swatch-circle {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    box-shadow: inset 0 2px 4px rgba(255,255,255,0.28), 0 4px 12px rgba(0,0,0,0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .swatch-name {
+    font-size: 16px;
+    font-weight: 600;
+    color: rgba(235,235,245,0.74);
+  }
+
+  /* Interactive Live 2D SV Color Picker Magnifier Lens */
+  #picker-lens {
+    position: absolute;
+    left: 50%;
+    top: 978px;
+    width: 790px;
+    margin-left: -395px;
+    padding: 24px 28px 22px;
+    border-radius: 32px;
+    background: rgba(28,29,38,0.95);
+    backdrop-filter: blur(28px);
+    border: 1.8px solid rgba(255,255,255,0.22);
+    box-shadow: 0 34px 86px rgba(0,0,0,0.72), 0 0 48px rgba(112,58,241,0.24);
+    z-index: 44;
+    opacity: 0;
+  }
+  .lens-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+  }
+  .lens-preview-group {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  #lens-swatch {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    border: 2.5px solid rgba(255,255,255,0.82);
+    background: #703AF1;
+  }
+  #lens-hex-box {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 48px;
+    padding: 0 18px;
+    border-radius: 14px;
+    background: rgba(8,8,12,0.58);
+    border: 2px solid rgba(255,255,255,0.12);
+    font-family: 'Consolas', monospace;
+    font-size: 25px;
+    font-weight: 700;
+    color: #FFFFFF;
+    letter-spacing: 1.2px;
+  }
+  #lens-hex-caret {
+    width: 2.5px; height: 24px;
+    background: #A784FA;
+    border-radius: 2px;
+    opacity: 0;
+  }
+  .lens-tag {
+    padding: 8px 16px;
+    border-radius: 12px;
+    font-size: 19px;
+    font-weight: 700;
+    background: rgba(112,58,241,0.24);
+    color: #C4B5FD;
+  }
+  #sv-board {
+    position: relative;
+    width: 100%;
+    height: 224px;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 1.5px solid rgba(255,255,255,0.16);
+    margin-bottom: 18px;
+  }
+  #sv-hue-layer { position: absolute; inset: 0; background: #703AF1; }
+  #sv-white-layer { position: absolute; inset: 0; background: linear-gradient(90deg, #FFFFFF 0%, rgba(255,255,255,0) 100%); }
+  #sv-black-layer { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 0%, #000000 100%); }
+  #sv-thumb {
+    position: absolute;
+    width: 34px; height: 34px;
+    margin-left: -17px; margin-top: -17px;
+    border-radius: 50%;
+    border: 4px solid #FFFFFF;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.55), 0 0 0 2px rgba(0,0,0,0.22);
+    background: #703AF1;
+  }
+  #hue-bar-wrap {
+    position: relative;
+    width: 100%;
+    height: 36px;
+    display: flex;
+    align-items: center;
+  }
+  #hue-bar {
+    width: 100%;
+    height: 22px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #FF0000 0%, #FFFF00 16.67%, #00FF00 33.33%, #00FFFF 50%, #0000FF 66.67%, #FF00FF 83.33%, #FF0000 100%);
+    border: 1px solid rgba(255,255,255,0.18);
+  }
+  #hue-thumb {
+    position: absolute;
+    top: 50%;
+    width: 34px; height: 34px;
+    margin-left: -17px; margin-top: -17px;
+    border-radius: 50%;
+    border: 4px solid #FFFFFF;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+    background: #703AF1;
+  }
+
+  /* Material You Wallpaper Dynamic Color Floating Card */
+  #myou-card {
+    position: absolute;
+    left: 50%;
+    top: 1185px;
+    width: 820px;
+    margin-left: -410px;
+    padding: 22px 26px;
+    border-radius: 28px;
+    background: rgba(28,30,39,0.92);
+    backdrop-filter: blur(26px);
+    border: 1.8px solid rgba(255,255,255,0.18);
+    box-shadow: 0 30px 72px rgba(0,0,0,0.62);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    z-index: 46;
+    opacity: 0;
+  }
+  .wallpaper-thumb {
+    width: 82px; height: 82px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, #2563EB 0%, #7C3AED 48%, #EC4899 100%);
+    position: relative;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: inset 0 1px 3px rgba(255,255,255,0.4);
+  }
+  .wallpaper-blob {
+    position: absolute;
+    width: 58px; height: 58px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #38BDF8 0%, transparent 72%);
+    top: -10px; right: -10px;
+  }
+  .myou-body { flex: 1; }
+  .myou-title { font-size: 26px; font-weight: 800; color: #FFFFFF; }
+  .myou-sub { font-size: 19px; color: rgba(235,235,245,0.72); margin-top: 4px; }
+  .m3-switch {
+    width: 86px; height: 48px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.16);
+    border: 2px solid rgba(255,255,255,0.28);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .m3-knob {
+    position: absolute;
+    top: 5px; left: 6px;
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: #D1D5DB;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.35);
+  }
+
+  /* WCAG Contrast Auto-Adaptation Strip */
+  #contrast-strip {
+    position: absolute;
+    left: 50%;
+    top: 1388px;
+    width: 924px;
+    margin-left: -462px;
+    padding: 20px 24px;
+    border-radius: 28px;
+    background: rgba(24,25,33,0.94);
+    backdrop-filter: blur(26px);
+    border: 1.5px solid rgba(255,255,255,0.17);
+    box-shadow: 0 28px 68px rgba(0,0,0,0.60);
+    z-index: 46;
+    opacity: 0;
+  }
+  .contrast-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .contrast-title { font-size: 21px; font-weight: 700; color: #FFFFFF; }
+  .contrast-code {
+    font-family: 'Consolas', monospace;
+    font-size: 17px;
+    color: rgba(235,235,245,0.65);
+    padding: 4px 12px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.07);
+  }
+  .contrast-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+  .contrast-pill {
+    border-radius: 18px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .cp-main { font-size: 22px; font-weight: 800; }
+  .cp-sub { font-size: 16px; font-weight: 600; opacity: 0.86; font-family: 'Consolas', monospace; }
+
+  /* ---------- Act 3: Brand Outro Overlay ---------- */
+  #act3 {
+    position: absolute;
+    inset: 0;
+    background: #08080B;
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+  }
+  #outro-glow {
+    position: absolute;
+    width: 820px; height: 820px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(23,75,142,0.38) 0%, rgba(238,75,43,0.12) 38%, transparent 70%);
+    filter: blur(22px);
+  }
+  #outro-content {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .outro-icon-wrap {
+    width: 196px; height: 196px;
+    border-radius: 46px;
+    overflow: hidden;
+    box-shadow: 0 30px 72px rgba(0,0,0,0.65), 0 0 0 2px rgba(255,255,255,0.18);
+    margin-bottom: 36px;
+  }
+  .outro-title {
+    font-size: 64px;
+    font-weight: 800;
+    color: #FFFFFF;
+    letter-spacing: 3px;
+  }
+  .outro-en {
+    margin-top: 8px;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: 6px;
+    color: rgba(235,235,245,0.52);
+  }
+  .outro-tags {
+    margin-top: 32px;
+    display: flex;
+    gap: 14px;
+  }
+  .outro-pill {
+    padding: 12px 24px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.08);
+    border: 1.5px solid rgba(255,255,255,0.14);
+    color: rgba(255,255,255,0.90);
+    font-size: 23px;
+    font-weight: 600;
+  }
+
+  /* ---------- Bottom Subtitle Bar ---------- */
+  #subtitle-wrap {
+    position: absolute;
+    left: 64px; right: 64px;
+    bottom: 142px;
+    display: flex;
+    justify-content: center;
+    z-index: 80;
+    pointer-events: none;
+  }
+  #subtitle-pill {
+    padding: 16px 34px;
+    border-radius: 22px;
+    font-size: 36px;
+    font-weight: 700;
+    line-height: 1.32;
+    letter-spacing: 0.4px;
+    text-align: center;
+    max-width: 952px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.18);
+    opacity: 0;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <!-- Shared Always-Mounted SVG Gradients (exact ic_launcher_background/foreground.xml) -->
+  <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+    <defs>
+      <radialGradient id="bg1" cx="50%" cy="38%" r="72%">
+        <stop offset="0%" stop-color="#FAF8F3"/>
+        <stop offset="68%" stop-color="#F5F2EA"/>
+        <stop offset="100%" stop-color="#ECE7DC"/>
+      </radialGradient>
+      <linearGradient id="arch1" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#173D73"/>
+        <stop offset="55%" stop-color="#122F59"/>
+        <stop offset="100%" stop-color="#0E2445"/>
+      </linearGradient>
+      <radialGradient id="dot1" cx="42%" cy="35%" r="70%">
+        <stop offset="0%" stop-color="#FF6B4A"/>
+        <stop offset="58%" stop-color="#EE4B2B"/>
+        <stop offset="100%" stop-color="#D43A1C"/>
+      </radialGradient>
+    </defs>
+  </svg>
+
+  <!-- Progress Bar -->
+  <div id="progress-rail"><div id="progress-fill"></div></div>
+
+  <!-- ================= ACT 1: RANDOM FOOD WHEEL ================= -->
+  <div id="act1">
+    <div class="dot-grid-light"></div>
+    <div id="act1-aura-1"></div>
+    <div id="act1-aura-2"></div>
+
+    <div class="header-block" id="act1-header">
+      <div class="top-pill-row">
+        <div class="brand-chip brand-chip-light">
+          <svg width="32" height="32" viewBox="0 0 108 108" style="border-radius:8px;display:block">
+            <rect width="108" height="108" fill="url(#bg1)"/>
+            <g transform="translate(18,18) scale(0.0703125)">
+              <path fill="url(#arch1)" d="M252,754 L252,492 A260,260 0 0,1 772,492 L772,754 A38,38 0 0,1 696,754 L696,492 A184,184 0 0,0 328,492 L328,754 A38,38 0 0,1 252,754 Z M476,570 Q478,564 484,564 L491,564 Q496,564 494,571 L414,780 Q411,790 400,790 L365,790 Q354,790 359,779 Z M548,570 Q546,564 540,564 L533,564 Q528,564 530,571 L610,780 Q613,790 624,790 L659,790 Q670,790 665,779 Z"/>
+              <path fill="url(#dot1)" d="M512,372 A64,64 0 1,1 512,500 A64,64 0 1,1 512,372 Z"/>
+            </g>
+          </svg>
+          <span>铁大通</span>
+        </div>
+        <div class="step-tag" style="background:rgba(246,21,172,0.12);color:#C41189;">01 · 上次更新</div>
+      </div>
+      <div class="hero-title" style="color:#1D1D1F;">「随机吃什么」转盘</div>
+      <div class="hero-sub" style="color:rgba(60,60,67,0.72);">同步龙山食堂营业状态 · 拨一圈直接决定</div>
+    </div>
+
+    <!-- Phone with real screen recording -->
+    <div class="phone-wrap" id="wheel-phone-wrap">
+      <div class="phone-shell">
+        <div class="phone-screen" id="wheel-screen">
+          <img id="wheel-video-img" src="" alt="" />
+          <div class="phone-glint"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Callout 1: Real-time sync -->
+    <div class="float-card-light" id="w-card-sync" style="left:28px; top:416px;">
+      <div class="card-icon-dot" style="background:rgba(43,182,115,0.14);">
+        <div style="width:15px;height:15px;border-radius:50%;background:#2BB673;box-shadow:0 0 0 6px rgba(43,182,115,0.24);"></div>
+      </div>
+      <div>
+        <div class="card-t1">实时营业同步</div>
+        <div class="card-t2">仅含龙山营业窗口</div>
+      </div>
+    </div>
+
+    <!-- Floating Callout 2: Floor filter & exclude -->
+    <div class="float-card-light" id="w-card-filter" style="right:28px; top:534px;">
+      <div class="card-icon-dot" style="background:rgba(246,21,172,0.12);">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#D91296" stroke-width="2.4" stroke-linecap="round">
+          <line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2.2" fill="#D91296"/>
+          <line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2.2" fill="#D91296"/>
+          <line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2.2" fill="#D91296"/>
+        </svg>
+      </div>
+      <div>
+        <div class="card-t1">楼层筛选 · 排雷</div>
+        <div class="card-t2">一二楼 / 排除不想吃</div>
+      </div>
+    </div>
+
+    <!-- Floating Callout 3: Equal Probability -->
+    <div class="float-card-light" id="w-card-fair" style="left:48px; top:1322px;">
+      <div class="card-icon-dot" style="background:rgba(23,75,142,0.12);">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#174B8E" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v18"/><path d="M5 7h14"/><path d="M3 14l2.5-7L8 14a3 3 0 0 1-5 0Z"/><path d="M16 14l2.5-7L21 14a3 3 0 0 1-5 0Z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="card-t1">全员平等概率</div>
+        <div class="card-t2">无任何商家合作</div>
+      </div>
+    </div>
+
+    <!-- Real Sizzling Canteen Dish Pop Card -->
+    <div id="dish-card">
+      <div id="dish-photo-box">
+        <img id="dish-photo" src="/assets/shots/dish_photo.jpg" alt="" />
+      </div>
+      <div class="dish-caption">
+        <span class="dish-name">回味黑鸭煲</span>
+        <span class="dish-badge">就吃这家</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= ACT 2: CUSTOM THEME COLOR PALETTE ================= -->
+  <div id="act2">
+    <div class="dot-grid-dark"></div>
+    <div id="act2-aura-main"></div>
+    <div id="act2-aura-top"></div>
+
+    <div class="header-block" id="act2-header">
+      <div class="top-pill-row">
+        <div class="brand-chip brand-chip-dark">
+          <svg width="32" height="32" viewBox="0 0 108 108" style="border-radius:8px;display:block">
+            <rect width="108" height="108" fill="url(#bg1)"/>
+            <g transform="translate(18,18) scale(0.0703125)">
+              <path fill="url(#arch1)" d="M252,754 L252,492 A260,260 0 0,1 772,492 L772,754 A38,38 0 0,1 696,754 L696,492 A184,184 0 0,0 328,492 L328,754 A38,38 0 0,1 252,754 Z M476,570 Q478,564 484,564 L491,564 Q496,564 494,571 L414,780 Q411,790 400,790 L365,790 Q354,790 359,779 Z M548,570 Q546,564 540,564 L533,564 Q528,564 530,571 L610,780 Q613,790 624,790 L659,790 Q670,790 665,779 Z"/>
+              <path fill="url(#dot1)" d="M512,372 A64,64 0 1,1 512,500 A64,64 0 1,1 512,372 Z"/>
+            </g>
+          </svg>
+          <span>铁大通</span>
+        </div>
+        <div class="step-tag" id="act2-step-tag" style="background:rgba(23,75,142,0.34);color:#8BB8FF;">02 · 新增机制</div>
+      </div>
+      <div class="hero-title" style="color:#FFFFFF;">自定义主题调色板</div>
+      <div class="hero-sub" style="color:rgba(235,235,245,0.68);">预设 · 二维取色 · Hex 色号 · Material You</div>
+    </div>
+
+    <!-- Phone with pixel-aligned real screenshots -->
+    <div class="phone-wrap" id="palette-phone-wrap">
+      <div class="phone-shell phone-shell-dark">
+        <div class="phone-screen" id="palette-screen">
+          <img class="theme-shot" id="shot-blue" src="/assets/shots/theme_blue.jpg" alt="" />
+          <img class="theme-shot" id="shot-teal" src="/assets/shots/theme_teal.jpg" alt="" />
+          <img class="theme-shot" id="shot-purple" src="/assets/shots/theme_purple.jpg" alt="" />
+          <img class="theme-shot" id="shot-pink" src="/assets/shots/theme_pink.jpg" alt="" />
+          <div id="sheet-overlay-wrap">
+            <img id="shot-sheet" src="/assets/shots/theme_sheet.jpg" alt="" />
+          </div>
+          <div id="instant-shimmer"></div>
+          <div id="touch-ripple"></div>
+          <div class="phone-glint"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Active Color Pill -->
+    <div id="hex-float-pill">
+      <div id="hex-dot"></div>
+      <span id="hex-label">#174B8E</span>
+      <span id="hex-name">经典铁大蓝</span>
+    </div>
+
+    <!-- Floating 6-Preset Swatch Dock (exact ThemePickerSheet.kt swatches) -->
+    <div id="preset-dock">
+      <div class="dock-head">
+        <span class="dock-title">6 组精选预设主题色</span>
+        <span class="dock-sub">点击一键切换 · 联动调色板</span>
+      </div>
+      <div class="swatch-row" id="swatch-row">
+        <div class="swatch-item" data-idx="0"><div class="swatch-ring"><div class="swatch-circle" style="background:#174B8E"></div></div><span class="swatch-name">铁大蓝</span></div>
+        <div class="swatch-item" data-idx="1"><div class="swatch-ring"><div class="swatch-circle" style="background:#0F6B75"></div></div><span class="swatch-name">碧海青</span></div>
+        <div class="swatch-item" data-idx="2"><div class="swatch-ring"><div class="swatch-circle" style="background:#2E7D32"></div></div><span class="swatch-name">松柏绿</span></div>
+        <div class="swatch-item" data-idx="3"><div class="swatch-ring"><div class="swatch-circle" style="background:#D96B27"></div></div><span class="swatch-name">落日橙</span></div>
+        <div class="swatch-item" data-idx="4"><div class="swatch-ring"><div class="swatch-circle" style="background:#EC7FA9"></div></div><span class="swatch-name">樱花粉</span></div>
+        <div class="swatch-item" data-idx="5"><div class="swatch-ring"><div class="swatch-circle" style="background:#6D4CBB"></div></div><span class="swatch-name">暮山紫</span></div>
+      </div>
+    </div>
+
+    <!-- Interactive Live 2D HSV Color Picker Magnifier -->
+    <div id="picker-lens">
+      <div class="lens-header">
+        <div class="lens-preview-group">
+          <div id="lens-swatch"></div>
+          <div id="lens-hex-box">
+            <span style="color:rgba(235,235,245,0.52)">#</span>
+            <span id="lens-hex-val">703AF1</span>
+            <span id="lens-hex-caret"></span>
+          </div>
+        </div>
+        <div class="lens-tag" id="lens-mode-tag">二维色域 · HSV 实时取色</div>
+      </div>
+      <div id="sv-board">
+        <div id="sv-hue-layer"></div>
+        <div id="sv-white-layer"></div>
+        <div id="sv-black-layer"></div>
+        <div id="sv-thumb"></div>
+      </div>
+      <div id="hue-bar-wrap">
+        <div id="hue-bar"></div>
+        <div id="hue-thumb"></div>
+      </div>
+    </div>
+
+    <!-- Material You Dynamic Wallpaper Card -->
+    <div id="myou-card">
+      <div class="wallpaper-thumb">
+        <div class="wallpaper-blob"></div>
+      </div>
+      <div class="myou-body">
+        <div class="myou-title">跟随壁纸动态取色 · Material You</div>
+        <div class="myou-sub">Android 12+ 自动提取手机桌面壁纸主色</div>
+      </div>
+      <div class="m3-switch" id="m3-switch">
+        <div class="m3-knob" id="m3-knob"></div>
+      </div>
+    </div>
+
+    <!-- WCAG Contrast Adaptation Demo Strip (exact Theme.kt contrastOnColor logic) -->
+    <div id="contrast-strip">
+      <div class="contrast-head">
+        <span class="contrast-title">按相对亮度自动匹配前景字对比度</span>
+        <span class="contrast-code">深色 / 浅色 · 即时生效</span>
+      </div>
+      <div class="contrast-row">
+        <div class="contrast-pill" style="background:#174B8E;color:#FFFFFF;">
+          <span class="cp-main">深色配白字</span>
+          <span class="cp-sub">#174B8E → #FFFFFF</span>
+        </div>
+        <div class="contrast-pill" style="background:#EC7FA9;color:#461227;">
+          <span class="cp-main">浅色配深字</span>
+          <span class="cp-sub">#EC7FA9 → #461227</span>
+        </div>
+        <div class="contrast-pill" style="background:#703AF1;color:#FFFFFF;">
+          <span class="cp-main">深浅全联动</span>
+          <span class="cp-sub">图标 · 按钮 · 底栏</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= ACT 3: CLEAN BRAND OUTRO ================= -->
+  <div id="act3">
+    <div id="outro-glow"></div>
+    <div id="outro-content">
+      <div class="outro-icon-wrap">
+        <svg width="196" height="196" viewBox="0 0 108 108" style="display:block">
+          <rect width="108" height="108" fill="url(#bg1)"/>
+          <g transform="translate(18,18) scale(0.0703125)">
+            <path fill="url(#arch1)" d="M252,754 L252,492 A260,260 0 0,1 772,492 L772,754 A38,38 0 0,1 696,754 L696,492 A184,184 0 0,0 328,492 L328,754 A38,38 0 0,1 252,754 Z M476,570 Q478,564 484,564 L491,564 Q496,564 494,571 L414,780 Q411,790 400,790 L365,790 Q354,790 359,779 Z M548,570 Q546,564 540,564 L533,564 Q528,564 530,571 L610,780 Q613,790 624,790 L659,790 Q670,790 665,779 Z"/>
+            <path fill="url(#dot1)" d="M512,372 A64,64 0 1,1 512,500 A64,64 0 1,1 512,372 Z"/>
+          </g>
+        </svg>
+      </div>
+      <div class="outro-title">铁大通</div>
+      <div class="outro-en">STDU CAMPUS</div>
+      <div class="outro-tags">
+        <span class="outro-pill">随机吃什么</span>
+        <span class="outro-pill">自定义主题调色板</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= SYNCED SUBTITLE BAR ================= -->
+  <div id="subtitle-wrap">
+    <div id="subtitle-pill"></div>
+  </div>
+</div>
+
+<script>
+const DURATION = 16.50;
+const TOTAL_VID_FRAMES = 324;
+
+// ---------- Math & Easing Helpers ----------
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const norm = (t, t0, t1) => clamp((t - t0) / Math.max(1e-5, t1 - t0));
+const easeOutCubic = x => 1 - Math.pow(1 - clamp(x), 3);
+const easeInOutCubic = x => { x = clamp(x); return x < 0.5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3) / 2; };
+const easeOutQuart = x => 1 - Math.pow(1 - clamp(x), 4);
+const easeOutBack = x => {
+  x = clamp(x);
+  const c1 = 1.45, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+};
+function windowEnvelope(t, in0, in1, out0, out1) {
+  if (t < in0 || t > out1) return 0;
+  if (t < in1) return easeOutCubic(norm(t, in0, in1));
+  if (t > out0) return 1 - easeOutCubic(norm(t, out0, out1));
+  return 1;
+}
+
+// HSV -> RGB & Hex (identical to Theme.kt hsvToArgb)
+function hsvToRgb(h, s, v) {
+  h = ((h % 360) + 360) % 360;
+  s = clamp(s); v = clamp(v);
+  const c = v * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = v - c;
+  let r1=0, g1=0, b1=0;
+  if (h < 60) [r1,g1,b1] = [c,x,0];
+  else if (h < 120) [r1,g1,b1] = [x,c,0];
+  else if (h < 180) [r1,g1,b1] = [0,c,x];
+  else if (h < 240) [r1,g1,b1] = [0,x,c];
+  else if (h < 300) [r1,g1,b1] = [x,0,c];
+  else [r1,g1,b1] = [c,0,x];
+  return [
+    Math.round((r1 + m) * 255),
+    Math.round((g1 + m) * 255),
+    Math.round((b1 + m) * 255),
+  ];
+}
+function rgbToHex(r, g, b) {
+  return [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function lerpRgb(c1, c2, t) {
+  t = clamp(t);
+  return [
+    Math.round(lerp(c1[0], c2[0], t)),
+    Math.round(lerp(c1[1], c2[1], t)),
+    Math.round(lerp(c1[2], c2[2], t)),
+  ];
+}
+
+// ---------- Subtitle Timeline (millisecond-locked to Edge TTS WordBoundary) ----------
+const SUBTITLES = [
+  { t0: 0.22, t1: 2.12, text: '铁大通上次的「吃什么」转盘', dark: false },
+  { t0: 2.12, t1: 4.30, text: '同步龙山食堂实时营业窗口', dark: false },
+  { t0: 4.30, t1: 5.84, text: '按楼层筛选或排除不想吃的', dark: false },
+  { t0: 5.84, t1: 6.96, text: '全员平等概率帮你选', dark: false },
+  { t0: 7.18, t1: 8.84, text: '这次新增自定义主题调色板', dark: true },
+  { t0: 8.84, t1: 10.32, text: '六组精选预设，一键换色', dark: true },
+  { t0: 10.32, t1: 11.62, text: '支持二维色域自由取色', dark: true },
+  { t0: 11.62, t1: 13.22, text: '也能输色号、跟随壁纸取色', dark: true },
+  { t0: 13.22, t1: 14.62, text: '文字明暗对比自动适配', dark: true },
+  { t0: 14.62, t1: 15.56, text: '深浅模式同步，即时生效', dark: true },
+];
+
+// ---------- Map Video Time (Act 1: 0..7.05s) -> Source Recording Frame (1..324) ----------
+function mapWheelVideoFrame(t) {
+  // Source highlights:
+  //   0.1..1.2s: idle scope chips & wheel
+  //   1.5..6.9s: rapid spin slowing down
+  //   7.0..8.6s: confetti burst landing on 回味黑鸭煲
+  //   8.6..9.65s: smooth scroll showing winner card + exclude/confirm buttons
+  let srcSec;
+  if (t < 1.15) {
+    srcSec = lerp(0.15, 1.15, t / 1.15);
+  } else if (t < 5.30) {
+    // Smooth speed-up across spin (1.48s -> 6.95s in 4.15s)
+    const u = (t - 1.15) / (5.30 - 1.15);
+    srcSec = lerp(1.48, 6.95, u);
+  } else if (t < 6.05) {
+    // Real-time confetti landing! (6.95s -> 8.15s)
+    const u = (t - 5.30) / (6.05 - 5.30);
+    srcSec = lerp(6.95, 8.15, u);
+  } else {
+    // Scroll down to full 回味黑鸭煲 winner card (8.55s -> 9.60s)
+    const u = clamp((t - 6.05) / 0.85);
+    srcSec = lerp(8.55, 9.58, easeOutCubic(u));
+  }
+  const idx = clamp(Math.round(srcSec * 30) + 1, 1, TOTAL_VID_FRAMES);
+  return `/assets/vid_frames/f_${String(idx).padStart(4, '0')}.jpg`;
+}
+
+// ---------- Cached DOM Handles ----------
+const el = id => document.getElementById(id);
+const progressFill = el('progress-fill');
+const act1 = el('act1');
+const act1Header = el('act1-header');
+const wheelPhone = el('wheel-phone-wrap');
+const wheelImg = el('wheel-video-img');
+const wCardSync = el('w-card-sync');
+const wCardFilter = el('w-card-filter');
+const wCardFair = el('w-card-fair');
+const dishCard = el('dish-card');
+const dishPhoto = el('dish-photo');
+
+const act2 = el('act2');
+const act2Header = el('act2-header');
+const act2StepTag = el('act2-step-tag');
+const act2AuraMain = el('act2-aura-main');
+const act2AuraTop = el('act2-aura-top');
+const palettePhone = el('palette-phone-wrap');
+const shotTeal = el('shot-teal');
+const shotPurple = el('shot-purple');
+const shotPink = el('shot-pink');
+const sheetOverlay = el('sheet-overlay-wrap');
+const instantShimmer = el('instant-shimmer');
+const touchRipple = el('touch-ripple');
+const hexPill = el('hex-float-pill');
+const hexDot = el('hex-dot');
+const hexLabel = el('hex-label');
+const hexName = el('hex-name');
+const presetDock = el('preset-dock');
+const swatchItems = Array.from(document.querySelectorAll('.swatch-item'));
+
+const pickerLens = el('picker-lens');
+const lensSwatch = el('lens-swatch');
+const lensHexBox = el('lens-hex-box');
+const lensHexVal = el('lens-hex-val');
+const lensHexCaret = el('lens-hex-caret');
+const lensModeTag = el('lens-mode-tag');
+const svHueLayer = el('sv-hue-layer');
+const svThumb = el('sv-thumb');
+const hueThumb = el('hue-thumb');
+
+const myouCard = el('myou-card');
+const m3Switch = el('m3-switch');
+const m3Knob = el('m3-knob');
+const contrastStrip = el('contrast-strip');
+
+const act3 = el('act3');
+const outroContent = el('outro-content');
+const subPill = el('subtitle-pill');
+
+let lastVideoSrc = '';
+
+// Preload all static images cleanly
+window.preloadStatic = async function() {
+  const imgs = Array.from(document.querySelectorAll('img')).filter(i => i.getAttribute('src'));
+  await Promise.all(imgs.map(i => i.decode().catch(() => {})));
+};
+
+// ---------- Master Deterministic Frame Renderer ----------
+window.renderFrame = async function(t) {
+  const pct = clamp(t / DURATION) * 100;
+  progressFill.style.width = `${pct.toFixed(3)}%`;
+
+  // ==================== ACT 1 (0.00s .. 7.35s) ====================
+  if (t < 7.45) {
+    act1.style.display = 'block';
+    const src = mapWheelVideoFrame(t);
+    if (src !== lastVideoSrc) {
+      lastVideoSrc = src;
+      wheelImg.src = src;
+      try { await wheelImg.decode(); } catch (e) {}
+    }
+
+    // Header entrance
+    const hIn = easeOutCubic(norm(t, 0.05, 0.50));
+    act1Header.style.opacity = hIn;
+    act1Header.style.transform = `translateY(${lerp(28, 0, hIn).toFixed(2)}px)`;
+
+    // Phone spring entrance + subtle breathing float + exit slight shrink
+    const pIn = easeOutBack(norm(t, 0.04, 0.58));
+    const floatY = Math.sin(t * 2.1) * 5;
+    const pScale = lerp(0.88, 1.0, pIn);
+    const pY = lerp(70, 0, easeOutCubic(norm(t, 0.04, 0.52))) + floatY;
+    wheelPhone.style.opacity = clamp(norm(t, 0.0, 0.25));
+    wheelPhone.style.transform = `translateY(${pY.toFixed(2)}px) scale(${pScale.toFixed(4)})`;
+
+    // Callout 1: Real-time sync (1.92s .. 4.35s)
+    const c1 = windowEnvelope(t, 1.92, 2.34, 4.02, 4.38);
+    wCardSync.style.opacity = c1;
+    wCardSync.style.transform = `translateX(${lerp(-44, 0, easeOutCubic(norm(t, 1.92, 2.34))).toFixed(2)}px) scale(${lerp(0.92, 1, c1).toFixed(4)})`;
+
+    // Callout 2: Floor filter & exclude (4.15s .. 5.95s)
+    const c2 = windowEnvelope(t, 4.15, 4.55, 5.60, 5.98);
+    wCardFilter.style.opacity = c2;
+    wCardFilter.style.transform = `translateX(${lerp(44, 0, easeOutCubic(norm(t, 4.15, 4.55))).toFixed(2)}px) scale(${lerp(0.92, 1, c2).toFixed(4)})`;
+
+    // Callout 3: Equal probability (5.45s .. 7.05s)
+    const c3 = windowEnvelope(t, 5.45, 5.85, 6.78, 7.12);
+    wCardFair.style.opacity = c3;
+    wCardFair.style.transform = `translateY(${lerp(36, 0, easeOutCubic(norm(t, 5.45, 5.85))).toFixed(2)}px) scale(${lerp(0.92, 1, c3).toFixed(4)})`;
+
+    // Real Sizzling Dish Card pop-in (6.12s .. 7.15s)
+    const dIn = easeOutBack(norm(t, 6.12, 6.52));
+    const dOut = 1 - easeOutCubic(norm(t, 6.85, 7.22));
+    const dOp = clamp(norm(t, 6.12, 6.32)) * dOut;
+    dishCard.style.opacity = dOp;
+    dishCard.style.transform = `translateY(${lerp(56, 0, dIn).toFixed(2)}px) rotate(${lerp(9, 2.8, dIn).toFixed(2)}deg) scale(${lerp(0.76, 1.0, dIn).toFixed(4)})`;
+    dishPhoto.style.transform = `scale(${lerp(1.0, 1.09, norm(t, 6.12, 7.15)).toFixed(4)})`;
+  } else {
+    act1.style.display = 'none';
+  }
+
+  // ==================== ACT 2 (6.86s .. 16.0s) ====================
+  let activeRgb = [246, 21, 172]; // Act 1 pink accent
+
+  if (t >= 6.84) {
+    act2.style.display = 'block';
+    // Circular color-wave reveal from Act 1 into OLED dark Act 2 (6.86s .. 7.36s)
+    const wipe = easeInOutCubic(norm(t, 6.86, 7.36));
+    act2.style.opacity = wipe > 0.001 ? 1 : 0;
+    const rad = wipe >= 0.999 ? 2400 : (wipe * 2200);
+    act2.style.clipPath = `circle(${rad.toFixed(1)}px at 540px 1040px)`;
+
+    // Header fade-in
+    const h2 = easeOutCubic(norm(t, 7.05, 7.50));
+    act2Header.style.opacity = h2;
+    act2Header.style.transform = `translateY(${lerp(26, 0, h2).toFixed(2)}px)`;
+
+    // Active Accent Color timeline across Act 2
+    const C_BLUE   = [23, 75, 142];
+    const C_TEAL   = [15, 107, 117];
+    const C_PURPLE = [112, 58, 241];
+    const C_PINK   = [246, 21, 172];
+
+    let curHex = '#174B8E';
+    let curName = '经典铁大蓝';
+    let selectedSwatchIdx = 0;
+
+    if (t < 8.95) {
+      activeRgb = C_BLUE;
+      curHex = '#174B8E'; curName = '经典铁大蓝'; selectedSwatchIdx = 0;
+    } else if (t < 9.45) {
+      activeRgb = lerpRgb(C_BLUE, C_TEAL, easeOutCubic(norm(t, 8.95, 9.18)));
+      curHex = '#0F6B75'; curName = '碧海青'; selectedSwatchIdx = 1;
+    } else if (t < 9.95) {
+      activeRgb = lerpRgb(C_TEAL, C_PURPLE, easeOutCubic(norm(t, 9.45, 9.68)));
+      curHex = '#703AF1'; curName = '自定义紫'; selectedSwatchIdx = 5;
+    } else if (t < 10.45) {
+      activeRgb = lerpRgb(C_PURPLE, C_PINK, easeOutCubic(norm(t, 9.95, 10.18)));
+      curHex = '#F615AC'; curName = '自定义亮粉'; selectedSwatchIdx = 4;
+    } else if (t < 12.35) {
+      // Live HSV sweep driven by the interactive 2D color board & hue bar!
+      const u = norm(t, 10.60, 12.20);
+      // Sweep hue smoothly: 258° (purple) -> 195° (cyan) -> 142° (green) -> 325° (rose) -> 258° (purple)
+      let hue, sat, val;
+      if (t < 11.75) {
+        const p = easeInOutCubic(norm(t, 10.65, 11.75));
+        hue = lerp(258, 178, p) + Math.sin(p * Math.PI * 2) * 35;
+        sat = 0.72 + 0.16 * Math.sin(p * Math.PI * 1.5);
+        val = 0.90 - 0.10 * Math.cos(p * Math.PI * 2);
+      } else {
+        // Hex code input demonstration: crisp jumps #703AF1 -> #0F6B75 -> #EC7FA9
+        if (t < 11.98) { hue = 258; sat = 0.76; val = 0.945; }
+        else if (t < 12.18) { hue = 186; sat = 0.87; val = 0.459; }
+        else { hue = 337; sat = 0.466; val = 0.925; }
+      }
+      activeRgb = hsvToRgb(hue, sat, val);
+      curHex = '#' + rgbToHex(...activeRgb);
+      curName = t < 11.75 ? '二维自由取色' : 'Hex 色号输入';
+    } else if (t < 13.30) {
+      // Material You wallpaper dynamic color (vibrant lavender-indigo extracted from wallpaper)
+      const sw = easeOutCubic(norm(t, 12.48, 12.82));
+      activeRgb = lerpRgb([236, 127, 169], [124, 58, 237], sw);
+      curHex = sw > 0.5 ? '#7C3AED' : '#EC7FA9';
+      curName = sw > 0.5 ? '壁纸动态取色' : '自定义主题色';
+    } else {
+      // Final settle matching the vivid pink screenshot (#F615AC)
+      activeRgb = C_PINK;
+      curHex = '#F615AC';
+      curName = '对比度自动适配';
+    }
+
+    // Update ambient radial glows & header pill tint
+    const [ar, ag, ab] = activeRgb;
+    act2AuraMain.style.background = `radial-gradient(circle, rgba(${ar},${ag},${ab},0.46) 0%, rgba(${ar},${ag},${ab},0.14) 44%, transparent 72%)`;
+    act2AuraTop.style.background = `radial-gradient(circle, rgba(${ar},${ag},${ab},0.30) 0%, transparent 70%)`;
+    act2StepTag.style.background = `rgba(${ar},${ag},${ab},0.28)`;
+    act2StepTag.style.color = '#FFFFFF';
+    act2StepTag.style.border = `1px solid rgba(${ar},${ag},${ab},0.55)`;
+
+    // Phone position & lift (lifts cleanly above bottom docks/strips)
+    const p2In = easeOutCubic(norm(t, 7.00, 7.52));
+    const liftForDock = easeInOutCubic(norm(t, 8.35, 8.78)) * (1 - easeInOutCubic(norm(t, 10.18, 10.48)));
+    const liftForLens = easeInOutCubic(norm(t, 10.35, 10.80)) * (1 - easeInOutCubic(norm(t, 13.05, 13.45)));
+    const liftForContrast = easeOutCubic(norm(t, 13.20, 13.62));
+    const phoneY = lerp(42, 0, p2In) - liftForDock * 22 - liftForLens * 36 - liftForContrast * 62 + Math.sin(t * 2.0) * 3.5;
+    const phoneScale = lerp(0.94, 1.0, p2In) - liftForDock * 0.025 - liftForContrast * 0.075;
+    palettePhone.style.opacity = clamp(norm(t, 6.95, 7.35));
+    palettePhone.style.transform = `translateY(${phoneY.toFixed(2)}px) scale(${phoneScale.toFixed(4)})`;
+
+    // Pixel-aligned circular ripple cross-fades across real screenshots!
+    const rTeal = easeOutQuart(norm(t, 8.95, 9.35)) * 135;
+    const rPurple = easeOutQuart(norm(t, 9.45, 9.85)) * 135;
+    const rPink = easeOutQuart(norm(t, 9.95, 10.35)) * 135;
+    shotTeal.style.clipPath = `circle(${rTeal.toFixed(2)}% at 26.5% 53%)`;
+    shotPurple.style.clipPath = `circle(${rPurple.toFixed(2)}% at 85% 53%)`;
+    shotPink.style.clipPath = `circle(${rPink.toFixed(2)}% at 85% 53%)`;
+
+    // Touch ripple pulse on each preset tap
+    let ripOp = 0, ripSc = 0.5, ripX = '26.5%', ripY = '53%';
+    if (t >= 8.92 && t < 9.32) {
+      const u = norm(t, 8.92, 9.32);
+      ripOp = Math.sin(u * Math.PI) * 0.9; ripSc = lerp(0.45, 1.65, easeOutCubic(u)); ripX = '26.5%'; ripY = '53%';
+    } else if (t >= 9.42 && t < 9.82) {
+      const u = norm(t, 9.42, 9.82);
+      ripOp = Math.sin(u * Math.PI) * 0.9; ripSc = lerp(0.45, 1.65, easeOutCubic(u)); ripX = '73.5%'; ripY = '53%';
+    } else if (t >= 9.92 && t < 10.32) {
+      const u = norm(t, 9.92, 10.32);
+      ripOp = Math.sin(u * Math.PI) * 0.9; ripSc = lerp(0.45, 1.65, easeOutCubic(u)); ripX = '85.5%'; ripY = '53%';
+    }
+    touchRipple.style.opacity = ripOp.toFixed(3);
+    touchRipple.style.left = ripX;
+    touchRipple.style.top = ripY;
+    touchRipple.style.transform = `scale(${ripSc.toFixed(3)})`;
+
+    // Real "个性主题外观" bottom sheet slides up inside phone at 10.35s
+    const shIn = easeOutCubic(norm(t, 10.35, 10.85));
+    const shOut = 1 - easeInOutCubic(norm(t, 13.25, 13.68));
+    const shProg = shIn * shOut;
+    sheetOverlay.style.opacity = shProg > 0.01 ? 1 : 0;
+    sheetOverlay.style.transform = `translateY(${lerp(102, 0, shProg).toFixed(2)}%)`;
+
+    // Shimmer pulse across phone during "即时生效" (14.55s .. 15.35s)
+    if (t >= 14.50 && t <= 15.45) {
+      const u = easeInOutCubic(norm(t, 14.50, 15.35));
+      instantShimmer.style.opacity = Math.sin(u * Math.PI) * 0.9;
+      instantShimmer.style.transform = `translateX(${lerp(-120, 140, u).toFixed(1)}%)`;
+    } else {
+      instantShimmer.style.opacity = 0;
+    }
+
+    // Floating Active Hex Pill (only during preset cycling 7.45s .. 10.48s; hidden during Contrast strip)
+    const hpOp = windowEnvelope(t, 7.45, 7.85, 10.18, 10.48);
+    hexPill.style.opacity = hpOp;
+    hexPill.style.transform = `translateY(${lerp(20, 0, hpOp).toFixed(2)}px) scale(${lerp(0.94, 1, hpOp).toFixed(4)})`;
+    hexDot.style.background = `rgb(${ar},${ag},${ab})`;
+    hexLabel.textContent = curHex;
+    hexName.textContent = curName;
+
+    // 6-Preset Swatch Dock (8.35s .. 10.48s)
+    const dockEnv = windowEnvelope(t, 8.35, 8.78, 10.18, 10.48);
+    presetDock.style.opacity = dockEnv;
+    presetDock.style.transform = `translateY(${lerp(42, 0, easeOutCubic(norm(t, 8.35, 8.78))).toFixed(2)}px) scale(${lerp(0.94, 1, dockEnv).toFixed(4)})`;
+    swatchItems.forEach((item, idx) => {
+      const ring = item.querySelector('.swatch-ring');
+      const circle = item.querySelector('.swatch-circle');
+      const label = item.querySelector('.swatch-name');
+      const active = idx === selectedSwatchIdx;
+      ring.style.borderColor = active ? '#FFFFFF' : 'transparent';
+      ring.style.transform = active ? 'scale(1.14)' : 'scale(1.0)';
+      circle.innerHTML = active
+        ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+        : '';
+      label.style.color = active ? '#FFFFFF' : 'rgba(235,235,245,0.62)';
+    });
+
+    // Interactive Live 2D HSV Color Picker Lens (10.52s .. 12.38s)
+    const lensEnv = windowEnvelope(t, 10.52, 10.92, 12.16, 12.42);
+    pickerLens.style.opacity = lensEnv;
+    if (lensEnv > 0.005) {
+      const lIn = easeOutBack(norm(t, 10.52, 10.94));
+      pickerLens.style.transform = `translateY(${lerp(54, 0, lIn).toFixed(2)}px) scale(${lerp(0.88, 1, lensEnv).toFixed(4)})`;
+      let hue, sat, val;
+      const inHexPhase = t >= 11.72;
+      if (!inHexPhase) {
+        const p = easeInOutCubic(norm(t, 10.65, 11.72));
+        hue = lerp(258, 178, p) + Math.sin(p * Math.PI * 2) * 35;
+        sat = 0.72 + 0.16 * Math.sin(p * Math.PI * 1.5);
+        val = 0.90 - 0.10 * Math.cos(p * Math.PI * 2);
+        lensModeTag.textContent = '二维色域 · HSV 实时取色';
+        lensHexBox.style.borderColor = 'rgba(255,255,255,0.12)';
+        lensHexCaret.style.opacity = '0';
+      } else {
+        if (t < 11.96) { hue = 258; sat = 0.76; val = 0.945; }
+        else if (t < 12.16) { hue = 186; sat = 0.87; val = 0.459; }
+        else { hue = 337; sat = 0.466; val = 0.925; }
+        lensModeTag.textContent = 'Hex 色号精准输入';
+        lensHexBox.style.borderColor = `rgba(${ar},${ag},${ab},0.92)`;
+        lensHexCaret.style.opacity = (Math.floor(t * 6) % 2 === 0) ? '1' : '0.2';
+      }
+      const pureRgb = hsvToRgb(hue, 1, 1);
+      const selRgb = hsvToRgb(hue, sat, val);
+      const selHex = rgbToHex(...selRgb);
+      svHueLayer.style.background = `rgb(${pureRgb[0]},${pureRgb[1]},${pureRgb[2]})`;
+      svThumb.style.left = `${(sat * 100).toFixed(2)}%`;
+      svThumb.style.top = `${((1 - val) * 100).toFixed(2)}%`;
+      svThumb.style.background = `rgb(${selRgb[0]},${selRgb[1]},${selRgb[2]})`;
+      hueThumb.style.left = `${((((hue % 360) + 360) % 360) / 360 * 100).toFixed(2)}%`;
+      hueThumb.style.background = `rgb(${pureRgb[0]},${pureRgb[1]},${pureRgb[2]})`;
+      lensSwatch.style.background = `rgb(${selRgb[0]},${selRgb[1]},${selRgb[2]})`;
+      lensHexVal.textContent = selHex;
+      lensModeTag.style.background = `rgba(${selRgb[0]},${selRgb[1]},${selRgb[2]},0.24)`;
+      lensModeTag.style.color = '#FFFFFF';
+      pickerLens.style.boxShadow = `0 34px 86px rgba(0,0,0,0.70), 0 0 54px rgba(${selRgb[0]},${selRgb[1]},${selRgb[2]},0.28)`;
+    }
+
+    // Material You Dynamic Wallpaper Card (12.28s .. 13.38s)
+    const myEnv = windowEnvelope(t, 12.28, 12.60, 13.10, 13.38);
+    myouCard.style.opacity = myEnv;
+    myouCard.style.transform = `translateY(${lerp(42, 0, easeOutCubic(norm(t, 12.28, 12.60))).toFixed(2)}px) scale(${lerp(0.94, 1, myEnv).toFixed(4)})`;
+    const toggleP = easeInOutCubic(norm(t, 12.48, 12.78));
+    m3Switch.style.background = toggleP > 0.35 ? `rgba(${ar},${ag},${ab},0.92)` : 'rgba(255,255,255,0.16)';
+    m3Switch.style.borderColor = toggleP > 0.35 ? `rgba(${ar},${ag},${ab},1)` : 'rgba(255,255,255,0.28)';
+    m3Knob.style.transform = `translateX(${(toggleP * 36).toFixed(2)}px) scale(${lerp(0.92, 1.06, toggleP).toFixed(3)})`;
+    m3Knob.style.background = toggleP > 0.35 ? '#FFFFFF' : '#D1D5DB';
+
+    // WCAG Contrast Adaptation Strip (13.28s .. 15.54s)
+    const ctEnv = windowEnvelope(t, 13.28, 13.68, 15.26, 15.56);
+    contrastStrip.style.opacity = ctEnv;
+    contrastStrip.style.transform = `translateY(${lerp(44, 0, easeOutBack(norm(t, 13.28, 13.72))).toFixed(2)}px) scale(${lerp(0.94, 1, ctEnv).toFixed(4)})`;
+  } else {
+    act2.style.display = 'none';
+  }
+
+  // Update progress rail color
+  progressFill.style.background = `rgb(${activeRgb[0]},${activeRgb[1]},${activeRgb[2]})`;
+
+  // ==================== ACT 3: CLEAN BRAND OUTRO (15.46s .. 16.50s) ====================
+  if (t >= 15.40) {
+    const oIn = easeOutCubic(norm(t, 15.42, 15.80));
+    const oFadeOut = 1 - easeOutCubic(norm(t, 16.25, 16.50));
+    act3.style.opacity = (oIn * oFadeOut).toFixed(4);
+    const sc = lerp(0.92, 1.0, easeOutBack(norm(t, 15.46, 15.92)));
+    outroContent.style.transform = `scale(${sc.toFixed(4)}) translateY(${lerp(24, 0, oIn).toFixed(2)}px)`;
+  } else {
+    act3.style.opacity = '0';
+  }
+
+  // ==================== SYNCED SUBTITLES ====================
+  const activeSub = SUBTITLES.find(s => t >= s.t0 && t <= s.t1);
+  if (activeSub && t < 15.56) {
+    const sEnv = windowEnvelope(t, activeSub.t0, activeSub.t0 + 0.14, activeSub.t1 - 0.12, activeSub.t1);
+    subPill.textContent = activeSub.text;
+    subPill.style.opacity = sEnv.toFixed(3);
+    subPill.style.transform = `translateY(${lerp(12, 0, easeOutCubic(norm(t, activeSub.t0, activeSub.t0 + 0.16))).toFixed(2)}px)`;
+    if (activeSub.dark) {
+      subPill.style.background = 'rgba(22,23,30,0.86)';
+      subPill.style.color = '#FFFFFF';
+      subPill.style.border = '1.5px solid rgba(255,255,255,0.16)';
+    } else {
+      subPill.style.background = 'rgba(255,255,255,0.92)';
+      subPill.style.color = '#1D1D1F';
+      subPill.style.border = '1.5px solid rgba(29,29,31,0.08)';
+    }
+  } else {
+    subPill.style.opacity = '0';
+  }
+};
+</script>
+</body>
+</html>

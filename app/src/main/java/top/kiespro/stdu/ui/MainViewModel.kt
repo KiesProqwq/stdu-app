@@ -13,9 +13,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.kiespro.stdu.SyncScheduler
 import top.kiespro.stdu.TimetableApp
-import top.kiespro.stdu.data.ScheduleRepository
-import top.kiespro.stdu.data.TermCalculator
-import top.kiespro.stdu.data.TermSpec
+import top.kiespro.stdu.data.academic.ScheduleRepository
+import top.kiespro.stdu.data.academic.TermCalculator
+import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.local.AppSettings
 import top.kiespro.stdu.data.model.CachedSchedule
 import top.kiespro.stdu.data.model.CourseChange
@@ -235,8 +235,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         refreshWidgets()
     }
 
-    /** 课表/设置变化后同步桌面 Widget 显示 */
-    private fun refreshWidgets() = WidgetUpdater.requestUpdateAll(getApplication())
+    /** 课表/设置变化后同步桌面 Widget 显示与课前灵动岛排程 */
+    private fun refreshWidgets() {
+        val app = getApplication<Application>()
+        WidgetUpdater.requestUpdateAll(app)
+        top.kiespro.stdu.notify.CourseLiveIsland.requestSync(app)
+    }
 
     fun setWelcomeStep(step: Int) = viewModelScope.launch {
         try {
@@ -310,13 +314,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** 微信扫码第 1 步：获取微信开放平台二维码。 */
-    suspend fun fetchWeChatQr(): Result<top.kiespro.stdu.data.StduAcademicClient.WeChatQrSession> =
+    suspend fun fetchWeChatQr(): Result<top.kiespro.stdu.data.academic.StduAcademicClient.WeChatQrSession> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { container.academicClient.fetchWeChatQr() }
         }
 
     /** 微信扫码第 2 步：长轮询扫码确认状态。 */
-    suspend fun pollWeChatQr(uuid: String, lastCode: Int = 0): top.kiespro.stdu.data.StduAcademicClient.WeChatPollResult =
+    suspend fun pollWeChatQr(uuid: String, lastCode: Int = 0): top.kiespro.stdu.data.academic.StduAcademicClient.WeChatPollResult =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             container.academicClient.pollWeChatQr(uuid, lastCode)
         }
@@ -372,7 +376,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     private suspend fun applySsoLoginSuccess(
-        res: top.kiespro.stdu.data.StduAcademicClient.SsoLoginResult,
+        res: top.kiespro.stdu.data.academic.StduAcademicClient.SsoLoginResult,
         channel: String,
         baseUrl: String,
         syncAfter: Boolean = true,
@@ -486,6 +490,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ),
                 )
             }
+            top.kiespro.stdu.notify.CourseLiveIsland.clearAndCancel(getApplication())
             refreshWidgets()
         }
     }
@@ -647,6 +652,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setShowGreetingName(value: Boolean) {
+        viewModelScope.launch {
+            container.settings.setShowGreetingName(value)
+            reloadSettings()
+        }
+    }
+
+    fun setGreetingName(name: String, enableShowIfNonBlank: Boolean = false) {
+        viewModelScope.launch {
+            container.settings.setGreetingName(name, enableShowIfNonBlank)
+            reloadSettings()
+        }
+    }
+
     fun setBaseUrl(value: String) {
         viewModelScope.launch {
             container.settings.setBaseUrl(value.trim())
@@ -660,6 +679,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             container.settings.setTermStartEpochDay(value, term)
             reloadSettings()
             jumpToday()
+            refreshWidgets()
         }
     }
 
@@ -701,6 +721,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             container.settings.setTermWeeks(weeks)
             reloadSettings()
             jumpToday()
+            refreshWidgets()
         }
     }
 
@@ -712,6 +733,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 是否启用上课前 20 分钟灵动岛（Android 16+ 原生 Live Updates / 低版本常驻进度通知） */
+    fun setCourseLiveIslandEnabled(value: Boolean) {
+        viewModelScope.launch {
+            container.settings.setCourseLiveIslandEnabled(value)
+            reloadSettings()
+            val app = getApplication<Application>()
+            if (value) {
+                top.kiespro.stdu.notify.CourseLiveIsland.ensureChannel(app)
+                top.kiespro.stdu.notify.CourseLiveIsland.requestSync(app)
+            } else {
+                top.kiespro.stdu.notify.CourseLiveIsland.cancel(app)
+            }
+        }
+    }
+
     /** 隐藏/恢复一门课（仅本地显示，不影响同步） */
     fun toggleCourseHidden(key: String) {
         viewModelScope.launch {
@@ -719,6 +755,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val next = if (key in s.hiddenCourses) s.hiddenCourses - key else s.hiddenCourses + key
             container.settings.setHiddenCourses(next)
             reloadSettings()
+            refreshWidgets()
         }
     }
 
@@ -738,12 +775,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun addCustomCourse(c: top.kiespro.stdu.data.model.CustomCourse) = viewModelScope.launch {
         container.settings.addCustomCourse(c)
         reloadSettings()
+        refreshWidgets()
     }
 
     /** 删除用户手动课程 */
     fun removeCustomCourse(c: top.kiespro.stdu.data.model.CustomCourse) = viewModelScope.launch {
         container.settings.removeCustomCourse(c)
         reloadSettings()
+        refreshWidgets()
     }
 
     /** 恢复全部被隐藏的课程 */
@@ -751,6 +790,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             container.settings.setHiddenCourses(emptySet())
             reloadSettings()
+            refreshWidgets()
         }
     }
 

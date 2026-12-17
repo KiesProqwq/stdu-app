@@ -52,9 +52,13 @@ class MainActivity : ComponentActivity() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastWidgetResumeAt == 0L || now - lastWidgetResumeAt >= 4_000L) {
             lastWidgetResumeAt = now
-            // 打开 App 即回写桌面 Widget（节流防冷启动与 bootstrap 重复刷新，异步执行不阻塞主线程）
+            // 打开 App 即回写桌面 Widget 与灵动岛实时状态（节流防冷启动与 bootstrap 重复刷新，异步执行不阻塞主线程）
             WidgetUpdater.requestUpdateAll(this)
             top.kiespro.stdu.widget.ServiceWidgetUpdater.requestUpdateAll(this)
+            top.kiespro.stdu.notify.CourseLiveIsland.requestSync(this)
+            if (java.io.File(applicationInfo.dataDir, "shared_prefs/ekta_account.xml").exists()) {
+                top.kiespro.stdu.notify.EktaReminders.requestSyncIfLoggedIn(this)
+            }
         }
     }
 

@@ -33,7 +33,15 @@ private val TIME_REGEX = Regex("""^([01]?\d|2[0-3]):([0-5]\d)$""")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ProfileEditors(editor: String?, settings: AppSettings, start: LocalDate, model: MainViewModel, effectiveCampusId: String = settings.effectiveCampusId(), dismiss: () -> Unit) {
+internal fun ProfileEditors(
+    editor: String?,
+    settings: AppSettings,
+    start: LocalDate,
+    model: MainViewModel,
+    effectiveCampusId: String = settings.effectiveCampusId(),
+    fallbackGreetingName: String = "",
+    dismiss: () -> Unit,
+) {
     if (editor == "date") {
         val picker = rememberDatePickerState(initialSelectedDateMillis = start.toEpochDay() * 86_400_000L)
         DatePickerDialog(onDismissRequest = dismiss, confirmButton = {
@@ -83,6 +91,52 @@ internal fun ProfileEditors(editor: String?, settings: AppSettings, start: Local
             OutlinedTextField(url, { url = it }, singleLine = true, placeholder = { Text("https://jw.stdu.edu.cn") })
         }, confirmButton = { TextButton(onClick = { model.setBaseUrl(url.trim().removeSuffix("/")); dismiss() }) { Text("保存") } },
             dismissButton = { TextButton(onClick = dismiss) { Text("取消") } }, containerColor = CardWhite)
+    }
+    if (editor == "greeting-name") {
+        var nameInput by rememberSaveable { mutableStateOf(settings.greetingName) }
+        val previewName = nameInput.trim().ifEmpty { fallbackGreetingName.trim().ifEmpty { "同学" } }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("自定义首页称呼", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { if (it.length <= 20) nameInput = it },
+                        singleLine = true,
+                        label = { Text("称呼（最多 20 字）") },
+                        placeholder = { Text("留空默认使用教务姓名") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "预览：午安，$previewName",
+                        fontSize = 12.sp,
+                        color = BrandAccentText,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "保存自定义称呼后将自动开启「问候语显示称呼」；留空则恢复默认。",
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = InkGray,
+                    )
+                }
+            },
+            confirmButton = {
+                Row {
+                    if (nameInput.isNotEmpty()) {
+                        TextButton(onClick = { nameInput = "" }) { Text("清空", color = InkMid) }
+                    }
+                    TextButton(onClick = {
+                        model.setGreetingName(nameInput.trim().take(20), enableShowIfNonBlank = true)
+                        dismiss()
+                    }) { Text("保存", color = BrandAccentText) }
+                }
+            },
+            dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+            containerColor = CardWhite,
+            shape = RoundedCornerShape(20.dp),
+        )
     }
 }
 

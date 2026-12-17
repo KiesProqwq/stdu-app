@@ -20,8 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.kiespro.stdu.data.model.GradeItem
-import top.kiespro.stdu.data.model.summarizeGrades
+import top.kiespro.stdu.data.academic.GradeItem
+import top.kiespro.stdu.data.academic.summarizeGrades
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*

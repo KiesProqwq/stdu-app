@@ -1,5 +1,8 @@
 package top.kiespro.stdu.data.water
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.ConnectException
@@ -44,24 +47,24 @@ object CookiePuller {
     private const val READ_TIMEOUT_MS = 5_000
     private const val MAX_RESPONSE_BYTES = 256 * 1024
 
-    fun pull(): Map<String, String>? = (pullDetailed() as? CookiePullResult.Success)?.cookies
+    suspend fun pull(): Map<String, String>? = (pullDetailed() as? CookiePullResult.Success)?.cookies
 
     /**
      * Connects to `127.0.0.1:42741` and returns structured diagnostics for each failure stage.
      * Retries once on transient read timeout or empty response (patched WebView cold init can take >2s).
      */
-    fun pullDetailed(
+    suspend fun pullDetailed(
         host: String = "127.0.0.1",
         port: Int = PORT,
         retryOnTimeout: Boolean = true,
     ): CookiePullResult {
-        val first = pullOnce(host, port)
+        val first = withContext(Dispatchers.IO) { pullOnce(host, port) }
         if (!retryOnTimeout) return first
         val shouldRetry = first is CookiePullResult.Failed &&
             (first.stage == PullFailureStage.READ_TIMEOUT || first.stage == PullFailureStage.EMPTY_OR_NULL)
         if (!shouldRetry) return first
-        runCatching { Thread.sleep(400) }
-        return pullOnce(host, port)
+        delay(400)
+        return withContext(Dispatchers.IO) { pullOnce(host, port) }
     }
 
     private fun pullOnce(host: String, port: Int): CookiePullResult {

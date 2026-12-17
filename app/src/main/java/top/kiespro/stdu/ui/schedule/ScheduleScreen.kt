@@ -39,7 +39,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.collectLatest
-import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.widget.WidgetWeather
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.CourseNote
@@ -100,21 +100,25 @@ internal fun buildGreeting(
     birthday: String,
     hour: Int,
     today: LocalDate,
+    showName: Boolean = true,
+    customName: String = "",
 ): Pair<String, String> {
-    val displayName = rawName.trim().ifEmpty { "同学" }
+    val studentName = rawName.trim().ifEmpty { "同学" }
     if (isBirthdayToday(birthday, today)) {
-        return "🎂" to "生日快乐，$displayName"
+        return "🎂" to "生日快乐，$studentName"
     }
-    return when (hour) {
-        in 5..8 -> "☀️" to "早安，$displayName。"
-        in 9..11 -> "🌞" to "上午好，$displayName。"
-        in 12..13 -> "🍃" to "午安，$displayName。"
-        in 14..17 -> "🌤️" to "下午好，$displayName。"
-        in 18..19 -> "🌆" to "傍晚好，$displayName。"
-        in 20..21 -> "🌙" to "晚上好，$displayName。"
-        in 22..22 -> "🌃" to "晚安，$displayName。"
-        else -> "🌌" to "夜深了，$displayName。"
+    val displayName = customName.trim().ifEmpty { studentName }
+    val (emoji, base) = when (hour) {
+        in 5..8 -> "☀️" to "早安"
+        in 9..11 -> "🌞" to "上午好"
+        in 12..13 -> "🍃" to "午安"
+        in 14..17 -> "🌤️" to "下午好"
+        in 18..19 -> "🌆" to "傍晚好"
+        in 20..21 -> "🌙" to "晚上好"
+        in 22..22 -> "🌃" to "晚安"
+        else -> "🌌" to "夜深了"
     }
+    return emoji to if (showName) "$base，$displayName" else base
 }
 
 /** 卡片仅顶部两角圆角，左右与底边铺满屏幕 */
@@ -195,11 +199,18 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
     // 卡片内容的折射源（与底栏完全同机制）
     val scheduleBackdrop = rememberLayerBackdrop()
 
-    // 轻量问候：称呼全名（无名用“同学”），生日当天切换蛋糕与生日祝福
+    // 轻量问候：按设置决定是否展示称呼及自定义称呼，生日当天切换蛋糕与生日祝福
     val rawName = state.schedule?.student?.name.orEmpty()
     val birthday = state.schedule?.student?.birthday.orEmpty()
     val hour = remember { java.time.LocalTime.now().hour }
-    val (greetEmoji, greetingText) = buildGreeting(rawName, birthday, hour, today)
+    val (greetEmoji, greetingText) = buildGreeting(
+        rawName = rawName,
+        birthday = birthday,
+        hour = hour,
+        today = today,
+        showName = settings.showGreetingName,
+        customName = settings.greetingName,
+    )
 
     // 一级信息与待办倒计时共享单一前台感知时钟：仅在前台每 30 秒更新，切后台自动挂起
     val lifecycleOwner = LocalLifecycleOwner.current

@@ -52,7 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import top.kiespro.stdu.R
 import top.kiespro.stdu.SyncScheduler
-import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.MainUiState
 import top.kiespro.stdu.ui.MainViewModel
@@ -367,6 +367,15 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                                                 if (!main.settings.hasAuthCredential) {
                                                     SettingsHint("登录教务账户时勾选“记住密码”或使用网页/扫码登录，即可使用后台自动更新。")
                                                 }
+                                                GreetingSettingsSection(
+                                                    showGreetingName = main.settings.showGreetingName,
+                                                    greetingName = main.settings.greetingName,
+                                                    fallbackName = main.schedule?.student?.name.orEmpty(),
+                                                    onToggleShow = mainModel::setShowGreetingName,
+                                                    onEditName = { editor = "greeting-name" },
+                                                    subtitleColor = InkMid,
+                                                    valueColor = InkMid,
+                                                )
                                                 WelcomeThemeSection(
                                                     currentMode = ThemePreference.mode,
                                                     currentColorArgb = ThemePreference.seedColorArgb,
@@ -442,6 +451,7 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                     start = mainModel.termStartOf(main.settings, main.term ?: TermCalculator.autoTerm()),
                     model = mainModel,
                     effectiveCampusId = effectiveCampusId,
+                    fallbackGreetingName = main.schedule?.student?.name.orEmpty(),
                 ) { editor = null }
             }
         }

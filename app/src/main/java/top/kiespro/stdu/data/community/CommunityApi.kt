@@ -9,7 +9,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import top.kiespro.stdu.data.SharedHttpClient
+import top.kiespro.stdu.data.network.SharedHttpClient
 import top.kiespro.stdu.data.update.UpdateChecker
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -26,6 +26,7 @@ data class DirectMessageItem(
 data class PingResult(
     val unreadCount: Int,
     val latestUnread: DirectMessageItem?,
+    val legacyMerged: Boolean = false,
 )
 
 data class DirectMessagesResult(
@@ -75,6 +76,7 @@ class CommunityApi(
         campus: String = "longshan",
         uxOptIn: Boolean = false,
         uxSettings: String = "",
+        legacyUserId: String = "",
     ): Result<PingResult> = withContext(Dispatchers.IO) {
         runCatching {
             val payload = JSONObject()
@@ -84,11 +86,15 @@ class CommunityApi(
                 .put("app_version", appVersion)
                 .put("device_model", if (uxOptIn) deviceModel else "")
                 .put("ux_settings", if (uxOptIn) uxSettings else "")
+            if (legacyUserId.isNotBlank() && legacyUserId != userId) {
+                payload.put("legacy_user_id", legacyUserId)
+            }
             val json = postJson("ping", payload)
             val latest = json.optJSONObject("latest_unread")?.let(::parseMessage)
             PingResult(
                 unreadCount = json.optInt("unread_count", 0).coerceAtLeast(0),
                 latestUnread = latest,
+                legacyMerged = json.optBoolean("legacy_merged", false),
             )
         }
     }

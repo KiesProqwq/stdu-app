@@ -241,6 +241,105 @@ function record_daily_active(PDO $pdo, string $userId, string $appVersion = '', 
     $stmt->execute([today_str(), $userId, $ver, $insertCampus, now_str(), $normCampus, $normCampus]);
 }
 
+/**
+ * Seamlessly migrate an older random UUID user into the new stable device-hash user ID
+ * so existing users upgrading do not get double-counted and keep notes/messages/feedbacks.
+ */
+function merge_legacy_user(PDO $pdo, string $legacyId, string $newId): bool
+{
+    if ($legacyId === '' || $legacyId === $newId || $legacyId === 'admin_official') {
+        return false;
+    }
+    if (!valid_user_id($legacyId) || !valid_user_id($newId)) {
+        return false;
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $qOld = $pdo->prepare('SELECT * FROM app_users WHERE user_id = ? FOR UPDATE');
+        $qOld->execute([$legacyId]);
+        $old = $qOld->fetch();
+        if (!$old) {
+            $pdo->commit();
+            return true;
+        }
+
+        $qCur = $pdo->prepare('SELECT * FROM app_users WHERE user_id = ? FOR UPDATE');
+        $qCur->execute([$newId]);
+        $cur = $qCur->fetch();
+
+        if (!$cur) {
+            $ins = $pdo->prepare(
+                'INSERT INTO app_users (user_id, nickname, app_version, device_model, campus, ux_opt_in, ux_settings, admin_note, is_pinned, is_banned, ban_reason, first_seen_at, last_seen_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $ins->execute([
+                $newId,
+                (string)$old['nickname'],
+                (string)$old['app_version'],
+                (string)$old['device_model'],
+                (string)$old['campus'],
+                (int)$old['ux_opt_in'],
+                (string)$old['ux_settings'],
+                (string)($old['admin_note'] ?? ''),
+                (int)($old['is_pinned'] ?? 0),
+                (int)$old['is_banned'],
+                (string)$old['ban_reason'],
+                (string)$old['first_seen_at'],
+                (string)$old['last_seen_at'],
+            ]);
+        } else {
+            $firstSeen = strcmp((string)$old['first_seen_at'], (string)$cur['first_seen_at']) < 0
+                ? (string)$old['first_seen_at']
+                : (string)$cur['first_seen_at'];
+            $lastSeen = strcmp((string)$old['last_seen_at'], (string)$cur['last_seen_at']) > 0
+                ? (string)$old['last_seen_at']
+                : (string)$cur['last_seen_at'];
+            $nick = trim((string)$cur['nickname']) !== '' ? (string)$cur['nickname'] : (string)$old['nickname'];
+            $note = trim((string)($cur['admin_note'] ?? '')) !== '' ? (string)$cur['admin_note'] : (string)($old['admin_note'] ?? '');
+            $pinned = max((int)($cur['is_pinned'] ?? 0), (int)($old['is_pinned'] ?? 0));
+            $banned = max((int)$cur['is_banned'], (int)$old['is_banned']);
+            $banReason = trim((string)$cur['ban_reason']) !== '' ? (string)$cur['ban_reason'] : (string)$old['ban_reason'];
+            $upd = $pdo->prepare(
+                'UPDATE app_users
+                 SET nickname = ?, admin_note = ?, is_pinned = ?, is_banned = ?, ban_reason = ?, first_seen_at = ?, last_seen_at = ?
+                 WHERE user_id = ?'
+            );
+            $upd->execute([$nick, $note, $pinned, $banned, $banReason, $firstSeen, $lastSeen, $newId]);
+        }
+
+        $pdo->prepare(
+            'INSERT IGNORE INTO daily_active (active_date, user_id, app_version, campus, created_at)
+             SELECT active_date, ?, app_version, campus, created_at FROM daily_active WHERE user_id = ?'
+        )->execute([$newId, $legacyId]);
+        $pdo->prepare('DELETE FROM daily_active WHERE user_id = ?')->execute([$legacyId]);
+
+        $pdo->prepare('UPDATE direct_messages SET target_user_id = ? WHERE target_user_id = ?')
+            ->execute([$newId, $legacyId]);
+
+        $pdo->prepare(
+            'INSERT IGNORE INTO message_reads (message_id, user_id, read_at)
+             SELECT message_id, ?, read_at FROM message_reads WHERE user_id = ?'
+        )->execute([$newId, $legacyId]);
+        $pdo->prepare('DELETE FROM message_reads WHERE user_id = ?')->execute([$legacyId]);
+
+        $pdo->prepare('UPDATE feedbacks SET user_id = ? WHERE user_id = ?')
+            ->execute([$newId, $legacyId]);
+        $pdo->prepare('UPDATE guestbook_posts SET user_id = ? WHERE user_id = ?')
+            ->execute([$newId, $legacyId]);
+
+        $pdo->prepare('DELETE FROM app_users WHERE user_id = ?')->execute([$legacyId]);
+        $pdo->commit();
+        return true;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[stdu-api] legacy merge failed: ' . $e->getMessage());
+        return false;
+    }
+}
+
 function check_rate_limit(PDO $pdo, string $bucketKey, int $cooldownSec, int $maxInWindow, int $windowSec): ?string
 {
     $now = time();

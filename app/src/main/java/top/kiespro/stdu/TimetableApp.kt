@@ -4,12 +4,20 @@ import android.app.Application
 import android.content.Context
 import androidx.work.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import top.kiespro.stdu.data.ScheduleRepository
-import top.kiespro.stdu.data.StduAcademicClient
-import top.kiespro.stdu.data.StduCardClient
-import top.kiespro.stdu.data.StduLibraryClient
-import top.kiespro.stdu.data.StduOutingClient
-import top.kiespro.stdu.data.local.*
+import top.kiespro.stdu.data.academic.CourseChangeStore
+import top.kiespro.stdu.data.academic.CourseNoteStore
+import top.kiespro.stdu.data.academic.GradesCache
+import top.kiespro.stdu.data.academic.ScheduleCache
+import top.kiespro.stdu.data.academic.ScheduleRepository
+import top.kiespro.stdu.data.academic.StduAcademicClient
+import top.kiespro.stdu.data.card.CampusCardStore
+import top.kiespro.stdu.data.card.StduCardClient
+import top.kiespro.stdu.data.food.LongshanFoodCache
+import top.kiespro.stdu.data.library.LibraryStatsCache
+import top.kiespro.stdu.data.library.StduLibraryClient
+import top.kiespro.stdu.data.local.SettingsStore
+import top.kiespro.stdu.data.outing.OutingStore
+import top.kiespro.stdu.data.outing.StduOutingClient
 import top.kiespro.stdu.data.update.AppApkDownloader
 import top.kiespro.stdu.data.xuexitong.XuexitongRepository
 import java.time.Duration
@@ -54,7 +62,12 @@ class TimetableApp : Application() {
             Thread { runCatching { top.kiespro.stdu.notify.NoteReminders.reschedule(this) } }.start()
         }
         if (java.io.File(applicationInfo.dataDir, "shared_prefs/ekta_account.xml").exists()) {
-            Thread { runCatching { top.kiespro.stdu.notify.EktaReminders.reschedule(this) } }.start()
+            top.kiespro.stdu.notify.EktaReminders.requestSyncIfLoggedIn(this)
+        }
+        if (java.io.File(filesDir, "schedule_cache.json").exists() ||
+            java.io.File(filesDir, "schedule_terms").exists()
+        ) {
+            top.kiespro.stdu.notify.CourseLiveIsland.requestSync(this)
         }
     }
 
@@ -81,7 +94,10 @@ class SyncWorker(
         }
         container.backgroundSyncError.value = null
         return when (val outcome = container.repository.sync()) {
-            is ScheduleRepository.SyncOutcome.Success -> Result.success()
+            is ScheduleRepository.SyncOutcome.Success -> {
+                top.kiespro.stdu.notify.CourseLiveIsland.requestSync(applicationContext)
+                Result.success()
+            }
             is ScheduleRepository.SyncOutcome.Failure -> {
                 container.backgroundSyncError.value = outcome.message
                 if (runAttemptCount < 3) Result.retry() else Result.success()

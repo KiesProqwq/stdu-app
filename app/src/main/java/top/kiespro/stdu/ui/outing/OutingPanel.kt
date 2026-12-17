@@ -25,9 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.kiespro.stdu.data.model.OutingFormDraft
-import top.kiespro.stdu.data.model.OutingPreset
-import top.kiespro.stdu.data.model.OutingRecord
+import top.kiespro.stdu.data.outing.OutingFormDraft
+import top.kiespro.stdu.data.outing.OutingPreset
+import top.kiespro.stdu.data.outing.OutingRecord
 import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.theme.*
 import java.time.LocalTime

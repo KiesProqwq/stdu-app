@@ -33,8 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.kiespro.stdu.data.model.CampusCardMonthlySpend
-import top.kiespro.stdu.data.model.CampusCardTransaction
+import top.kiespro.stdu.data.card.CampusCardMonthlySpend
+import top.kiespro.stdu.data.card.CampusCardTransaction
 import top.kiespro.stdu.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*

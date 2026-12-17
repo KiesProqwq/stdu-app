@@ -132,4 +132,31 @@ class CommunityApiTest {
         assertTrue(result.isFailure)
         assertEquals("操作太频繁，请 10 秒后再试", result.exceptionOrNull()?.message)
     }
+
+    @Test
+    fun stableIdHashIsDeterministicAndSalted() {
+        val a = CommunityIdGenerator.fromAndroidId("abcdef0123456789")
+        val b = CommunityIdGenerator.fromAndroidId("ABCDEF0123456789")
+        assertNotNull(a)
+        assertEquals(a, b)
+        assertTrue(a!!.startsWith("stdu_"))
+        assertEquals(17, a.length)
+        assertFalse(a.contains("abcdef012345"))
+        assertNull(CommunityIdGenerator.fromAndroidId("9774d56d682e549c"))
+        assertNull(CommunityIdGenerator.fromAndroidId(""))
+        assertTrue(CommunityIdGenerator.isValidUserId(CommunityIdGenerator.randomFallback()))
+    }
+
+    @Test
+    fun pingSendsLegacyUserIdAndReadsMergedFlag() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true,"unread_count":1,"latest_unread":null,"legacy_merged":true}"""))
+        val res = api.ping(
+            userId = "stdu_new000000001",
+            appVersion = "1.1.2",
+            legacyUserId = "stdu_old000000001",
+        ).getOrThrow()
+        assertTrue(res.legacyMerged)
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body.contains("\"legacy_user_id\":\"stdu_old000000001\""))
+    }
 }

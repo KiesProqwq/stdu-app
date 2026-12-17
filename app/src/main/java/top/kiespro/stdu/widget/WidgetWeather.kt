@@ -8,7 +8,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import top.kiespro.stdu.data.SharedHttpClient
+import top.kiespro.stdu.data.network.SharedHttpClient
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 

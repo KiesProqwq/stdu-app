@@ -223,6 +223,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             ->execute([$uid]);
                         $flash = "已切换用户 {$uid} 置顶状态";
                         break;
+
+                    case 'purge_inactive_users':
+                        $inactiveDays = max(7, min(365, (int)($_POST['inactive_days'] ?? 30)));
+                        $keepPinned = !empty($_POST['keep_pinned']);
+                        $cutoff = (new DateTimeImmutable(now_str()))->modify("-{$inactiveDays} days")->format('Y-m-d H:i:s');
+                        $cond = $keepPinned ? 'last_seen_at < ? AND is_pinned = 0' : 'last_seen_at < ?';
+                        $qIds = $pdo->prepare("SELECT user_id FROM app_users WHERE {$cond}");
+                        $qIds->execute([$cutoff]);
+                        $targetIds = $qIds->fetchAll(PDO::FETCH_COLUMN);
+                        if (!$targetIds) {
+                            $flash = "没有超过 {$inactiveDays} 天未活跃的可清理用户";
+                        } else {
+                            $pdo->beginTransaction();
+                            try {
+                                $delReads = $pdo->prepare('DELETE FROM message_reads WHERE user_id = ?');
+                                $delUser = $pdo->prepare('DELETE FROM app_users WHERE user_id = ?');
+                                foreach ($targetIds as $tid) {
+                                    $delReads->execute([(string)$tid]);
+                                    $delUser->execute([(string)$tid]);
+                                }
+                                $pdo->commit();
+                                $flash = '已清理 ' . count($targetIds) . " 位超过 {$inactiveDays} 天未活跃（疑似卸载）的用户（历史每日活跃趋势已保留）";
+                            } catch (Throwable $e) {
+                                if ($pdo->inTransaction()) {
+                                    $pdo->rollBack();
+                                }
+                                throw $e;
+                            }
+                        }
+                        break;
                 }
             } catch (Throwable $e) {
                 $flash = $e->getMessage();
@@ -242,6 +272,10 @@ if ($prefillTarget !== '' && !valid_user_id($prefillTarget)) {
 }
 $fbFilter = (string)($_GET['fb_status'] ?? 'all');
 $campusFilter = (string)($_GET['campus'] ?? 'all');
+$activityFilter = (string)($_GET['activity'] ?? 'all');
+if (!in_array($activityFilter, ['all', 'active14', 'idle14', 'churn30'], true)) {
+    $activityFilter = 'all';
+}
 $userQuery = clip_text((string)($_GET['q'] ?? ''), 64);
 $showDeleted = !empty($_GET['show_deleted']);
 $page = max(1, (int)($_GET['page'] ?? 1));
@@ -422,6 +456,12 @@ $openFeedbacks = (int)$pdo->query('SELECT COUNT(*) FROM feedbacks WHERE status =
 $totalPosts = (int)$pdo->query('SELECT COUNT(*) FROM guestbook_posts WHERE is_deleted = 0')->fetchColumn();
 $bannedUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE is_banned = 1')->fetchColumn();
 $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in = 1')->fetchColumn();
+
+$active14Users = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE last_seen_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)')->fetchColumn();
+$active14Benbu = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE last_seen_at >= DATE_SUB(NOW(), INTERVAL 14 DAY) AND campus = "benbu"')->fetchColumn();
+$active14Longshan = max(0, $active14Users - $active14Benbu);
+$idle14Users = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE last_seen_at < DATE_SUB(NOW(), INTERVAL 14 DAY) AND last_seen_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)')->fetchColumn();
+$churn30Users = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE last_seen_at < DATE_SUB(NOW(), INTERVAL 30 DAY)')->fetchColumn();
 ?>
 <header>
     <h1><?= h($siteName) ?></h1>
@@ -474,6 +514,16 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                 <div class="k">近 30 日活跃</div>
                 <div class="v"><?= $mau30 ?></div>
                 <div class="sub">本部 <?= $mau30Benbu ?> · 龙山 <?= $mau30Longshan ?></div>
+            </div>
+            <div class="stat">
+                <div class="k">当前在用（近 14 天）</div>
+                <div class="v" style="color:var(--ok)"><?= $active14Users ?></div>
+                <div class="sub">本部 <?= $active14Benbu ?> · 龙山 <?= $active14Longshan ?></div>
+            </div>
+            <div class="stat <?= $churn30Users > 0 ? 'warn' : '' ?>">
+                <div class="k">疑似卸载（&gt;30天未活跃）</div>
+                <div class="v"><?= $churn30Users ?></div>
+                <div class="sub">14~30天沉默 <?= $idle14Users ?> · <a href="?tab=users&activity=churn30" style="color:var(--brand);text-decoration:none">去查看</a></div>
             </div>
             <div class="stat <?= $openFeedbacks > 0 ? 'warn' : '' ?>"><div class="k">待处理反馈</div><div class="v"><?= $openFeedbacks ?></div></div>
             <div class="stat"><div class="k">改进计划已授权</div><div class="v"><?= $uxOptInUsers ?></div><div class="sub">仅计数 <?= max(0, $totalUsers - $uxOptInUsers) ?></div></div>
@@ -1073,6 +1123,13 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
             } elseif ($campusFilter === 'longshan') {
                 $conds[] = 'campus <> "benbu"';
             }
+            if ($activityFilter === 'active14') {
+                $conds[] = 'last_seen_at >= DATE_SUB(NOW(), INTERVAL 14 DAY)';
+            } elseif ($activityFilter === 'idle14') {
+                $conds[] = 'last_seen_at < DATE_SUB(NOW(), INTERVAL 14 DAY) AND last_seen_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)';
+            } elseif ($activityFilter === 'churn30') {
+                $conds[] = 'last_seen_at < DATE_SUB(NOW(), INTERVAL 30 DAY)';
+            }
             if ($userQuery !== '') {
                 $conds[] = '(user_id LIKE ? OR nickname LIKE ? OR admin_note LIKE ?)';
                 $like = '%' . $userQuery . '%';
@@ -1089,27 +1146,37 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
             $uOffset = ($uPage - 1) * $perPage;
 
             $uStmt = $pdo->prepare(
-                "SELECT * FROM app_users {$uWhere}
+                "SELECT *, TIMESTAMPDIFF(DAY, last_seen_at, NOW()) AS inactive_days
+                 FROM app_users {$uWhere}
                  ORDER BY is_pinned DESC, last_seen_at DESC
                  LIMIT {$perPage} OFFSET {$uOffset}"
             );
             $uStmt->execute($binds);
             $users = $uStmt->fetchAll();
+            $purgeable30 = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE last_seen_at < DATE_SUB(NOW(), INTERVAL 30 DAY) AND is_pinned = 0')->fetchColumn();
             ?>
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
                 <h2 style="margin:0">用户列表（共 <?= $uTotal ?> 位）</h2>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                     <form method="get" style="display:inline-flex;gap:6px;align-items:center">
                         <input type="hidden" name="tab" value="users">
                         <input type="hidden" name="campus" value="<?= h($campusFilter) ?>">
+                        <input type="hidden" name="activity" value="<?= h($activityFilter) ?>">
                         <input type="hidden" name="per_page" value="<?= $perPage ?>">
                         <input type="text" name="q" value="<?= h($userQuery) ?>" placeholder="搜 ID / 昵称 / 备注" style="width:170px;margin:0;padding:5px 9px;font-size:12px">
                         <button type="submit" class="btn-ghost btn-sm">搜索</button>
                     </form>
-                    <a class="btn btn-sm <?= $campusFilter === 'all' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=all&per_page=<?= $perPage ?>">全部 (<?= $totalUsers ?>)</a>
-                    <a class="btn btn-sm <?= $campusFilter === 'benbu' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=benbu&per_page=<?= $perPage ?>">本部 (<?= $benbuUsers ?>)</a>
-                    <a class="btn btn-sm <?= $campusFilter === 'longshan' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=longshan&per_page=<?= $perPage ?>">龙山 (<?= $longshanUsers ?>)</a>
+                    <a class="btn btn-sm <?= $campusFilter === 'all' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=all&activity=<?= h($activityFilter) ?>&per_page=<?= $perPage ?>">全部 (<?= $totalUsers ?>)</a>
+                    <a class="btn btn-sm <?= $campusFilter === 'benbu' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=benbu&activity=<?= h($activityFilter) ?>&per_page=<?= $perPage ?>">本部 (<?= $benbuUsers ?>)</a>
+                    <a class="btn btn-sm <?= $campusFilter === 'longshan' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=longshan&activity=<?= h($activityFilter) ?>&per_page=<?= $perPage ?>">龙山 (<?= $longshanUsers ?>)</a>
                 </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+                <span style="font-size:12px;color:var(--muted)">活跃筛选：</span>
+                <a class="btn btn-sm <?= $activityFilter === 'all' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=<?= h($campusFilter) ?>&activity=all&per_page=<?= $perPage ?>">全部状态</a>
+                <a class="btn btn-sm <?= $activityFilter === 'active14' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=<?= h($campusFilter) ?>&activity=active14&per_page=<?= $perPage ?>">近 14 天在用 (<?= $active14Users ?>)</a>
+                <a class="btn btn-sm <?= $activityFilter === 'idle14' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=<?= h($campusFilter) ?>&activity=idle14&per_page=<?= $perPage ?>">14~30 天沉默 (<?= $idle14Users ?>)</a>
+                <a class="btn btn-sm <?= $activityFilter === 'churn30' ? '' : 'btn-ghost' ?>" href="?tab=users&campus=<?= h($campusFilter) ?>&activity=churn30&per_page=<?= $perPage ?>">&gt;30 天疑似卸载 (<?= $churn30Users ?>)</a>
             </div>
             <?php if (!$users): ?>
                 <p style="color:var(--muted);font-size:13px">暂无用户记录。</p>
@@ -1147,6 +1214,11 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                                     <span class="tag <?= $isBenbu ? 'green' : '' ?>"><?= $isBenbu ? '本部' : '龙山' ?></span>
                                     <span class="tag <?= $opted ? 'green' : 'gray' ?>"><?= $opted ? '已授权' : '仅计数' ?></span>
                                     <?= !empty($u['is_banned']) ? '<span class="tag red">已封禁</span>' : '<span class="tag green">正常</span>' ?>
+                                    <?php $inact = (int)($u['inactive_days'] ?? 0); if ($inact >= 30): ?>
+                                        <span class="tag red">疑似卸载(<?= $inact ?>天)</span>
+                                    <?php elseif ($inact >= 14): ?>
+                                        <span class="tag amber">沉默<?= $inact ?>天</span>
+                                    <?php endif; ?>
                                 </div>
                             </td>
                             <td style="min-width:220px">
@@ -1190,12 +1262,33 @@ $uxOptInUsers = (int)$pdo->query('SELECT COUNT(*) FROM app_users WHERE ux_opt_in
                 </div>
             <?php endif; ?>
             <?php
-            $uParams = ['tab' => 'users', 'campus' => $campusFilter, 'per_page' => $perPage];
+            $uParams = ['tab' => 'users', 'campus' => $campusFilter, 'activity' => $activityFilter, 'per_page' => $perPage];
             if ($userQuery !== '') {
                 $uParams['q'] = $userQuery;
             }
             render_pager($uPage, $uTotalPages, $uTotal, $uParams);
             ?>
+        </div>
+
+        <div class="card">
+            <h2>清理长期未活跃（疑似已卸载）用户</h2>
+            <p style="font-size:13px;color:var(--muted);margin-top:0">
+                Android 系统无法在卸载瞬间回调服务器；可按长期未活跃天数手动清理疑似卸载用户（仅从用户列表中移除以还原真实在用人数，保留历史每日活跃折线图；若该用户后续重新打开 App 会自动恢复记录）。当前超过 30 天未活跃且未置顶：<strong><?= $purgeable30 ?></strong> 位。
+            </p>
+            <form method="post" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center" onsubmit="return confirm('确认清理所选天数以上未活跃的用户记录？')">
+                <input type="hidden" name="op" value="purge_inactive_users">
+                <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                <label style="font-size:13px">超过
+                    <select name="inactive_days" style="padding:5px 8px;border:1px solid #cfd5de;border-radius:6px;font:inherit;font-size:13px;margin:0 4px">
+                        <option value="14">14 天</option>
+                        <option value="30" selected>30 天</option>
+                        <option value="60">60 天</option>
+                        <option value="90">90 天</option>
+                    </select>未活跃
+                </label>
+                <label style="font-size:13px"><input type="checkbox" name="keep_pinned" value="1" checked> 保留已置顶/有备注用户</label>
+                <button type="submit" class="btn-danger btn-sm">一键清理疑似卸载用户</button>
+            </form>
         </div>
     <?php endif; ?>
 </div>

@@ -49,8 +49,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.kiespro.stdu.data.CampusCardQrCodec
-import top.kiespro.stdu.data.model.CampusCardIdentityProfile
+import top.kiespro.stdu.data.card.CampusCardIdentityProfile
+import top.kiespro.stdu.data.card.CampusCardQrCodec
 import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.scanner.QrScannerContract
 import top.kiespro.stdu.ui.scanner.decodeQrFromUri

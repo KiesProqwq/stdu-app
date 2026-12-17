@@ -1,10 +1,10 @@
 package top.kiespro.stdu.widget
 
 import android.content.Context
-import top.kiespro.stdu.data.TermCalculator
-import top.kiespro.stdu.data.TermSpec
+import top.kiespro.stdu.data.academic.ScheduleCache
+import top.kiespro.stdu.data.academic.TermCalculator
+import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.local.AppSettings
-import top.kiespro.stdu.data.local.ScheduleCache
 import top.kiespro.stdu.data.local.SettingsStore
 import java.time.Duration
 import java.time.LocalDate

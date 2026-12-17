@@ -1,9 +1,9 @@
 package top.kiespro.stdu.demo
 
+import top.kiespro.stdu.data.academic.EmptyClassroom
+import top.kiespro.stdu.data.academic.GradeItem
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.CourseNote
-import top.kiespro.stdu.data.model.EmptyClassroom
-import top.kiespro.stdu.data.model.GradeItem
 import top.kiespro.stdu.data.model.NoteKind
 import top.kiespro.stdu.data.xuexitong.NoticeCategory
 import top.kiespro.stdu.data.xuexitong.XuexitongNotice

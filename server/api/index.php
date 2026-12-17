@@ -29,6 +29,11 @@ try {
             $dev = $uxOptIn === false ? '' : (string)($body['device_model'] ?? '');
             $uxSettings = $uxOptIn === true ? (string)($body['ux_settings'] ?? '') : '';
             $campus = (string)($body['campus'] ?? '');
+            $legacyUid = trim((string)($body['legacy_user_id'] ?? ''));
+            $legacyMerged = false;
+            if ($legacyUid !== '' && $legacyUid !== $uid && valid_user_id($legacyUid)) {
+                $legacyMerged = merge_legacy_user($pdo, $legacyUid, $uid);
+            }
             ensure_user($pdo, $uid, $ver, $dev, null, $campus, $uxOptIn, $uxSettings);
             record_daily_active($pdo, $uid, $ver, $campus, $uxOptIn);
 
@@ -57,6 +62,7 @@ try {
             json_ok([
                 'unread_count' => $unread,
                 'latest_unread' => $latest,
+                'legacy_merged' => $legacyMerged,
             ]);
 
         case 'messages':

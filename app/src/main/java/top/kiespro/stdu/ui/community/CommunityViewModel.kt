@@ -104,6 +104,7 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
         lastPingUxOptIn = uxOptIn
         viewModelScope.launch {
             val uid = requireUserId()
+            val legacyId = container.settings.first().pendingLegacyCommunityUserId
             container.communityApi.ping(
                 userId = uid,
                 appVersion = BuildConfig.VERSION_NAME,
@@ -111,7 +112,11 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
                 campus = campus,
                 uxOptIn = uxOptIn,
                 uxSettings = if (uxOptIn) uxSettings else "",
+                legacyUserId = legacyId,
             ).onSuccess { res ->
+                if (legacyId.isNotBlank() && res.legacyMerged) {
+                    container.settings.clearPendingLegacyCommunityUserId()
+                }
                 _state.update { it.copy(unreadCount = res.unreadCount) }
             }
         }

@@ -40,7 +40,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.*
-import top.kiespro.stdu.data.StduAcademicClient
+import top.kiespro.stdu.data.academic.StduAcademicClient
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.theme.*
 

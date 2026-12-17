@@ -18,7 +18,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.OkHttpClient
-import top.kiespro.stdu.data.SharedHttpClient
+import top.kiespro.stdu.data.network.SharedHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream

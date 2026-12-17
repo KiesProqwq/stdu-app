@@ -251,7 +251,7 @@ try {
         Fail "未找到 git 命令，请先安装 Git 并加入 PATH"
     }
     if (-not (Test-Path $KeystorePropsFile)) {
-        Fail "未找到 keystore.properties，请参考 keystore.properties.example 配置正式签名后再发布"
+        Fail "未找到 keystore.properties，请参考 config\keystore.properties.example 配置正式签名后再发布"
     }
 
     $ks = Read-Properties $KeystorePropsFile
@@ -282,14 +282,16 @@ try {
         if (-not (Test-Path $candidate)) { Fail "指定的附带 APK 不存在: $candidate" }
         $extraApkSource = (Resolve-Path $candidate).Path
     } else {
-        $defaultExtra = Join-Path $RootDir "tmcampus-5.8.6-lspatched.apk"
-        if (Test-Path $defaultExtra) {
-            $extraApkSource = $defaultExtra
-        } else {
-            $matchedExtra = Get-ChildItem -Path $RootDir -Filter "tmcampus*lspatched*.apk" -File -ErrorAction SilentlyContinue |
+        # 优先使用本地附件目录，同时兼容旧版根目录布局。
+        foreach ($dir in @((Join-Path $RootDir ".local\apks"), $RootDir)) {
+            if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+            $matchedExtra = Get-ChildItem -LiteralPath $dir -Filter "tmcampus*lspatched*.apk" -File |
                 Sort-Object LastWriteTime -Descending |
                 Select-Object -First 1
-            if ($matchedExtra) { $extraApkSource = $matchedExtra.FullName }
+            if ($matchedExtra) {
+                $extraApkSource = $matchedExtra.FullName
+                break
+            }
         }
     }
     $extraApkFileName = if ($extraApkSource) { Split-Path $extraApkSource -Leaf } else { "" }
@@ -297,7 +299,7 @@ try {
         $extraMb = [Math]::Round((Get-Item $extraApkSource).Length / 1MB, 2)
         Write-Ok "检测到附带安装包: $extraApkFileName ($extraMb MB)"
     } else {
-        Write-Warn "未找到附带安装包 tmcampus-5.8.6-lspatched.apk，本次将仅上传主包"
+        Write-Warn "在 .local\apks 和根目录中未找到附带安装包，本次将仅上传主包"
     }
 
     $remoteRes = Invoke-Git @("remote", "get-url", "origin") -AllowFailure

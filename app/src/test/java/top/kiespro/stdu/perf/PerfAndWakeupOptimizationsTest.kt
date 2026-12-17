@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import top.kiespro.stdu.data.SharedHttpClient
+import top.kiespro.stdu.data.network.SharedHttpClient
 import top.kiespro.stdu.ui.schedule.NoteBitmapCache
 import top.kiespro.stdu.widget.WidgetAlarm
 import top.kiespro.stdu.widget.WidgetStatus

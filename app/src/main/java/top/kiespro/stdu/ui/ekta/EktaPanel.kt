@@ -40,9 +40,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.kiespro.stdu.data.ekta.*
 import top.kiespro.stdu.notify.EktaReminderPlanner
 import top.kiespro.stdu.notify.EktaReminders
+import top.kiespro.stdu.notify.LiveUpdates
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
@@ -64,17 +68,27 @@ internal fun EktaPanel(
     onLaunchQrScan: () -> Unit,
 ) {
     val context = LocalContext.current
-    var notifyGranted by remember {
-        mutableStateOf(
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        )
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var notifyGranted by remember { mutableStateOf(LiveUpdates.canPostNotifications(context)) }
+    var livePromotedGranted by remember { mutableStateOf(LiveUpdates.canPostPromotedLiveUpdates(context)) }
+
+    DisposableEffect(lifecycleOwner, context, state.myActivities) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifyGranted = LiveUpdates.canPostNotifications(context)
+                livePromotedGranted = LiveUpdates.canPostPromotedLiveUpdates(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+
     val notifyPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        notifyGranted = granted
-        if (granted) {
+        notifyGranted = granted || LiveUpdates.canPostNotifications(context)
+        livePromotedGranted = LiveUpdates.canPostPromotedLiveUpdates(context)
+        if (notifyGranted) {
             EktaReminders.ensureChannel(context)
             EktaReminders.reschedule(context, state.myActivities)
         }
@@ -136,13 +150,20 @@ internal fun EktaPanel(
             ignoredIds = state.ignoredReminderIds,
             reminderEnabled = state.reminderEnabled,
             notifyGranted = notifyGranted,
+            livePromotedGranted = livePromotedGranted,
             onIgnoreActivity = viewModel::ignoreReminderActivity,
             onToggleReminder = viewModel::setReminderEnabled,
             onRequestNotifyPermission = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
                     notifyPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    LiveUpdates.openLiveUpdateSettings(context)
                 }
             },
+            onOpenLiveUpdateSettings = { LiveUpdates.openLiveUpdateSettings(context) },
             onLaunchQrScan = onLaunchQrScan,
         )
 
@@ -231,9 +252,11 @@ private fun UrgentSignReminderBanner(
     ignoredIds: Set<Long>,
     reminderEnabled: Boolean,
     notifyGranted: Boolean,
+    livePromotedGranted: Boolean,
     onIgnoreActivity: (Long) -> Unit,
     onToggleReminder: (Boolean) -> Unit,
     onRequestNotifyPermission: () -> Unit,
+    onOpenLiveUpdateSettings: () -> Unit,
     onLaunchQrScan: () -> Unit,
 ) {
     val now = System.currentTimeMillis()
@@ -243,7 +266,8 @@ private fun UrgentSignReminderBanner(
     val hasAnyUpcoming = remember(myActivities, ignoredIds) {
         myActivities.any { it.id !in ignoredIds && it.needsSignReminder(now) }
     }
-    if (urgent.isEmpty() && (!hasAnyUpcoming || notifyGranted)) return
+    val needsLiveGrant = LiveUpdates.supportsNativeLiveUpdates() && notifyGranted && !livePromotedGranted && reminderEnabled
+    if (urgent.isEmpty() && (!hasAnyUpcoming || (notifyGranted && !needsLiveGrant))) return
 
     val lead = urgent.firstOrNull()
     val inProgress = lead != null && lead.startTime <= now && lead.endTime > now
@@ -351,7 +375,7 @@ private fun UrgentSignReminderBanner(
             }
         } else if (lead != null && !reminderEnabled) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("系统闹钟强提醒已关闭", fontSize = 11.sp, color = fg, modifier = Modifier.weight(1f))
+                Text("二课强提醒已关闭", fontSize = 11.sp, color = fg, modifier = Modifier.weight(1f))
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -360,6 +384,27 @@ private fun UrgentSignReminderBanner(
                         .padding(horizontal = 9.dp, vertical = 4.dp),
                 ) {
                     Text("重新开启", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = BrandAccentText)
+                }
+            }
+        } else if (needsLiveGrant && hasAnyUpcoming) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "未开启实况通知权限，仅以常驻进度通知提醒",
+                    fontSize = 11.sp,
+                    color = InkMid,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(BrandGreenSoft)
+                        .liquidPress(pressedScale = 0.95f, haptic = HapticType.CONFIRM, onClick = onOpenLiveUpdateSettings)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                ) {
+                    Text("开启灵动岛", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = BrandAccentText)
                 }
             }
         }
@@ -1142,7 +1187,7 @@ private fun EktaCreditTab(
                     Column(Modifier.weight(1f)) {
                         Text("签到 / 签退防违约强提醒", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
                         Text(
-                            "开前 15 分、开始与结前 10 分响铃震动提醒（当前已排 ${viewModel.upcomingReminderCount()} 个节点）",
+                            "开前 15 分、开始与结前 10 分响铃震动并同步灵动岛进度（当前已排 ${viewModel.upcomingReminderCount()} 个节点）",
                             fontSize = 11.sp,
                             color = InkGray,
                             modifier = Modifier.padding(top = 2.dp),

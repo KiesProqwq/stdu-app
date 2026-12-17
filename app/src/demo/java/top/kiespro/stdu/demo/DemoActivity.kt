@@ -7,7 +7,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import top.kiespro.stdu.TimetableApp
-import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.data.academic.CachedGrades
+import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.local.DEFAULT_BASE_URL
 import top.kiespro.stdu.data.model.*
 import top.kiespro.stdu.data.water.WaterDevice

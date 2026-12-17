@@ -31,7 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import top.kiespro.stdu.BuildConfig
 import top.kiespro.stdu.SyncScheduler
-import top.kiespro.stdu.data.TermCalculator
+import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.data.update.ChangelogParser
 import top.kiespro.stdu.ui.LocalOpenThemePicker
@@ -373,6 +373,17 @@ fun ProfileScreen(
                             "账户连接、课表偏好", divider = true, onClick = viewModel::reopenWelcome)
                         SettingsItem("高级设置", Icons.Outlined.Settings) { go(ProfilePage.ADVANCED) }
                     }
+                    GreetingSettingsSection(
+                        showGreetingName = s.showGreetingName,
+                        greetingName = s.greetingName,
+                        fallbackName = student?.name.orEmpty(),
+                        onToggleShow = viewModel::setShowGreetingName,
+                        onEditName = { editor = "greeting-name" },
+                    )
+                    LiveIslandSettingsSection(
+                        enabled = s.courseLiveIslandEnabled,
+                        onToggle = viewModel::setCourseLiveIslandEnabled,
+                    )
                 }
                 ProfilePage.ADVANCED -> {
                     SettingsSection {
@@ -400,7 +411,7 @@ fun ProfileScreen(
         }
         }
         }
-        ProfileEditors(editor, s, start, viewModel, currentCampus.id) { editor = null }
+        ProfileEditors(editor, s, start, viewModel, currentCampus.id, student?.name.orEmpty()) { editor = null }
         if (showWeChatSso) {
             WeChatQrLoginDialog(
                 viewModel = viewModel,

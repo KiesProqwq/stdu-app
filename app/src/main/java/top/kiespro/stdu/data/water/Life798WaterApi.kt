@@ -6,7 +6,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import top.kiespro.stdu.BuildConfig
-import top.kiespro.stdu.data.SharedHttpClient
+import top.kiespro.stdu.data.network.SharedHttpClient
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 

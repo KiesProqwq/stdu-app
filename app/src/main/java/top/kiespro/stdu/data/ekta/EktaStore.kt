@@ -41,6 +41,8 @@ class EktaStore(context: Context) {
                 .remove(KEY_NOTICE_BADGE_DISMISSED)
                 .remove(KEY_FIRED_REMINDERS)
                 .remove(KEY_IGNORED_REMINDERS)
+                .remove(KEY_DISMISSED_LIVE_STAGES)
+                .remove(KEY_ACTIVE_LIVE_IDS)
         }
         editor.apply()
     }
@@ -107,6 +109,31 @@ class EktaStore(context: Context) {
         prefs.edit().remove(KEY_IGNORED_REMINDERS).apply()
     }
 
+    /** 用户在灵动岛/常驻通知上点击「关闭」的阶段标识（仅静默当前阶段，不影响后续签到/签退阶段提醒） */
+    fun dismissedLiveStageKeys(): Set<String> =
+        prefs.getStringSet(KEY_DISMISSED_LIVE_STAGES, emptySet()).orEmpty().toSet()
+
+    fun markLiveStageDismissed(stageKey: String) {
+        if (stageKey.isBlank()) return
+        val merged = (dismissedLiveStageKeys() + stageKey).toList().takeLast(60).toSet()
+        prefs.edit().putStringSet(KEY_DISMISSED_LIVE_STAGES, merged).apply()
+    }
+
+    /** 当前正在通知栏/灵动岛展示的二课活动 ID 集合，用于活动结束、忽略或关闭提醒时精确撤回 */
+    fun activeLiveActivityIds(): Set<Long> =
+        prefs.getStringSet(KEY_ACTIVE_LIVE_IDS, emptySet())
+            .orEmpty()
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+
+    fun setActiveLiveActivityIds(ids: Set<Long>) {
+        if (ids.isEmpty()) {
+            prefs.edit().remove(KEY_ACTIVE_LIVE_IDS).apply()
+        } else {
+            prefs.edit().putStringSet(KEY_ACTIVE_LIVE_IDS, ids.map { it.toString() }.toSet()).apply()
+        }
+    }
+
     /**
      * 通知红点一次性关闭策略：
      * - 用户只要点开一次通知中心，即记下 dismissed=true 与当时的服务端未读数；
@@ -152,6 +179,8 @@ class EktaStore(context: Context) {
         const val KEY_REMINDER_ENABLED = "reminder_enabled"
         const val KEY_FIRED_REMINDERS = "fired_reminder_keys"
         const val KEY_IGNORED_REMINDERS = "ignored_reminder_ids"
+        const val KEY_DISMISSED_LIVE_STAGES = "dismissed_live_stage_keys"
+        const val KEY_ACTIVE_LIVE_IDS = "active_live_activity_ids"
         const val KEY_NOTICE_BADGE_DISMISSED = "notice_badge_dismissed"
         const val KEY_NOTICE_DISMISSED_AT_COUNT = "notice_dismissed_at_count"
     }

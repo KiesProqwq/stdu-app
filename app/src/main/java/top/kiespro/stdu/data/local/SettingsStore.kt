@@ -11,8 +11,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import top.kiespro.stdu.data.TermCalculator
-import top.kiespro.stdu.data.TermSpec
+import top.kiespro.stdu.data.academic.TermCalculator
+import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.model.*
 import java.time.LocalDate
 
@@ -54,6 +54,12 @@ data class AppSettings(
     val termWeeks: Int = 16,
     /** 课表是否显示周六周日（默认开） */
     val showWeekend: Boolean = true,
+    /** 上课前 20 分钟灵动岛提醒（Android 16+ 原生 Live Updates / 低版本常驻进度通知，默认开） */
+    val courseLiveIslandEnabled: Boolean = true,
+    /** 首页顶部问候语是否显示称呼（默认关，仅显示“午安。”等时间问候） */
+    val showGreetingName: Boolean = false,
+    /** 首页问候自定义称呼（留空时，若开启显示称呼则默认使用教务姓名或“同学”） */
+    val greetingName: String = "",
     /** 本地隐藏的课程（stableKey 集合，仅影响显示，不影响同步数据） */
     val hiddenCourses: Set<String> = emptySet(),
     /** 桌面 Widget 课程显示简称（课名→简称） */
@@ -72,8 +78,10 @@ data class AppSettings(
     val lastUpdateCheckAt: Long = 0L,
     /** 用户已查看或关闭过更新日志提示的最高 versionCode（0 表示尚未记录） */
     val lastSeenChangelogVersionCode: Int = 0,
-    /** 匿名社区与消息收信标识（随机生成，不关联学号，退出教务账户时保留） */
+    /** 匿名社区与消息收信标识（基于应用签名隔离的 ANDROID_ID 单向哈希，重装不变，不关联学号） */
     val communityUserId: String = "",
+    /** 老版本随机 UUID 升级到稳定设备哈希后的待合并旧 ID（服务端合并成功后自动清空） */
+    val pendingLegacyCommunityUserId: String = "",
     /** 公开留言室上次使用的昵称（留空即匿名同学） */
     val guestbookNickname: String = "",
     /** 是否已弹出过「用户体验改进计划」首次授权询问 */
@@ -189,6 +197,9 @@ class SettingsStore(private val context: Context) {
         val campusId = stringPreferencesKey("campus_id")
         val termWeeks = intPreferencesKey("term_weeks")
         val showWeekend = booleanPreferencesKey("show_weekend")
+        val courseLiveIslandEnabled = booleanPreferencesKey("course_live_island_enabled")
+        val showGreetingName = booleanPreferencesKey("show_greeting_name")
+        val greetingName = stringPreferencesKey("greeting_name")
         val hiddenCourses = stringPreferencesKey("hidden_courses_json")
         val nameOverrides = stringPreferencesKey("name_overrides_json")
         val courseMeta = stringPreferencesKey("course_meta_json")
@@ -199,6 +210,7 @@ class SettingsStore(private val context: Context) {
         val lastUpdateCheckAt = longPreferencesKey("last_update_check_at")
         val lastSeenChangelogVersionCode = intPreferencesKey("last_seen_changelog_version_code")
         val communityUserId = stringPreferencesKey("community_user_id")
+        val pendingLegacyCommunityUserId = stringPreferencesKey("pending_legacy_community_user_id")
         val guestbookNickname = stringPreferencesKey("guestbook_nickname")
         val uxImprovementPrompted = booleanPreferencesKey("ux_improvement_prompted")
         val uxImprovementEnabled = booleanPreferencesKey("ux_improvement_enabled")
@@ -232,6 +244,9 @@ class SettingsStore(private val context: Context) {
             campusId = p[Keys.campusId].orEmpty(),
             termWeeks = (p[Keys.termWeeks] ?: 16).coerceIn(4, 30),
             showWeekend = p[Keys.showWeekend] ?: true,
+            courseLiveIslandEnabled = p[Keys.courseLiveIslandEnabled] ?: true,
+            showGreetingName = p[Keys.showGreetingName] ?: false,
+            greetingName = p[Keys.greetingName].orEmpty(),
             hiddenCourses = p[Keys.hiddenCourses]
                 ?.let { raw -> runCatching { json.decodeFromString(HIDDEN_SERIALIZER, raw) }.getOrNull() }
                 ?.toSet()
@@ -269,6 +284,7 @@ class SettingsStore(private val context: Context) {
             lastUpdateCheckAt = p[Keys.lastUpdateCheckAt] ?: 0L,
             lastSeenChangelogVersionCode = p[Keys.lastSeenChangelogVersionCode] ?: 0,
             communityUserId = p[Keys.communityUserId].orEmpty(),
+            pendingLegacyCommunityUserId = p[Keys.pendingLegacyCommunityUserId].orEmpty(),
             guestbookNickname = p[Keys.guestbookNickname].orEmpty(),
             uxImprovementPrompted = p[Keys.uxImprovementPrompted] ?: false,
             uxImprovementEnabled = p[Keys.uxImprovementEnabled] ?: false,
@@ -347,6 +363,17 @@ class SettingsStore(private val context: Context) {
     suspend fun setUseDynamicColor(value: Boolean) = context.dataStore.edit { it[Keys.useDynamicColor] = value }
     suspend fun setCampusId(value: String) = context.dataStore.edit {
         if (value.isBlank()) it.remove(Keys.campusId) else it[Keys.campusId] = value
+    }
+    suspend fun setShowGreetingName(value: Boolean) = context.dataStore.edit {
+        it[Keys.showGreetingName] = value
+    }
+    suspend fun setGreetingName(name: String, enableShowIfNonBlank: Boolean = false) = context.dataStore.edit {
+        val clean = name.trim().take(20)
+        if (clean.isEmpty()) it.remove(Keys.greetingName)
+        else {
+            it[Keys.greetingName] = clean
+            if (enableShowIfNonBlank) it[Keys.showGreetingName] = true
+        }
     }
     suspend fun setTermStartEpochDay(value: Long, term: TermSpec) = context.dataStore.edit {
         it[Keys.termStart] = value
@@ -434,6 +461,10 @@ class SettingsStore(private val context: Context) {
         it[Keys.showWeekend] = value
     }
 
+    suspend fun setCourseLiveIslandEnabled(value: Boolean) = context.dataStore.edit {
+        it[Keys.courseLiveIslandEnabled] = value
+    }
+
     suspend fun setHiddenCourses(hidden: Set<String>) = context.dataStore.edit {
         if (hidden.isEmpty()) it.remove(Keys.hiddenCourses)
         else it[Keys.hiddenCourses] = json.encodeToString(HIDDEN_SERIALIZER, hidden.toList())
@@ -509,19 +540,43 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    /** 获取或首次生成持久化匿名用户 ID（供定向消息、反馈与后台匿名活跃统计使用）。 */
+    /**
+     * 获取或生成稳定匿名用户 ID（基于 ANDROID_ID 单向加盐哈希，重装去重）；
+     * 若本机此前保存的是旧版随机 UUID，则自动记录为待合并旧 ID，下次心跳由服务端无缝合并。
+     */
     suspend fun ensureCommunityUserId(): String {
+        val rawAndroidId = runCatching {
+            android.provider.Settings.Secure.getString(
+                context.contentResolver,
+                android.provider.Settings.Secure.ANDROID_ID,
+            )
+        }.getOrNull()
+        val stableId = top.kiespro.stdu.data.community.CommunityIdGenerator.fromAndroidId(rawAndroidId)
         var resolved = ""
         context.dataStore.edit { p ->
             val existing = p[Keys.communityUserId]?.trim().orEmpty()
-            if (existing.matches(Regex("^[a-zA-Z0-9_-]{8,64}$"))) {
+            if (stableId != null) {
+                if (existing.isNotEmpty() && existing != stableId &&
+                    top.kiespro.stdu.data.community.CommunityIdGenerator.isValidUserId(existing) &&
+                    p[Keys.pendingLegacyCommunityUserId].isNullOrBlank()
+                ) {
+                    p[Keys.pendingLegacyCommunityUserId] = existing
+                }
+                p[Keys.communityUserId] = stableId
+                resolved = stableId
+            } else if (top.kiespro.stdu.data.community.CommunityIdGenerator.isValidUserId(existing)) {
                 resolved = existing
             } else {
-                resolved = "stdu_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+                resolved = top.kiespro.stdu.data.community.CommunityIdGenerator.randomFallback()
                 p[Keys.communityUserId] = resolved
             }
         }
         return resolved
+    }
+
+    /** 服务端完成旧随机 ID 合并后清空待迁移标记。 */
+    suspend fun clearPendingLegacyCommunityUserId() = context.dataStore.edit {
+        it.remove(Keys.pendingLegacyCommunityUserId)
     }
 
     /** 记住公开留言室昵称（留空则清除，恢复默认匿名）。 */

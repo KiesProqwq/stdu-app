@@ -25,9 +25,9 @@ HSPLtop/kiespro/stdu/ui/stats/StatsCalculator;->**(**)**
 HSPLtop/kiespro/stdu/ui/xuexitong/SmartNoticeCardKt;->**(**)**
 HSPLtop/kiespro/stdu/ui/xuexitong/NoticeCenterSheetKt;->**(**)**
 HSPLtop/kiespro/stdu/ui/xuexitong/XuexitongViewModel;->**(**)**
-HSPLtop/kiespro/stdu/data/TermCalculator;->**(**)**
+HSPLtop/kiespro/stdu/data/academic/TermCalculator;->**(**)**
 HSPLtop/kiespro/stdu/data/local/SettingsStore;->**(**)**
-HSPLtop/kiespro/stdu/data/local/ScheduleCache;->**(**)**
+HSPLtop/kiespro/stdu/data/academic/ScheduleCache;->**(**)**
 HSPLtop/kiespro/stdu/data/xuexitong/NoticeFormat;->**(**)**
 HSPLtop/kiespro/stdu/data/xuexitong/NoticeExtract;->**(**)**
 Lcom/kyant/backdrop/DrawBackdropNode;

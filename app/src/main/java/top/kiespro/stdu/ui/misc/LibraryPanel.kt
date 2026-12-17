@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.kiespro.stdu.data.model.*
+import top.kiespro.stdu.data.library.*
 import top.kiespro.stdu.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*

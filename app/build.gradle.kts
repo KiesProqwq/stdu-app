@@ -14,7 +14,17 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// 从仓库原文生成应用内许可，保持 assets 中的读取路径不变。
+val licenseAssets = layout.buildDirectory.dir("generated/assets/licenses")
+val syncLicenseAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("LICENSE")) { rename { "LICENSE.txt" } }
+    from(rootProject.file("docs/THIRD_PARTY_NOTICES.md")) { rename { "THIRD_PARTY_NOTICES.txt" } }
+    into(licenseAssets)
+}
+tasks.named("preBuild") { dependsOn(syncLicenseAssets) }
+
 android {
+    sourceSets.getByName("main").assets.srcDir(licenseAssets)
     namespace = "top.kiespro.stdu"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
@@ -62,7 +72,7 @@ android {
         }
     }
 
-    // 签名：正式密钥库放在项目根的 timetable-release.jks，凭据在 keystore.properties。
+    // 签名：从 keystore.properties 读取密钥库路径与凭据。
     // 未提供密钥时生成未签名 release，绝不使用调试签名冒充正式发布。
     signingConfigs {
         create("release") {
