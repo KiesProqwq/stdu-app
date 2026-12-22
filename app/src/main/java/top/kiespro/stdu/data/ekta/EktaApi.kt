@@ -237,15 +237,18 @@ class EktaApi(
         pageNum: Int = 1,
         pageSize: Int = 30,
         applyStatus: String = "",
-        status: String = "1,2,3,4,5,6,7,8,9,10,11,12",
+        status: String = ALL_ACTIVITY_STATUSES,
+        search: String = "",
     ): EktaPage<EktaMyActivity> = withContext(Dispatchers.IO) {
         val params = JSONObject()
             .put("pageNum", pageNum)
             .put("pageSize", pageSize)
             .put("applyStatus", applyStatus)
             .put("status", status)
+        if (search.isNotBlank()) params.put("search", search.trim())
         val root = getJson("activity/my-list", token = token, params = params)
-        parseMyActivityPage(root.optJSONObject("data") ?: JSONObject())
+        val data = root.optJSONObject("data") ?: throw IOException("未收到报名记录，请重试")
+        parseMyActivityPage(data, pageNum, pageSize)
     }
 
     suspend fun fetchMySignInOutActivities(
@@ -692,6 +695,7 @@ class EktaApi(
         const val DEFAULT_BASE_URL = "https://ekta-tuanwei.stdu.edu.cn/api/app/client/v1"
         const val STDU_SCHOOL_CODE = 10107
         const val DEFAULT_PAGE_SIZE = 15
+        const val ALL_ACTIVITY_STATUSES = "1,2,3,4,5,6,7,8,9,10,11,12"
         private const val MAX_UPLOAD_BYTES = 3 * 1024 * 1024
         private val FORBIDDEN_UPLOAD_EXTS = listOf(".php", ".html", ".py", ".js", ".ts", ".apk")
         private const val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
@@ -844,7 +848,11 @@ class EktaApi(
             )
         }
 
-        internal fun parseMyActivityPage(obj: JSONObject): EktaPage<EktaMyActivity> {
+        internal fun parseMyActivityPage(
+            obj: JSONObject,
+            requestedPage: Int = 1,
+            requestedSize: Int = 30,
+        ): EktaPage<EktaMyActivity> {
             val arr = obj.optJSONArray("list") ?: JSONArray()
             val items = ArrayList<EktaMyActivity>(arr.length())
             for (i in 0 until arr.length()) {
@@ -862,6 +870,8 @@ class EktaApi(
                     endTime = o.optLong("endTime", 0L),
                     status = optIntFlex(o, "status", optIntFlex(o, "activityStatus", 0)),
                     applyStatus = optIntFlex(o, "applyStatus", 0),
+                    cancelStatus = optIntFlex(o, "cancelStatus", 0),
+                    grantHours = optStringClean(o, "grantHours").toDoubleOrNull(),
                     signType = optIntFlex(o, "signType", 0),
                     signWay = optStringClean(o, "signWay"),
                     signSwitch = optIntFlex(o, "signSwitch", 0),
@@ -870,8 +880,8 @@ class EktaApi(
             }
             return EktaPage(
                 total = optIntFlex(obj, "total", items.size),
-                pageNum = optIntFlex(obj, "pageNum", 1),
-                pageSize = optIntFlex(obj, "pageSize", 30),
+                pageNum = optIntFlex(obj, "pageNum", requestedPage).takeIf { it > 0 } ?: requestedPage,
+                pageSize = optIntFlex(obj, "pageSize", requestedSize).takeIf { it > 0 } ?: requestedSize,
                 list = items,
             )
         }
@@ -975,6 +985,7 @@ class EktaApi(
                 honestLimit = honestVal,
                 memberIdentity = memberIdentity,
                 applyStatus = optIntFlex(o, "applyStatus", 0),
+                cancelStatus = optIntFlex(o, "cancelStatus", 0),
                 collegeNames = readNames(o.optJSONArray("collegeList")),
                 organizationNames = readNames(o.optJSONArray("organizationList")),
                 attachments = attachments,

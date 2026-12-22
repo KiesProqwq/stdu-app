@@ -96,6 +96,98 @@ class EktaApiTest {
     }
 
     @Test
+    fun myActivitiesQueriesPersonalRecordsWithSearchFiltersAndPagination() = runBlocking {
+        server.enqueue(encryptedResponse("""
+            {"code":0,"data":{"total":5,"pageNum":2,"pageSize":2,"list":[
+              {"id":101,"name":"校园志愿服务","classifyName":"德育","organizationName":"志愿者协会",
+               "address":"图书馆","startTime":1800000000000,"endTime":1800003600000,"hours":"1.5",
+               "status":"6","applyStatus":"2","cancelStatus":""},
+              {"id":102,"name":"社区志愿服务","activityStatus":5,"applyStatus":2,"cancelStatus":"1"}
+            ]}}
+        """.trimIndent()))
+
+        val page = api.fetchMyActivities(
+            token = "tok", pageNum = 2, pageSize = 2, applyStatus = "2", status = "5,6", search = " 志愿 ",
+        )
+        val req = server.takeRequest()
+        assertEquals("GET", req.method)
+        assertEquals("/api/app/client/v1/activity/my-list", req.requestUrl!!.encodedPath)
+        val params = decryptWireParam(req.path!!.substringAfter("params="))
+        assertEquals(2, params.getInt("pageNum"))
+        assertEquals(2, params.getInt("pageSize"))
+        assertEquals("2", params.getString("applyStatus"))
+        assertEquals("5,6", params.getString("status"))
+        assertEquals("志愿", params.getString("search"))
+        assertTrue(page.hasMore)
+        assertEquals(5, page.total)
+        val first = page.list.first()
+        assertEquals("报名已通过", first.applyStatusLabel)
+        assertEquals("待开始", first.statusLabel)
+        assertEquals(
+            EktaActivityItem(
+                id = 101L, name = "校园志愿服务", classifyName = "德育", organizationName = "志愿者协会",
+                address = "图书馆", hours = 1.5, activityStatus = 6,
+                startTime = 1800000000000L, endTime = 1800003600000L,
+            ),
+            first.toActivityItem(),
+        )
+        assertEquals(5, page.list.last().status)
+        assertEquals("取消待审核", page.list.last().applyStatusLabel)
+    }
+
+    @Test
+    fun myActivitiesIncludesHistoryAndDistinguishesOfferedAndGrantedHours() = runBlocking {
+        server.enqueue(encryptedResponse("""
+            {"code":0,"data":{"total":4,"list":[
+              {"id":201,"name":"赛事","status":12,"applyStatus":2,"hours":3,"grantHours":"1.5"},
+              {"id":202,"name":"讲座","status":5,"applyStatus":1},
+              {"id":203,"name":"参观","status":6,"applyStatus":3},
+              {"id":204,"name":"实践","status":6,"applyStatus":2,"cancelStatus":2,"endTime":1800003600000}
+            ]}}
+        """.trimIndent()))
+
+        val page = api.fetchMyActivities("tok", search = "  ")
+        val params = decryptWireParam(server.takeRequest().path!!.substringAfter("params="))
+        assertEquals("", params.getString("applyStatus"))
+        assertEquals("1,2,3,4,5,6,7,8,9,10,11,12", params.getString("status"))
+        assertFalse(params.has("search"))
+        assertFalse(page.hasMore)
+        assertEquals(3.0, page.list.first().hours, 0.0)
+        assertEquals(1.5, page.list.first().grantHours!!, 0.0)
+        assertEquals("已完结", page.list.first().statusLabel)
+        assertEquals("报名待审核", page.list[1].applyStatusLabel)
+        assertEquals("报名被驳回", page.list[2].applyStatusLabel)
+        assertEquals("已取消报名", page.list[3].applyStatusLabel)
+        assertFalse(page.list[3].needsSignReminder(1800000000000L))
+        assertTrue(EktaReminderPlanner.buildTriggers(page.list).isEmpty())
+    }
+
+    @Test
+    fun registrationDetailOnlyOffersActionsForCurrentEnrollment() {
+        val approved = EktaApi.parseActivityDetail(
+            JSONObject("""{"id":101,"status":6,"applyStatus":2}"""), memberIdentity = 1,
+        )
+        assertTrue(approved.canCancelEnrollment)
+        assertTrue(approved.canScan)
+        val pending = approved.copy(applyStatus = 1)
+        assertTrue(pending.canCancelEnrollment)
+        assertFalse(pending.canScan)
+        val cancelling = EktaApi.parseActivityDetail(
+            JSONObject("""{"id":101,"status":6,"applyStatus":2,"cancelStatus":"1"}"""), memberIdentity = 1,
+        )
+        assertEquals("取消待审核", cancelling.enrollStatusLabel)
+        assertFalse(cancelling.canCancelEnrollment)
+        assertTrue(cancelling.canScan)
+        assertFalse(approved.copy(cancelStatus = 2).isEnrolled)
+        assertFalse(approved.copy(applyStatus = 3).canScan)
+        for (status in 8..12) {
+            val finished = approved.copy(activityStatus = status)
+            assertFalse(finished.canScan)
+            assertFalse(finished.canCancelEnrollment)
+        }
+    }
+
+    @Test
     fun enrollVerifyConfirmsServerStateAndFlagsUnconfirmedServer() = runBlocking {
         // 场景 A：报名 POST 成功 + 服务端二次核查命中 my-list & identity=1
         server.enqueue(encryptedResponse("""{"code":0,"data":null,"msg":"ok"}"""))

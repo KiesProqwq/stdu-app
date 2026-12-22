@@ -3,6 +3,7 @@ package top.kiespro.stdu.data.academic
 import okhttp3.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import top.kiespro.stdu.data.model.*
 import top.kiespro.stdu.data.network.SharedHttpClient
@@ -251,24 +252,51 @@ class StduAcademicClient(
         val base = normalizeBase(baseUrl)
 
         return withSession(cleanAccount, password, base) { http ->
-            val now = System.currentTimeMillis().toString()
-            val form = FormBody.Builder()
-                .add("xnm", year?.toString().orEmpty())
-                .add("xqm", term?.let(::termToXqm).orEmpty())
-                .add("_search", "false")
-                .add("nd", now)
-                .add("queryModel.showCount", "500")
-                .add("queryModel.currentPage", "1")
-                .add("queryModel.sortName", "")
-                .add("queryModel.sortOrder", "asc")
-                .add("time", "1")
-                .build()
+            val form = termQueryForm(year, term)
             val resp = httpPost(http, "$base/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005", form, ajax = true)
             val trimmed = resp.body.trimStart()
             if (!trimmed.startsWith("{")) throw SessionExpiredException("教务会话已失效")
             parseGrades(JSONObject(trimmed))
         }
     }
+
+    /** 查询指定学期的个人考试安排，包含各考试批次。 */
+    fun fetchExams(
+        account: String,
+        password: String = "",
+        year: Int,
+        term: Int,
+        baseUrl: String = defaultBaseUrl,
+    ): List<ExamItem> {
+        val cleanAccount = account.trim()
+        require(cleanAccount.isNotEmpty()) { "账号不能为空" }
+        val base = normalizeBase(baseUrl)
+
+        return withSession(cleanAccount, password, base) { http ->
+            val url = "$base/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105"
+            val resp = httpPost(http, url, termQueryForm(year, term), ajax = true)
+            val trimmed = resp.body.trimStart()
+            if (!trimmed.startsWith("{")) throw SessionExpiredException("教务会话已失效")
+            try {
+                parseExams(JSONObject(trimmed))
+            } catch (e: JSONException) {
+                throw IOException("教务系统返回的考试数据无法解析，请稍后重试", e)
+            }
+        }
+    }
+
+    private fun termQueryForm(year: Int?, term: Int?): FormBody =
+        FormBody.Builder()
+            .add("xnm", year?.toString().orEmpty())
+            .add("xqm", term?.let(::termToXqm).orEmpty())
+            .add("_search", "false")
+            .add("nd", System.currentTimeMillis().toString())
+            .add("queryModel.showCount", "500")
+            .add("queryModel.currentPage", "1")
+            .add("queryModel.sortName", "")
+            .add("queryModel.sortOrder", "asc")
+            .add("time", "1")
+            .build()
 
     /** 查询校区对应的教学楼列表与节次上限 */
     fun fetchCampusClassroomMeta(
@@ -1265,6 +1293,49 @@ class StduAcademicClient(
                 )
             }
             return out.sortedWith(compareByDescending<GradeItem> { it.xnm }.thenByDescending { it.term }.thenBy { it.courseName })
+        }
+
+        internal fun parseExams(root: JSONObject): List<ExamItem> {
+            fun JSONObject.field(vararg keys: String): String {
+                for (key in keys) {
+                    val raw = opt(key)
+                    if (raw !is String && raw !is Number) continue
+                    val text = cleanHtmlText(raw.toString())
+                    if (text.isNotBlank() && !text.equals("null", ignoreCase = true)) return text
+                }
+                return ""
+            }
+
+            // 仅明确返回空列表时才清空本地安排，避免错误页、字段变更被显示为零场。
+            val items = root.optJSONArray("items")
+            if (items == null || !root.optBoolean("success", true) || root.optBoolean("error") ||
+                root.optInt("totalResult") > items.length()
+            ) {
+                throw IOException("教务系统未返回完整的考试安排，请稍后重试")
+            }
+            val exams = ArrayList<ExamItem>(items.length())
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val course = item.field("kcmc", "kskm")
+                if (course.isBlank()) continue
+                val time = item.field("kssj", "kssjd")
+                val date = item.field("ksrq").let { extractNormalizedDate(it).ifBlank { it } }
+                val includeDate = date.isNotBlank() && extractNormalizedDate(time).isBlank()
+                exams += ExamItem(
+                    courseName = course,
+                    time = if (includeDate) "$date $time".trim() else time,
+                    location = item.field("cdmc", "ksdd", "kscdmc"),
+                    campus = item.field("cdxqmc", "xqmc"),
+                    seat = item.field("zwh", "kszwh"),
+                    examName = item.field("ksmc"),
+                    method = item.field("ksfsmc", "ksfs", "khfsmc"),
+                    note = item.field("bz", "ksbz"),
+                )
+            }
+            if (items.length() != exams.size) {
+                throw IOException("教务系统返回的考试数据无法解析，请稍后重试")
+            }
+            return exams
         }
 
         internal fun parseCampusClassroomMeta(campusId: String, root: JSONObject): CampusClassroomMeta {

@@ -7,6 +7,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import top.kiespro.stdu.TimetableApp
 import top.kiespro.stdu.data.academic.*
@@ -17,7 +19,15 @@ import top.kiespro.stdu.data.library.*
 import top.kiespro.stdu.data.local.Crypto
 import top.kiespro.stdu.data.model.*
 import top.kiespro.stdu.data.network.PortalHumanVerifyException
+import java.io.IOException
 import java.time.LocalTime
+
+data class ExamUiState(
+    val data: CachedExams? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+    val showingCache: Boolean = false,
+)
 
 data class MiscUiState(
     val gradesLoading: Boolean = false,
@@ -26,6 +36,9 @@ data class MiscUiState(
     val gradesError: String? = null,
     val grades: List<GradeItem> = emptyList(),
     val selectedGradeTerm: String = "",
+
+    val examAccount: String = "",
+    val exams: Map<TermSpec, ExamUiState> = emptyMap(),
 
     val campusId: String = CAMPUS_LONGSHAN,
     val buildings: List<BuildingOption> = defaultBuildingsForCampus(CAMPUS_LONGSHAN),
@@ -107,6 +120,20 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
     private var librarySearchJob: Job? = null
     private var libraryHoldingsJob: Job? = null
     private var foodWheelJob: Job? = null
+    private val examScope = viewModelScope + SupervisorJob(viewModelScope.coroutineContext.job)
+
+    init {
+        // 退出登录时杂项页可能不在屏幕上，但 ViewModel 仍由 Activity 持有。
+        viewModelScope.launch {
+            container.settings.flow.map { it.account }.distinctUntilChanged().collect(::setExamAccount)
+        }
+    }
+
+    private fun setExamAccount(account: String) {
+        if (account == _state.value.examAccount) return
+        examScope.coroutineContext.cancelChildren()
+        _state.update { it.copy(examAccount = account, exams = emptyMap()) }
+    }
 
     fun enter(
         currentTerm: TermSpec,
@@ -241,6 +268,59 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectGradeTerm(termLabel: String) {
         _state.update { it.copy(selectedGradeTerm = termLabel) }
+    }
+
+    /** 入口和详情共用同一学期的结果。切换查询学期不影响入口显示的课表学期。 */
+    fun loadExams(account: String, term: TermSpec, force: Boolean = false) {
+        setExamAccount(account)
+        val previous = _state.value.exams[term]
+        if (previous?.loading == true) return
+        fun isFresh(data: CachedExams) = System.currentTimeMillis() - data.fetchedAt in 0 until EXAM_CACHE_TTL_MS
+        if (!force && previous?.data != null && isFresh(previous.data)) return
+        fun publish(state: ExamUiState) {
+            _state.update {
+                if (it.examAccount != account) it
+                else it.copy(exams = it.exams + (term to state))
+            }
+        }
+        if (account.isBlank()) {
+            publish(ExamUiState(error = "请先登录教务账号"))
+            return
+        }
+        publish(ExamUiState(previous?.data, loading = true))
+        examScope.launch {
+            val cached = previous?.data ?: withContext(Dispatchers.IO) { container.examCache.load(account, term) }
+            if (cached != null) {
+                val refresh = force || !isFresh(cached)
+                publish(ExamUiState(cached, loading = refresh))
+                if (!refresh) return@launch
+            }
+            try {
+                val s = container.settings.first()
+                if (s.account != account) return@launch
+                val result = withContext(Dispatchers.IO) {
+                    val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
+                    val hasSession = hydrateSessionCookies(account, s.stduCookiesEnc)
+                    if (password.isBlank() && !hasSession) throw IOException("登录凭据已失效，请重新登录后查询")
+                    val items = container.academicClient.fetchExams(account, password, term.xnm, term.term, s.baseUrl)
+                    CachedExams(account, System.currentTimeMillis(), items)
+                }
+                if (container.settings.first().account != account) return@launch
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching { container.examCache.save(term, result) }.isSuccess
+                }
+                publish(ExamUiState(result, error = if (saved) null else "已更新考试安排，但未能保存到本机"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = when (e) {
+                    is java.net.UnknownHostException, is java.net.SocketException, is java.net.SocketTimeoutException -> null
+                    is IOException -> e.message
+                    else -> null
+                } ?: "考试查询失败，请检查网络后重试"
+                publish(ExamUiState(cached, error = message, showingCache = cached != null))
+            }
+        }
     }
 
     fun selectCampus(campusId: String, currentTerm: TermSpec) {
@@ -801,5 +881,6 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val LIBRARY_PAGE_SIZE = 20
+        private const val EXAM_CACHE_TTL_MS = 15 * 60_000L
     }
 }

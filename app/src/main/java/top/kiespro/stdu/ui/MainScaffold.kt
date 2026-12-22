@@ -252,12 +252,13 @@ fun MainScaffold(viewModel: MainViewModel) {
         val weekendLabel = if (state.settings.showWeekend) "开" else "关"
         "外观:$themeLabel · 自动同步:$syncLabel · 周末:$weekendLabel · 作息:${state.settings.activePeriodProfile().name}"
     } else ""
-    val latestBootstrapped by rememberUpdatedState(state.bootstrapped)
+    val communityAllowed = state.bootstrapped && state.settings.legalAccepted && !state.settings.communitySyncPaused
+    val latestCommunityAllowed by rememberUpdatedState(communityAllowed)
     val latestCampusId by rememberUpdatedState(effectiveCampusId)
     val latestUxOptIn by rememberUpdatedState(uxOptIn)
     val latestUxSettings by rememberUpdatedState(uxSettingsSummary)
-    LaunchedEffect(state.bootstrapped, effectiveCampusId, uxOptIn) {
-        if (state.bootstrapped) {
+    LaunchedEffect(communityAllowed, effectiveCampusId, uxOptIn) {
+        if (communityAllowed) {
             communityModel.pingOnStart(effectiveCampusId, uxOptIn, uxSettingsSummary)
         }
     }
@@ -266,7 +267,7 @@ fun MainScaffold(viewModel: MainViewModel) {
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
                     viewModel.autoCheckUpdate()
-                    if (latestBootstrapped) {
+                    if (latestCommunityAllowed) {
                         communityModel.pingOnStart(latestCampusId, latestUxOptIn, latestUxSettings)
                     }
                 }

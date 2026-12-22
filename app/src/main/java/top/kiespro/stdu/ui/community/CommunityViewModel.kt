@@ -32,17 +32,26 @@ data class CommunityUiState(
     val guestbookHasMore: Boolean = false,
     val guestbookError: String? = null,
     val guestbookHint: String? = null,
+    val hiddenPostIds: Set<Long> = emptySet(),
+    val blockedAuthors: Set<String> = emptySet(),
+    val blockedNicknames: Set<String> = emptySet(),
     val feedbacks: List<FeedbackItem> = emptyList(),
     val feedbacksLoaded: Boolean = false,
     val feedbacksLoading: Boolean = false,
     val feedbackSubmitting: Boolean = false,
     val feedbackHint: String? = null,
     val feedbackHintError: Boolean = false,
+    val deletingData: Boolean = false,
+    val deleteNotice: String? = null,
+    val deleteError: Boolean = false,
 )
 
 class CommunityViewModel(app: Application) : AndroidViewModel(app) {
 
     private val container get() = (getApplication() as TimetableApp).container
+    private val modPrefs by lazy {
+        getApplication<Application>().getSharedPreferences("stdu_community_moderation", android.content.Context.MODE_PRIVATE)
+    }
     private val _state = MutableStateFlow(CommunityUiState())
     val state: StateFlow<CommunityUiState> = _state.asStateFlow()
 
@@ -51,6 +60,21 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
     private var lastPingUxOptIn: Boolean? = null
 
     init {
+        val hiddenIds = modPrefs.getStringSet(KEY_HIDDEN_POSTS, emptySet())
+            .orEmpty()
+            .mapNotNull { it.toLongOrNull() }
+            .toSet()
+        val blockedAuthors = modPrefs.getStringSet(KEY_BLOCKED_AUTHORS, emptySet())
+            .orEmpty()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        val blockedNicks = modPrefs.getStringSet(KEY_BLOCKED_NICKS, emptySet())
+            .orEmpty()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        _state.update { it.copy(hiddenPostIds = hiddenIds, blockedAuthors = blockedAuthors, blockedNicknames = blockedNicks) }
         viewModelScope.launch {
             val uid = container.settings.ensureCommunityUserId()
             val nick = container.settings.first().guestbookNickname
@@ -362,7 +386,128 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun hideGuestbookPost(postId: Long) {
+        val next = _state.value.hiddenPostIds + postId
+        modPrefs.edit().putStringSet(KEY_HIDDEN_POSTS, next.map { it.toString() }.toSet()).apply()
+        _state.update { it.copy(hiddenPostIds = next, guestbookHint = "已为你隐藏该留言，可随时恢复显示", guestbookError = null) }
+    }
+
+    fun blockGuestbookUser(post: GuestbookPost) {
+        val key = post.authorKey.trim()
+        if (key.isNotEmpty()) {
+            val next = _state.value.blockedAuthors + key
+            modPrefs.edit().putStringSet(KEY_BLOCKED_AUTHORS, next).apply()
+            _state.update { it.copy(blockedAuthors = next, guestbookHint = "已拉黑该用户并隐藏其全部留言，可随时恢复显示", guestbookError = null) }
+            return
+        }
+        blockGuestbookNickname(post.nickname)
+    }
+
+    fun blockGuestbookNickname(nickname: String) {
+        val clean = nickname.trim()
+        if (clean.isEmpty()) return
+        val next = _state.value.blockedNicknames + clean
+        modPrefs.edit().putStringSet(KEY_BLOCKED_NICKS, next).apply()
+        _state.update { it.copy(blockedNicknames = next, guestbookHint = "已在本机屏蔽「$clean」的留言，可随时恢复", guestbookError = null) }
+    }
+
+    fun clearGuestbookFilters() {
+        modPrefs.edit().remove(KEY_HIDDEN_POSTS).remove(KEY_BLOCKED_AUTHORS).remove(KEY_BLOCKED_NICKS).apply()
+        _state.update { it.copy(hiddenPostIds = emptySet(), blockedAuthors = emptySet(), blockedNicknames = emptySet(), guestbookHint = "已恢复全部已隐藏和已拉黑的留言", guestbookError = null) }
+    }
+
+    fun resumeCommunitySync() {
+        viewModelScope.launch {
+            container.settings.setCommunitySyncPaused(false)
+            _state.update { it.copy(deleteNotice = "已恢复社区消息同步", deleteError = false) }
+        }
+    }
+
+    fun deleteMyCommunityData() {
+        if (_state.value.deletingData) return
+        _state.update { it.copy(deletingData = true, deleteNotice = null, deleteError = false) }
+        viewModelScope.launch {
+            val uid = requireUserId()
+            container.communityApi.deleteMyData(uid).fold(
+                onSuccess = { res ->
+                    modPrefs.edit().remove(KEY_HIDDEN_POSTS).remove(KEY_BLOCKED_AUTHORS).remove(KEY_BLOCKED_NICKS).apply()
+                    container.settings.setUxImprovementConsent(false)
+                    container.settings.setGuestbookNickname("")
+                    container.settings.setCommunitySyncPaused(true)
+                    _state.update {
+                        it.copy(
+                            savedNickname = "",
+                            unreadCount = 0,
+                            messages = emptyList(),
+                            messagesLoaded = false,
+                            guestbookPosts = emptyList(),
+                            guestbookLoaded = false,
+                            hiddenPostIds = emptySet(),
+                            blockedAuthors = emptySet(),
+                            blockedNicknames = emptySet(),
+                            feedbacks = emptyList(),
+                            feedbacksLoaded = false,
+                            deletingData = false,
+                            deleteError = false,
+                            deleteNotice = "已删除服务器社区数据（留言 ${res.posts} 条、反馈 ${res.feedbacks} 条、消息 ${res.messages} 条）并暂停后台社区同步",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            deletingData = false,
+                            deleteError = true,
+                            deleteNotice = err.message ?: "删除失败，请检查网络后重试",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun reportGuestbookPost(post: GuestbookPost, reason: String) {
+        val nextHidden = _state.value.hiddenPostIds + post.id
+        modPrefs.edit().putStringSet(KEY_HIDDEN_POSTS, nextHidden.map { it.toString() }.toSet()).apply()
+        _state.update { it.copy(hiddenPostIds = nextHidden, guestbookError = null) }
+        viewModelScope.launch {
+            val uid = requireUserId()
+            val settings = container.settings.first()
+            val campus = if (settings.campusId == top.kiespro.stdu.data.model.CAMPUS_BENBU) "benbu" else "longshan"
+            val summary = "[公开留言举报 #${post.id}] 原因：${reason.trim()}\n作者昵称：${post.nickname}\n发布时间：${post.createdAt}\n内容摘要：${post.content.take(120)}"
+            container.communityApi.submitFeedback(
+                userId = uid,
+                campus = campus,
+                category = "other",
+                content = summary,
+                contact = "",
+                appVersion = BuildConfig.VERSION_NAME,
+                deviceInfo = "",
+            ).fold(
+                onSuccess = {
+                    _state.update {
+                        it.copy(
+                            guestbookHint = "已提交举报并为你隐藏该留言，开发者将在 24 小时内核查处理",
+                            guestbookError = null,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _state.update {
+                        it.copy(
+                            guestbookHint = "已先为你本地隐藏该留言；举报提交未成功，可稍后通过「用户反馈」或邮箱联系",
+                            guestbookError = err.message,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
     companion object {
         private const val PING_THROTTLE_MS = 3L * 60L * 1000L
+        private const val KEY_HIDDEN_POSTS = "hidden_post_ids"
+        private const val KEY_BLOCKED_AUTHORS = "blocked_authors"
+        private const val KEY_BLOCKED_NICKS = "blocked_nicknames"
     }
 }

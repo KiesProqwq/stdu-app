@@ -88,6 +88,10 @@ data class AppSettings(
     val uxImprovementPrompted: Boolean = false,
     /** 是否同意加入「用户体验改进计划」（默认关闭：未授权时仅匿名统计使用人数，不收集机型与设置） */
     val uxImprovementEnabled: Boolean = false,
+    /** 是否已明示同意隐私政策与用户协议（同意前不触发社区联网同步） */
+    val legalAccepted: Boolean = false,
+    /** 用户主动删除社区与反馈数据后暂停后台社区心跳，直到重新进入社区启用 */
+    val communitySyncPaused: Boolean = false,
 ) {
     val hasAuthCredential: Boolean get() = passwordEnc.isNotBlank() || stduCookiesEnc.isNotBlank()
 
@@ -214,6 +218,8 @@ class SettingsStore(private val context: Context) {
         val guestbookNickname = stringPreferencesKey("guestbook_nickname")
         val uxImprovementPrompted = booleanPreferencesKey("ux_improvement_prompted")
         val uxImprovementEnabled = booleanPreferencesKey("ux_improvement_enabled")
+        val legalAccepted = booleanPreferencesKey("legal_accepted")
+        val communitySyncPaused = booleanPreferencesKey("community_sync_paused")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -288,6 +294,8 @@ class SettingsStore(private val context: Context) {
             guestbookNickname = p[Keys.guestbookNickname].orEmpty(),
             uxImprovementPrompted = p[Keys.uxImprovementPrompted] ?: false,
             uxImprovementEnabled = p[Keys.uxImprovementEnabled] ?: false,
+            legalAccepted = p[Keys.legalAccepted] ?: (p[Keys.welcomeCompleted] ?: false),
+            communitySyncPaused = p[Keys.communitySyncPaused] ?: false,
         )
     }
 
@@ -299,6 +307,9 @@ class SettingsStore(private val context: Context) {
             p[Keys.welcomeInitialized] = true
             p[Keys.welcomeCompleted] = progress.completed
             p[Keys.welcomeStep] = progress.step
+            if (progress.completed && p[Keys.legalAccepted] == null) {
+                p[Keys.legalAccepted] = true
+            }
             // 全新安装默认记录当前版本，避免首装误显示「已更新」；旧版升级保持 0 以触发更新日志提示
             if (!hasExistingProfile && currentVersionCode > 0 && p[Keys.lastSeenChangelogVersionCode] == null) {
                 p[Keys.lastSeenChangelogVersionCode] = currentVersionCode
@@ -589,6 +600,25 @@ class SettingsStore(private val context: Context) {
     suspend fun setUxImprovementConsent(enabled: Boolean) = context.dataStore.edit { p ->
         p[Keys.uxImprovementPrompted] = true
         p[Keys.uxImprovementEnabled] = enabled
+    }
+
+    /** 记录用户已明示同意隐私政策与用户协议。 */
+    suspend fun setLegalAccepted(accepted: Boolean) = context.dataStore.edit { p ->
+        p[Keys.legalAccepted] = accepted
+    }
+
+    /** 删除社区数据后暂停或恢复后台社区心跳同步。 */
+    suspend fun setCommunitySyncPaused(paused: Boolean) = context.dataStore.edit { p ->
+        p[Keys.communitySyncPaused] = paused
+    }
+
+    /** 仅清除本机加密保存的教务密码，保留当前 SSO 会话与课表缓存。 */
+    suspend fun clearSavedPassword() = context.dataStore.edit { p ->
+        p.remove(Keys.passwordEnc)
+        p[Keys.rememberPassword] = false
+        if (p[Keys.loginChannel] == "password" && !p[Keys.stduCookiesEnc].isNullOrBlank()) {
+            p[Keys.loginChannel] = "webview"
+        }
     }
 
     /**

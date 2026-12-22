@@ -36,6 +36,47 @@ enum class EktaTab(val label: String) {
     REWARDS("奖励申报"),
 }
 
+enum class EktaActivitySubTab(val label: String) {
+    EXPLORE("找活动"),
+    REGISTRATIONS("我的报名"),
+}
+
+enum class EktaRegistrationFilter(
+    val label: String,
+    val applyStatus: String = "",
+    val status: String = EktaApi.ALL_ACTIVITY_STATUSES,
+) {
+    ALL("全部"),
+    PENDING("待审核", applyStatus = "1"),
+    UPCOMING("待参加", applyStatus = "2", status = "5,6"),
+    ONGOING("进行中", applyStatus = "2", status = "7"),
+    ENDED("已结束", status = "8,9,10,11,12"),
+}
+
+/** 报名查询按提交的关键词分页，独立于签到提醒使用的活动缓存。 */
+data class EktaRegistrationState(
+    val search: String = "",
+    val filter: EktaRegistrationFilter = EktaRegistrationFilter.ALL,
+    val items: List<EktaMyActivity> = emptyList(),
+    val total: Int = 0,
+    val nextPage: Int? = null,
+    val loading: Boolean = false,
+    val appending: Boolean = false,
+    val error: String? = null,
+) {
+    fun withPage(page: EktaPage<EktaMyActivity>): EktaRegistrationState {
+        val merged = if (appending) items + page.list else page.list
+        return copy(
+            items = merged.associateBy { it.id }.values.toList(),
+            total = page.total,
+            nextPage = if (page.hasMore) page.pageNum + 1 else null,
+            loading = false,
+            appending = false,
+            error = null,
+        )
+    }
+}
+
 enum class EktaRewardSubTab(val label: String) {
     MY_RECORDS("我的申报"),
     ONLINE_APPLY("在线申报"),
@@ -79,7 +120,9 @@ data class EktaUiState(
     val transcriptLoaded: Boolean = false,
     val transcriptError: String? = null,
 
-    // 2) 活动广场（含「仅看我能报」+ 报名/取消报名服务端二次核验）
+    // 2) 活动广场与我的报名
+    val activitySubTab: EktaActivitySubTab = EktaActivitySubTab.EXPLORE,
+    val registrations: EktaRegistrationState = EktaRegistrationState(),
     val onlyEnrollable: Boolean = false,
     val activityStatusFilter: String = "5",
     val activityClassifyId: Int = 0,
@@ -156,10 +199,13 @@ data class EktaUiState(
     val applySubmitting: Boolean = false,
     val applyError: String? = null,
 ) {
+    val showingRegistrations: Boolean
+        get() = selectedTab == EktaTab.ACTIVITIES && activitySubTab == EktaActivitySubTab.REGISTRATIONS
+
     val activeTabBusy: Boolean
         get() = when (selectedTab) {
             EktaTab.TRANSCRIPT -> transcriptLoading
-            EktaTab.ACTIVITIES -> activitiesLoading
+            EktaTab.ACTIVITIES -> if (showingRegistrations) registrations.loading else activitiesLoading
             EktaTab.CREDIT -> creditLoading
             EktaTab.REWARDS -> if (rewardSubTab == EktaRewardSubTab.MY_RECORDS) rewardsLoading else projectsLoading
         }
@@ -193,6 +239,7 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
 
     private val reloginMutex = Mutex()
     private var activitiesJob: Job? = null
+    private var registrationsJob: Job? = null
     private var detailJob: Job? = null
     private var creditJob: Job? = null
     private var rewardsJob: Job? = null
@@ -205,6 +252,7 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
             if (_state.value.loggedIn) {
                 if (!_state.value.transcriptLoaded && !_state.value.transcriptLoading) refreshTranscript()
                 refreshUnreadAndReminders()
+                if (_state.value.showingRegistrations) ensureTabLoaded(EktaTab.ACTIVITIES)
             }
             return
         }
@@ -305,6 +353,7 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun logout() {
         activitiesJob?.cancel()
+        registrationsJob?.cancel()
         detailJob?.cancel()
         creditJob?.cancel()
         rewardsJob?.cancel()
@@ -331,7 +380,11 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
         refreshUnreadAndReminders()
         when (_state.value.selectedTab) {
             EktaTab.TRANSCRIPT -> refreshTranscript()
-            EktaTab.ACTIVITIES -> loadActivities(page = 1, append = false)
+            EktaTab.ACTIVITIES -> if (_state.value.showingRegistrations) {
+                loadRegistrations()
+            } else {
+                loadActivities(page = 1, append = false)
+            }
             EktaTab.CREDIT -> refreshCreditAll()
             EktaTab.REWARDS -> {
                 if (_state.value.rewardSubTab == EktaRewardSubTab.MY_RECORDS) {
@@ -387,7 +440,11 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
         if (!snap.loggedIn) return
         when (tab) {
             EktaTab.TRANSCRIPT -> if (!snap.transcriptLoaded && !snap.transcriptLoading) refreshTranscript()
-            EktaTab.ACTIVITIES -> if (!snap.activitiesLoaded && !snap.activitiesLoading) loadActivities(page = 1, append = false)
+            EktaTab.ACTIVITIES -> if (snap.showingRegistrations) {
+                if (!snap.registrations.loading) loadRegistrations()
+            } else if (!snap.activitiesLoaded && !snap.activitiesLoading) {
+                loadActivities(page = 1, append = false)
+            }
             EktaTab.CREDIT -> if (!snap.creditLoaded && !snap.creditLoading) refreshCreditAll()
             EktaTab.REWARDS -> {
                 if (snap.rewardSubTab == EktaRewardSubTab.MY_RECORDS) {
@@ -617,7 +674,57 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------------- 2) 活动广场（「仅看我能报」+ 报名与二次核验） ----------------
+    // ---------------- 2) 活动广场与我的报名 ----------------
+
+    fun selectActivitySubTab(sub: EktaActivitySubTab) {
+        if (_state.value.activitySubTab == sub) return
+        _state.update { it.copy(activitySubTab = sub) }
+        ensureTabLoaded(EktaTab.ACTIVITIES)
+    }
+
+    fun queryRegistrations(search: String, filter: EktaRegistrationFilter) {
+        val query = search.trim()
+        val current = _state.value.registrations
+        val sameQuery = current.search == query && current.filter == filter
+        loadRegistrations(if (sameQuery) current else EktaRegistrationState(search = query, filter = filter))
+    }
+
+    fun loadMoreRegistrations() {
+        val current = _state.value.registrations
+        if (current.loading) return
+        loadRegistrations(current, page = current.nextPage ?: return)
+    }
+
+    private fun loadRegistrations(
+        current: EktaRegistrationState = _state.value.registrations,
+        page: Int = 1,
+    ) {
+        if (!_state.value.loggedIn) return
+        registrationsJob?.cancel()
+        val request = current.copy(loading = true, appending = page > 1, error = null)
+        _state.update { it.copy(registrations = request) }
+        registrationsJob = viewModelScope.launch {
+            try {
+                val result = withValidToken { token ->
+                    api.fetchMyActivities(
+                        token = token,
+                        pageNum = page,
+                        applyStatus = request.filter.applyStatus,
+                        status = request.filter.status,
+                        search = request.search,
+                    )
+                }
+                _state.update { it.copy(registrations = request.withPage(result)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: EktaTokenExpiredException) {
+                handleExpired(e.message)
+            } catch (e: Throwable) {
+                val message = e.message?.takeIf { it.isNotBlank() } ?: "报名记录加载失败，请重试"
+                _state.update { it.copy(registrations = request.copy(loading = false, error = message)) }
+            }
+        }
+    }
 
     fun toggleOnlyEnrollable() {
         val next = !_state.value.onlyEnrollable
@@ -870,6 +977,7 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 refreshUnreadAndReminders()
+                if (_state.value.showingRegistrations) loadRegistrations()
                 if (verification.verifiedByServer && verification.enrolled) {
                     loadActivities(page = 1, append = false)
                 }
@@ -947,6 +1055,7 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 refreshUnreadAndReminders()
+                if (_state.value.showingRegistrations) loadRegistrations()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: EktaTokenExpiredException) {
@@ -1492,6 +1601,7 @@ class EktaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun handleExpired(message: String?) {
+        registrationsJob?.cancel()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.updateToken("") }
             _state.update { cur ->

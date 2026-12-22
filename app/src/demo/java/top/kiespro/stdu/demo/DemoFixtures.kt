@@ -1,6 +1,8 @@
 package top.kiespro.stdu.demo
 
 import top.kiespro.stdu.data.academic.EmptyClassroom
+import top.kiespro.stdu.data.academic.EXAM_ZONE
+import top.kiespro.stdu.data.academic.ExamItem
 import top.kiespro.stdu.data.academic.GradeItem
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.CourseNote
@@ -198,6 +200,12 @@ object DemoFixtures {
             ),
         )
     }
+
+    fun exams(today: LocalDate = LocalDate.now(EXAM_ZONE)) = listOf(
+        ExamItem("数据结构", "${today.plusDays(1)} 09:00-11:00", "新教A101", "龙山校区", "07", "期末考试", "闭卷"),
+        ExamItem("高等数学（上）", "${today.plusDays(4)} 14:00-16:00", "新教B302", "龙山校区", "23"),
+        ExamItem("大学英语", "${today.minusDays(2)} 09:00-11:00", "新教C202", "龙山校区", "15"),
+    )
 
     val grades: List<GradeItem> = listOf(
         GradeItem(

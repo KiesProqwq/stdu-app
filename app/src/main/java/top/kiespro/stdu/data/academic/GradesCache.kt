@@ -15,14 +15,7 @@ class GradesCache(directory: File) {
 
     @Synchronized
     fun save(grades: CachedGrades) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        tmp.writeText(json.encodeToString(CachedGrades.serializer(), grades))
-        try {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
+        writeAcademicCache(file, json.encodeToString(CachedGrades.serializer(), grades))
     }
 
     @Synchronized
@@ -39,5 +32,16 @@ class GradesCache(directory: File) {
     @Synchronized
     fun clear() {
         runCatching { file.delete() }
+    }
+}
+
+internal fun writeAcademicCache(file: File, text: String) {
+    file.parentFile?.mkdirs()
+    val tmp = File(file.parentFile, "${file.name}.tmp")
+    tmp.writeText(text)
+    try {
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 }

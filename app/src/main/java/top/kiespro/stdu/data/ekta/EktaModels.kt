@@ -161,7 +161,26 @@ object EktaActivityFilterRules {
         raw.trim().substringBefore("_").removeSuffix("班").trim()
 }
 
-/** 我报名的活动（用于服务端报名核验与本地防违约强提醒闹钟排程） */
+enum class EktaRegistrationStatus(val label: String) {
+    PENDING("报名待审核"),
+    APPROVED("报名已通过"),
+    REJECTED("报名被驳回"),
+    CANCEL_PENDING("取消待审核"),
+    CANCELLED("已取消报名"),
+    CANCEL_REJECTED("取消被驳回"),
+}
+
+private fun registrationStatus(applyStatus: Int, cancelStatus: Int): EktaRegistrationStatus? = when {
+    cancelStatus == 1 -> EktaRegistrationStatus.CANCEL_PENDING
+    cancelStatus == 2 -> EktaRegistrationStatus.CANCELLED
+    cancelStatus == 3 -> EktaRegistrationStatus.CANCEL_REJECTED
+    applyStatus == 1 -> EktaRegistrationStatus.PENDING
+    applyStatus == 2 -> EktaRegistrationStatus.APPROVED
+    applyStatus == 3 -> EktaRegistrationStatus.REJECTED
+    else -> null
+}
+
+/** 我的报名、服务端报名核验与防违约提醒共用的活动记录 */
 @Serializable
 data class EktaMyActivity(
     val id: Long,
@@ -178,21 +197,34 @@ data class EktaMyActivity(
     val signWay: String = "",
     val signSwitch: Int = 0,
     val attendanceType: Int = 0,
+    val cancelStatus: Int = 0,
+    val grantHours: Double? = null,
 ) {
+    val registrationStatus: EktaRegistrationStatus?
+        get() = registrationStatus(applyStatus, cancelStatus)
+
     val applyStatusLabel: String
-        get() = when (applyStatus) {
-            1 -> "报名审核中"
-            2 -> "报名已通过"
-            3 -> "报名被驳回"
-            else -> "已报名"
-        }
+        get() = registrationStatus?.label ?: "报名状态未知"
 
     val statusLabel: String
         get() = ektaActivityStatusLabel(status)
 
-    /** 仅对报名已通过且尚未结束的活动触发防违约提醒 */
-    fun needsSignReminder(nowMs: Long): Boolean =
-        applyStatus == 2 && status in setOf(5, 6, 7) && endTime > nowMs
+    fun toActivityItem() = EktaActivityItem(
+        id = id,
+        name = name,
+        classifyName = classifyName,
+        hours = hours,
+        activityStatus = status,
+        startTime = startTime,
+        endTime = endTime,
+        address = address,
+        organizationName = organizationName,
+    )
+
+    val eligibleForSignReminder: Boolean
+        get() = applyStatus == 2 && cancelStatus != 2 && status in 5..7
+
+    fun needsSignReminder(nowMs: Long): Boolean = eligibleForSignReminder && endTime > nowMs
 }
 
 data class EktaAttachment(
@@ -247,6 +279,7 @@ data class EktaActivityDetail(
     val honestLimit: Int? = null,
     val memberIdentity: Int = 0,
     val applyStatus: Int = 0,
+    val cancelStatus: Int = 0,
     val collegeNames: List<String> = emptyList(),
     val organizationNames: List<String> = emptyList(),
     val attachments: List<EktaAttachment> = emptyList(),
@@ -256,17 +289,20 @@ data class EktaActivityDetail(
     val statusLabel: String
         get() = ektaActivityStatusLabel(activityStatus)
 
+    val registrationStatus: EktaRegistrationStatus?
+        get() = registrationStatus(applyStatus, cancelStatus)
+
     val isEnrolled: Boolean
-        get() = memberIdentity >= 1 || applyStatus == 1 || applyStatus == 2
+        get() = cancelStatus != 2 && applyStatus != 3 && (memberIdentity >= 1 || applyStatus == 1 || applyStatus == 2)
 
     val enrollStatusLabel: String
-        get() = when {
-            applyStatus == 1 -> "报名待审核"
-            applyStatus == 2 -> "已报名（已通过）"
-            applyStatus == 3 -> "报名被驳回"
-            memberIdentity >= 1 -> "已报名"
-            else -> "未报名"
-        }
+        get() = registrationStatus?.label ?: if (memberIdentity >= 1) "已报名" else "未报名"
+
+    val canCancelEnrollment: Boolean
+        get() = isEnrolled && activityStatus in 4..6 && cancelStatus != 1
+
+    val canScan: Boolean
+        get() = isEnrolled && activityStatus in 5..7 && applyStatus != 1
 }
 
 /** 报名 / 取消报名的服务端二次核验结果 */
@@ -301,13 +337,16 @@ sealed interface EktaQrParseResult {
 }
 
 fun ektaActivityStatusLabel(status: Int): String = when (status) {
-    3 -> "审核中"
+    1 -> "活动待审核"
+    3 -> "活动被驳回"
     4 -> "报名未开始"
     5 -> "报名中"
     6 -> "待开始"
     7 -> "进行中"
     8 -> "已结束"
-    12 -> "已完结"
+    9 -> "完结审核中"
+    10 -> "完结被驳回"
+    11, 12 -> "已完结"
     else -> "状态 $status"
 }
 

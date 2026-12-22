@@ -69,17 +69,19 @@ fun LoginScreen(viewModel: MainViewModel) {
             Text("登录石家庄铁道大学统一身份认证，同步你的课表", fontSize = 13.sp, color = InkMid)
             Spacer(Modifier.height(26.dp))
 
+            Text("第三方非官方应用 · KiesPro 独立开发", fontSize = 13.sp, color = InkMid)
             TeachingLoginForm(viewModel)
 
             Spacer(Modifier.height(18.dp))
             Text(
-                "账号密码仅保存在本机（系统级加密存储），\n课表数据直连学校教务系统获取",
+                "账号密码由本机直连学校官方认证系统（*.stdu.edu.cn），不经过开发者服务器中转；\n不勾选「记住密码」或使用网页/扫码登录时，本机仅保存登录会话",
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
                 color = InkGray,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+            top.kiespro.stdu.ui.profile.LegalLinks()
             TextButton(onClick = { viewModel.reopenWelcome() }, enabled = !state.loginBusy,
                 modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("欢迎与初次设置", fontSize = 12.sp, color = InkMid)
@@ -95,7 +97,7 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
     var account by rememberSaveable { mutableStateOf(state.settings.account) }
     var password by rememberSaveable { mutableStateOf("") }
     var showPassword by rememberSaveable { mutableStateOf(false) }
-    var remember by rememberSaveable { mutableStateOf(true) }
+    var remember by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     var baseUrl by rememberSaveable { mutableStateOf(state.settings.baseUrl) }
     var showWebLogin by rememberSaveable { mutableStateOf(false) }
@@ -158,7 +160,7 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
                     uncheckedColor = InkGray,
                 ),
             )
-            Text("记住密码并自动更新课表", fontSize = 13.sp, color = InkMid)
+            Text("在本机加密记住密码以便自动重连（不勾选仅保存会话）", fontSize = 13.sp, color = InkMid)
         }
 
         TextButton(onClick = { advanced = !advanced }) {

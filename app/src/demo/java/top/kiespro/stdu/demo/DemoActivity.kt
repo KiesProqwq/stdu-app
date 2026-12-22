@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import top.kiespro.stdu.TimetableApp
+import top.kiespro.stdu.data.academic.CachedExams
 import top.kiespro.stdu.data.academic.CachedGrades
 import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.local.DEFAULT_BASE_URL
@@ -74,6 +75,7 @@ class DemoActivity : ComponentActivity() {
                 container.notes.all().forEach { container.notes.delete(it.id) }
                 DemoFixtures.notes(TermCalculator.today(), now).forEach { container.notes.upsert(it) }
                 container.gradesCache.save(CachedGrades("DEMO-STUDENT", now, DemoFixtures.grades))
+                container.examCache.save(term, CachedExams("DEMO-STUDENT", now, DemoFixtures.exams()))
             }
             val provider = ViewModelProvider(this@DemoActivity)
             val main = provider[MainViewModel::class.java]
@@ -102,7 +104,7 @@ class DemoActivity : ComponentActivity() {
             main.setTab(
                 when (screen) {
                     "water", "water-login", "pickup" -> 1
-                    "misc", "grades", "rooms" -> 2
+                    "misc", "grades", "exams", "rooms" -> 2
                     "profile" -> 3
                     else -> 0
                 }

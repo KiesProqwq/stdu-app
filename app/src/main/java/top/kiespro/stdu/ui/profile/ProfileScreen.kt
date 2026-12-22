@@ -189,9 +189,18 @@ fun ProfileScreen(
                     }
                     SettingsSection(danger = true) {
                         SettingsItem("退出当前用户", Icons.AutoMirrored.Outlined.Logout, danger = true,
-                            enabled = !state.syncing && !state.backgroundSyncing) { confirm = "user" }
+                            enabled = !state.syncing && !state.backgroundSyncing, divider = true) { confirm = "user" }
+                        SettingsItem(
+                            title = if (community.deletingData) "正在删除社区数据…" else "删除社区与反馈数据",
+                            icon = Icons.Outlined.DeleteOutline,
+                            subtitle = "永久清除服务器上的留言、反馈、定向消息与活跃记录",
+                            danger = true,
+                            enabled = !community.deletingData,
+                        ) { confirm = "community_erase" }
                     }
+                    community.deleteNotice?.let { SettingsHint(it, error = community.deleteError) }
                     if (state.syncing || state.backgroundSyncing) SettingsHint("正在同步，完成后可退出当前用户")
+                    SettingsHint("铁大通不代管学校或第三方平台账号；退出或删除社区数据不会注销你的学校或原平台账号。")
                 }
                 ProfilePage.PERSONAL_INFO -> {
                     SettingsSection {
@@ -218,6 +227,17 @@ fun ProfileScreen(
                         SettingsValue("登录方式", channelLabel)
                         SettingsValue("账户状态", if (state.loggedIn) "已绑定" else "未绑定")
                         SettingsValue("同步凭据", credLabel)
+                    }
+                    if (s.passwordEnc.isNotBlank()) {
+                        SettingsSection(danger = true) {
+                            SettingsItem(
+                                title = "仅清除已保存密码（保留会话）",
+                                icon = Icons.Outlined.LockReset,
+                                subtitle = "删除本机加密密码，仅保留登录会话；会话过期后可用网页/扫码刷新",
+                                danger = true,
+                                enabled = !state.syncing && !state.backgroundSyncing,
+                            ) { confirm = "clear_password" }
+                        }
                     }
                     SettingsSection("外网与全校 SSO 会话") {
                         SettingsItem(
@@ -338,13 +358,31 @@ fun ProfileScreen(
                             subtitle = if (s.uxImprovementEnabled) {
                                 "已加入：共享机型、系统版本与基础偏好设置用于改进适配"
                             } else {
-                                "未加入：仅匿名统计累计使用人数，不收集机型与设置"
+                                "未加入：仍同步社区编号、校区和版本等基础信息"
                             },
                             checked = s.uxImprovementEnabled,
                             onChange = communityModel::setUxImprovementConsent,
+                            divider = s.communitySyncPaused,
                         )
+                        if (s.communitySyncPaused) {
+                            SettingsItem(
+                                title = "恢复社区消息同步",
+                                icon = Icons.Outlined.Sync,
+                                subtitle = "此前删除社区数据后已暂停后台心跳，点击重新启用",
+                            ) { communityModel.resumeCommunitySync() }
+                        }
                     }
-                    SettingsHint("定向消息用于查收开发者通知与反馈回复；公开留言室支持匿名交流，用户反馈可选校区与选填联系方式。")
+                    SettingsSection("数据管理", danger = true) {
+                        SettingsItem(
+                            title = if (community.deletingData) "正在删除社区数据…" else "删除我的社区与反馈数据",
+                            icon = Icons.Outlined.DeleteOutline,
+                            subtitle = "永久删除服务器中的留言、反馈、定向消息与活跃记录并暂停同步",
+                            danger = true,
+                            enabled = !community.deletingData,
+                        ) { confirm = "community_erase" }
+                    }
+                    community.deleteNotice?.let { SettingsHint(it, error = community.deleteError) }
+                    SettingsHint("定向消息用于查收开发者通知与反馈回复；公开留言室支持举报与拉黑用户，用户反馈可选校区与选填联系方式。")
                 }
                 ProfilePage.DIRECT_MESSAGES -> DirectMessagesPage(communityModel)
                 ProfilePage.GUESTBOOK -> GuestbookPage(communityModel)
@@ -438,8 +476,8 @@ fun ProfileScreen(
                     Text(
                         "是否愿意加入「用户体验改进计划」？\n\n" +
                             "• 同意加入：额外收集设备机型、系统版本及基础偏好设置（外观、作息方案、自动同步等），用于机型适配与功能优化。\n" +
-                            "• 暂不加入：仅匿名统计累计使用人数与 App 版本号，不收集机型、系统版本与任何设置信息，且不影响正常使用定向消息、公开留言室和用户反馈。\n\n" +
-                            "铁大通绝不收集学号、姓名、密码或课表内容，你可随时在「互动与反馈」页面修改该选项。",
+                            "• 暂不加入：仍同步社区编号、平台、版本、校区和开关状态，用于活跃统计和消息服务。关闭后，下次成功同步将清除附加的设备与偏好信息。\n\n" +
+                            "社区同步不发送教务密码或课表。可随时在「互动与反馈」修改选项，在「关于」查看隐私政策。",
                         fontSize = 13.sp,
                         lineHeight = 20.sp,
                     )
@@ -463,21 +501,36 @@ fun ProfileScreen(
         }
         confirm?.let { action ->
             val user = action == "user"
+            val clearPwd = action == "clear_password"
+            val eraseCommunity = action == "community_erase"
             val isLaundry = action.startsWith("laundry")
             val relogin = action.endsWith("login")
             val service = if (isLaundry) "一合物联" else water.provider.label
             val busy = when {
-                user -> state.syncing || state.backgroundSyncing
+                user || clearPwd -> state.syncing || state.backgroundSyncing
+                eraseCommunity -> community.deletingData
                 isLaundry -> laundry.busy
                 else -> water.busy
             }
             AlertDialog(
                 onDismissRequest = { confirm = null },
-                title = { Text(if (user) "确认退出当前用户？" else if (relogin) "重新登录${service}账户？" else "退出${service}账户？") },
+                title = {
+                    Text(
+                        when {
+                            user -> "确认退出当前用户？"
+                            clearPwd -> "清除已保存密码？"
+                            eraseCommunity -> "删除全部社区与反馈数据？"
+                            relogin -> "重新登录${service}账户？"
+                            else -> "退出${service}账户？"
+                        },
+                    )
+                },
                 text = {
                     Text(
                         when {
                             user -> "将清除本机保存的教务账号密码与课表缓存，之后需要重新登录。喝水与洗衣账户不受影响。"
+                            clearPwd -> "仅从本机加密存储中删除教务密码，保留当前登录会话与课表缓存。会话过期时可使用网页或扫码刷新。"
+                            eraseCommunity -> "将永久删除服务器中与你当前社区编号关联的公开留言、反馈、个人定向消息、已读与活跃记录，清除本机拉黑与屏蔽记录（封禁防滥用标识除外），并暂停后台社区同步。不影响学校和第三方平台账号。"
                             isLaundry -> "仅移除一合物联登录凭据，保留常用洗衣机列表，其他账户不受影响。"
                             else -> "仅移除${service}服务的登录凭据，保留常用饮水机列表，其他账户不受影响。"
                         },
@@ -489,10 +542,22 @@ fun ProfileScreen(
                         confirm = null
                         when {
                             user -> viewModel.logout()
+                            clearPwd -> viewModel.clearSavedPassword()
+                            eraseCommunity -> communityModel.deleteMyCommunityData()
                             isLaundry -> laundryModel.logout()
                             else -> waterModel.logout()
                         }
-                    }) { Text(if (relogin) "重新登录" else "退出", color = DangerFg) }
+                    }) {
+                        Text(
+                            when {
+                                clearPwd -> "确认清除"
+                                eraseCommunity -> "确认删除"
+                                relogin -> "重新登录"
+                                else -> "退出"
+                            },
+                            color = DangerFg,
+                        )
+                    }
                 },
                 dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } },
                 containerColor = CardWhite,

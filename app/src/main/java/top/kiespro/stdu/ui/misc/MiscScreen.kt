@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.CreditCard
@@ -68,6 +69,7 @@ internal enum class MiscPage(val title: String) {
     HOME("杂项"),
     EMPTY_CLASSROOM("空教室"),
     GRADES("成绩查询"),
+    EXAMS("考试查询"),
     EKTA("第二课堂"),
     LIBRARY("图书系统"),
     CAMPUS_CARD("校园卡"),
@@ -98,17 +100,22 @@ fun MiscScreen(
         }
     }
     val currentTerm = mainState.term ?: TermCalculator.autoTerm()
+    val account = mainState.settings.account
+    val exams = if (miscState.examAccount == account) miscState.exams else emptyMap()
     val scheduleHasLongshan = mainState.schedule?.courses?.takeIf { it.isNotEmpty() }?.any { "龙山" in it.campus }
     val preferredCampusId = mainState.settings.effectiveCampusId(scheduleHasLongshan)
     val preferredCampus = campusById(preferredCampusId)
 
-    LaunchedEffect(mainState.settings.account, currentTerm, preferredCampusId) {
+    LaunchedEffect(account, currentTerm, preferredCampusId) {
         miscViewModel.enter(
             currentTerm = currentTerm,
             currentWeek = mainState.week,
             preferredCampusId = preferredCampusId,
         )
         ektaViewModel.refreshEntryMetaIfLoggedIn()
+    }
+    LaunchedEffect(account, currentTerm) {
+        miscViewModel.loadExams(account, currentTerm)
     }
 
     val pageStateHolder = rememberSaveableStateHolder()
@@ -153,6 +160,13 @@ fun MiscScreen(
                                     value = if (miscState.grades.isNotEmpty()) "${miscState.grades.size} 门" else null,
                                     divider = true,
                                 ) { go(MiscPage.GRADES) }
+                                SettingsItem(
+                                    title = "考试查询",
+                                    icon = Icons.AutoMirrored.Outlined.EventNote,
+                                    subtitle = "正方教务考试时间、考场与座位号",
+                                    value = examEntryText(exams[currentTerm]),
+                                    divider = true,
+                                ) { go(MiscPage.EXAMS) }
                                 SettingsItem(
                                     title = "第二课堂",
                                     icon = Icons.Outlined.LocalActivity,
@@ -266,6 +280,33 @@ fun MiscScreen(
                                 state = miscState,
                                 onRefresh = miscViewModel::refreshGrades,
                                 onSelectTerm = miscViewModel::selectGradeTerm,
+                            )
+                        }
+                    }
+
+                    MiscPage.EXAMS -> {
+                        var term by remember(account, currentTerm) { mutableStateOf(currentTerm) }
+                        val state = exams[term] ?: ExamUiState(loading = true)
+                        LaunchedEffect(account, term) {
+                            miscViewModel.loadExams(account, term)
+                        }
+                        MiscSubPage(
+                            title = page.title,
+                            onBack = ::back,
+                            trailing = {
+                                IconButton(
+                                    onClick = { miscViewModel.loadExams(account, term, force = true) },
+                                    enabled = !state.loading,
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, "刷新考试安排", tint = InkDark, modifier = Modifier.size(22.dp))
+                                }
+                            },
+                        ) {
+                            ExamsPanel(
+                                state = state,
+                                term = term,
+                                currentTerm = currentTerm,
+                                onSelectTerm = { term = it },
                             )
                         }
                     }

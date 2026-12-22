@@ -54,6 +54,17 @@ data class GuestbookPost(
     val isAdmin: Boolean,
     val isMine: Boolean,
     val createdAt: String,
+    val authorKey: String = "",
+)
+
+data class DeletedCommunityData(
+    val posts: Int = 0,
+    val feedbacks: Int = 0,
+    val messages: Int = 0,
+    val reads: Int = 0,
+    val daily: Int = 0,
+    val profile: Boolean = false,
+    val banRetained: Boolean = false,
 )
 
 data class GuestbookPage(
@@ -211,6 +222,24 @@ class CommunityApi(
             }
         }
 
+    suspend fun deleteMyData(userId: String): Result<DeletedCommunityData> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject().put("user_id", userId)
+                val json = postJson("delete_my_data", payload)
+                val d = json.optJSONObject("deleted")
+                DeletedCommunityData(
+                    posts = d?.optInt("posts", 0) ?: 0,
+                    feedbacks = d?.optInt("feedbacks", 0) ?: 0,
+                    messages = d?.optInt("messages", 0) ?: 0,
+                    reads = d?.optInt("reads", 0) ?: 0,
+                    daily = d?.optInt("daily", 0) ?: 0,
+                    profile = d?.optBoolean("profile", false) ?: false,
+                    banRetained = d?.optBoolean("ban_retained", false) ?: false,
+                )
+            }
+        }
+
     private fun endpointUrl(action: String, query: Map<String, String> = emptyMap()): String {
         val normalized = UpdateChecker.toAsciiUrl(baseUrl.trim().trimEnd('/'))
         val builder = "$normalized/index.php".toHttpUrl().newBuilder()
@@ -289,6 +318,7 @@ class CommunityApi(
         isAdmin = o.optBoolean("is_admin", false),
         isMine = o.optBoolean("is_mine", false),
         createdAt = o.optString("created_at"),
+        authorKey = o.optString("author_key"),
     )
 
     private fun <T> parseArray(arr: JSONArray?, mapper: (JSONObject) -> T): List<T> {

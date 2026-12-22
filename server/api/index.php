@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 define('STDU_API_BOOT', true);
 require_once __DIR__ . '/common.php';
+require_once __DIR__ . '/retention.php';
 
 $action = trim((string)($_GET['action'] ?? ''));
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
@@ -34,20 +35,23 @@ try {
             if ($legacyUid !== '' && $legacyUid !== $uid && valid_user_id($legacyUid)) {
                 $legacyMerged = merge_legacy_user($pdo, $legacyUid, $uid);
             }
-            ensure_user($pdo, $uid, $ver, $dev, null, $campus, $uxOptIn, $uxSettings);
-            record_daily_active($pdo, $uid, $ver, $campus, $uxOptIn);
+            $user = ensure_user($pdo, $uid, $ver, $dev, null, $campus, $uxOptIn, $uxSettings, request_platform($body));
+            if ($uxOptIn === false) {
+                $pdo->prepare("UPDATE feedbacks SET device_info='' WHERE user_id=? AND device_info<>''")->execute([$uid]);
+            }
+            record_daily_active($pdo, $uid, $ver, $campus, $uxOptIn, $user['platform']);
 
-            $unread = unread_message_count($pdo, $uid);
+            $platform = message_platform($user['platform']);
+            $unread = unread_message_count($pdo, $uid, $platform);
             $latestStmt = $pdo->prepare(
                 'SELECT m.id, m.target_user_id, m.title, m.content, m.created_at
                  FROM direct_messages m
                  LEFT JOIN message_reads r ON r.message_id = m.id AND r.user_id = ?
-                 WHERE (m.target_user_id = ? AND m.is_read = 0)
-                    OR (m.target_user_id IS NULL AND r.message_id IS NULL)
+                 WHERE ' . UNREAD_MESSAGE . '
                  ORDER BY m.id DESC
                  LIMIT 1'
             );
-            $latestStmt->execute([$uid, $uid]);
+            $latestStmt->execute([$uid, $uid, $platform]);
             $latestRow = $latestStmt->fetch();
             $latest = $latestRow ? [
                 'id' => (int)$latestRow['id'],
@@ -58,6 +62,9 @@ try {
                 'created_at' => (string)$latestRow['created_at'],
             ] : null;
 
+            if (app_config()['retention_auto'] ?? true) {
+                register_shutdown_function('retention_after_ping');
+            }
             // Intentionally never expose user counts / DAU to client app.
             json_ok([
                 'unread_count' => $unread,
@@ -71,7 +78,8 @@ try {
                 json_err('无效的用户标识');
             }
             $limit = max(1, min(100, (int)($_GET['limit'] ?? 50)));
-            ensure_user($pdo, $uid);
+            $user = ensure_user($pdo, $uid, platform: request_platform());
+            $platform = message_platform($user['platform']);
 
             $stmt = $pdo->prepare(
                 "SELECT m.id, m.target_user_id, m.feedback_id, m.title, m.content, m.created_at,
@@ -81,11 +89,11 @@ try {
                         END AS computed_read
                  FROM direct_messages m
                  LEFT JOIN message_reads r ON r.message_id = m.id AND r.user_id = ?
-                 WHERE m.target_user_id = ? OR m.target_user_id IS NULL
+                 WHERE " . VISIBLE_MESSAGE . "
                  ORDER BY m.id DESC
-                 LIMIT {$limit}"
+                 LIMIT ?"
             );
-            $stmt->execute([$uid, $uid]);
+            $stmt->execute([$uid, $uid, $platform, $limit]);
             $rows = $stmt->fetchAll();
             $items = [];
             foreach ($rows as $r) {
@@ -100,7 +108,7 @@ try {
             }
             json_ok([
                 'items' => $items,
-                'unread_count' => unread_message_count($pdo, $uid),
+                'unread_count' => unread_message_count($pdo, $uid, $platform),
             ]);
 
         case 'messages_read':
@@ -113,38 +121,25 @@ try {
                 json_err('无效的用户标识');
             }
             $msgId = (int)($body['message_id'] ?? 0);
+            $user = ensure_user($pdo, $uid, platform: request_platform($body));
+            $platform = message_platform($user['platform']);
             $now = now_str();
 
-            if ($msgId > 0) {
-                $q = $pdo->prepare('SELECT id, target_user_id FROM direct_messages WHERE id = ?');
-                $q->execute([$msgId]);
-                $msg = $q->fetch();
-                if ($msg) {
-                    if ($msg['target_user_id'] === null) {
-                        $pdo->prepare(
-                            'INSERT IGNORE INTO message_reads (message_id, user_id, read_at) VALUES (?, ?, ?)'
-                        )->execute([$msgId, $uid, $now]);
-                    } elseif ((string)$msg['target_user_id'] === $uid) {
-                        $pdo->prepare(
-                            'UPDATE direct_messages SET is_read = 1, read_at = ? WHERE id = ? AND target_user_id = ?'
-                        )->execute([$now, $msgId, $uid]);
-                    }
-                }
-            } else {
-                // Mark all targeted and broadcast messages read for this user.
-                $pdo->prepare(
-                    'UPDATE direct_messages SET is_read = 1, read_at = ? WHERE target_user_id = ? AND is_read = 0'
-                )->execute([$now, $uid]);
-                $pdo->prepare(
-                    'INSERT IGNORE INTO message_reads (message_id, user_id, read_at)
-                     SELECT m.id, ?, ?
-                     FROM direct_messages m
-                     LEFT JOIN message_reads r ON r.message_id = m.id AND r.user_id = ?
-                     WHERE m.target_user_id IS NULL AND r.message_id IS NULL'
-                )->execute([$uid, $now, $uid]);
-            }
+            // One message and "read all" differ only by the optional ID restriction.
+            $idClause = $msgId > 0 ? ' AND m.id = ?' : '';
+            $ids = $msgId > 0 ? [$msgId] : [];
+            $pdo->prepare(
+                'UPDATE direct_messages m SET is_read = 1, read_at = ?
+                 WHERE m.target_user_id = BINARY ? AND m.is_read = 0' . $idClause
+            )->execute([$now, $uid, ...$ids]);
+            $pdo->prepare(
+                'INSERT IGNORE INTO message_reads (message_id, user_id, read_at)
+                 SELECT m.id, ?, ? FROM direct_messages m
+                 LEFT JOIN message_reads r ON r.message_id = m.id AND r.user_id = ?
+                 WHERE r.message_id IS NULL AND ' . VISIBLE_BROADCAST . $idClause
+            )->execute([$uid, $now, $uid, $platform, ...$ids]);
 
-            json_ok(['unread_count' => unread_message_count($pdo, $uid)]);
+            json_ok(['unread_count' => unread_message_count($pdo, $uid, $platform)]);
 
         case 'feedback_submit':
             if ($method !== 'POST') {
@@ -159,7 +154,7 @@ try {
             $dev = (string)($body['device_info'] ?? '');
             $campusNorm = normalize_campus((string)($body['campus'] ?? ''));
             $campus = $campusNorm !== '' ? $campusNorm : 'longshan';
-            $user = ensure_user($pdo, $uid, $ver, $dev, null, $campusNorm);
+            $user = ensure_user($pdo, $uid, $ver, $dev, null, $campusNorm, platform: request_platform($body));
             require_not_banned($user);
 
             $category = trim((string)($body['category'] ?? 'suggestion'));
@@ -183,7 +178,7 @@ try {
                 'INSERT INTO feedbacks (user_id, campus, category, content, contact, app_version, device_info, status, created_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, "open", ?)'
             );
-            $stmt->execute([$uid, $campus, $category, $content, $contact, clip_text($ver, 32), clip_text($dev, 100), now_str()]);
+            $stmt->execute([$uid, $campus, $category, $content, $contact, clip_text($ver, 32), (int)$user['ux_opt_in'] === 1 ? clip_text($dev, 100) : '', now_str()]);
 
             json_ok(['id' => (int)$pdo->lastInsertId()]);
 
@@ -195,7 +190,7 @@ try {
             $stmt = $pdo->prepare(
                 'SELECT id, campus, category, content, contact, status, admin_reply, replied_at, created_at
                  FROM feedbacks
-                 WHERE user_id = ?
+                 WHERE user_id = BINARY ?
                  ORDER BY id DESC
                  LIMIT 30'
             );
@@ -232,13 +227,15 @@ try {
             );
             $items = [];
             foreach ($stmt->fetchAll() as $r) {
+                $isAdmin = ((int)$r['is_admin']) === 1;
                 $items[] = [
                     'id' => (int)$r['id'],
                     'nickname' => (string)$r['nickname'],
                     'content' => (string)$r['content'],
                     'is_pinned' => ((int)$r['is_pinned']) === 1,
-                    'is_admin' => ((int)$r['is_admin']) === 1,
-                    'is_mine' => $uid !== '' && hash_equals((string)$r['user_id'], $uid),
+                    'is_admin' => $isAdmin,
+                    'is_mine' => !$isAdmin && $uid !== '' && hash_equals((string)$r['user_id'], $uid),
+                    'author_key' => $isAdmin ? '' : guestbook_author_key((string)$r['user_id']),
                     'created_at' => (string)$r['created_at'],
                 ];
             }
@@ -267,7 +264,7 @@ try {
                 json_err('留言内容不能为空');
             }
 
-            $user = ensure_user($pdo, $uid, $ver, $dev, $rawNick !== '' ? $rawNick : null);
+            $user = ensure_user($pdo, $uid, $ver, $dev, $rawNick !== '' ? $rawNick : null, platform: request_platform($body));
             require_not_banned($user);
 
             if ($blockErr = check_guestbook_content($pdo, $nickname, $content)) {
@@ -297,6 +294,7 @@ try {
                     'is_pinned' => false,
                     'is_admin' => false,
                     'is_mine' => true,
+                    'author_key' => guestbook_author_key($uid),
                     'created_at' => $now,
                 ],
             ]);
@@ -312,15 +310,86 @@ try {
                 json_err('参数无效');
             }
             $stmt = $pdo->prepare(
-                'UPDATE guestbook_posts SET is_deleted = 1 WHERE id = ? AND user_id = ? AND is_admin = 0'
+                'DELETE FROM guestbook_posts WHERE id = ? AND user_id = BINARY ? AND is_admin = 0'
             );
             $stmt->execute([$postId, $uid]);
             json_ok(['deleted' => $stmt->rowCount() > 0]);
+
+        case 'delete_my_data':
+            if ($method !== 'POST') {
+                json_err('仅支持 POST', 405, 'method_not_allowed');
+            }
+            $body = read_json_body();
+            $uid = trim((string)($body['user_id'] ?? ''));
+            if (!valid_user_id($uid)) {
+                json_err('无效的用户标识');
+            }
+            if ($err = check_rate_limit($pdo, 'del:ip:' . client_ip(), 3, 15, 3600)) {
+                json_err($err, 429, 'rate_limited');
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $delPosts = $pdo->prepare('DELETE FROM guestbook_posts WHERE user_id = BINARY ? AND is_admin = 0');
+                $delPosts->execute([$uid]);
+                $postsCount = $delPosts->rowCount();
+
+                $delFb = $pdo->prepare('DELETE FROM feedbacks WHERE user_id = BINARY ?');
+                $delFb->execute([$uid]);
+                $fbCount = $delFb->rowCount();
+
+                $delReads = $pdo->prepare('DELETE FROM message_reads WHERE user_id = BINARY ?');
+                $delReads->execute([$uid]);
+                $readsCount = $delReads->rowCount();
+
+                $delDm = $pdo->prepare('DELETE FROM direct_messages WHERE target_user_id = BINARY ?');
+                $delDm->execute([$uid]);
+                $dmCount = $delDm->rowCount();
+
+                $delDaily = $pdo->prepare('DELETE FROM daily_active WHERE user_id = BINARY ?');
+                $delDaily->execute([$uid]);
+                $dailyCount = $delDaily->rowCount();
+
+                $qUser = $pdo->prepare('SELECT is_banned FROM app_users WHERE user_id = BINARY ? FOR UPDATE');
+                $qUser->execute([$uid]);
+                $uRow = $qUser->fetch();
+                $profileDeleted = false;
+                $banRetained = false;
+                if ($uRow) {
+                    if (!empty($uRow['is_banned'])) {
+                        $pdo->prepare(
+                            'UPDATE app_users SET nickname = "", app_version = "", device_model = "", ux_opt_in = 0, ux_settings = "" WHERE user_id = BINARY ?'
+                        )->execute([$uid]);
+                        $banRetained = true;
+                    } else {
+                        $pdo->prepare('DELETE FROM app_users WHERE user_id = BINARY ?')->execute([$uid]);
+                        $profileDeleted = true;
+                    }
+                }
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
+
+            json_ok([
+                'deleted' => [
+                    'posts' => $postsCount,
+                    'feedbacks' => $fbCount,
+                    'messages' => $dmCount,
+                    'reads' => $readsCount,
+                    'daily' => $dailyCount,
+                    'profile' => $profileDeleted,
+                    'ban_retained' => $banRetained,
+                ],
+            ]);
 
         default:
             json_err('未知接口', 404, 'unknown_action');
     }
 } catch (Throwable $e) {
-    error_log('[stdu-api] ' . $e->getMessage());
+    error_log('[stdu-api] ' . get_class($e) . ' ' . $e->getCode() . ' at line ' . $e->getLine());
     json_err('服务暂时不可用，请稍后重试', 500, 'server_error');
 }

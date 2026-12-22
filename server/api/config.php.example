@@ -13,5 +13,7 @@ return [
     'db_user'     => 'your_db_user',
     'db_pass'     => 'your_db_pass',
     'admin_token' => 'change-this-to-a-long-random-secret',
+    // Set false during rollout to preview via CLI before enabling the daily ping hook.
+    'retention_auto' => true,
     'site_name'   => '铁大通后台管理',
 ];

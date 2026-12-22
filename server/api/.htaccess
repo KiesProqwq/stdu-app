@@ -1,5 +1,5 @@
 Options -Indexes
-<FilesMatch "^(config\.php|common\.php|schema\.sql)$">
+<FilesMatch "^(config\.php|common\.php|retention\.php|schema\.sql)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

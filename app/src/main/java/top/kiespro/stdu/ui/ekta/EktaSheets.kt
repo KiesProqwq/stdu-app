@@ -72,16 +72,16 @@ internal fun EktaActivityDetailSheet(
                 fontWeight = FontWeight.Bold,
                 color = InkDark,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val cls = detail?.classifyName?.ifBlank { fallback.classifyName } ?: fallback.classifyName
                 if (cls.isNotBlank()) {
                     val (fg, bg) = ektaClassifyPalette(cls)
                     EktaTagBadge(cls, bg, fg)
                 }
                 EktaTagBadge(detail?.statusLabel ?: fallback.statusLabel, BrandGreenSoft, BrandAccentText)
-                EktaTagBadge("+${ektaFormatNumber(detail?.hours ?: fallback.hours)} 学时", EktaSoftGreenBg, EktaSoftGreenFg)
-                if (detail != null && detail.isEnrolled) {
-                    EktaTagBadge(detail.enrollStatusLabel, EktaSoftGreenBg, EktaSoftGreenFg)
+                EktaTagBadge("活动 ${ektaFormatNumber(detail?.hours ?: fallback.hours)} 学时", EktaSoftGreenBg, EktaSoftGreenFg)
+                if (detail != null && (detail.isEnrolled || detail.registrationStatus != null)) {
+                    EktaRegistrationBadge(detail.registrationStatus, detail.enrollStatusLabel)
                 }
             }
 
@@ -146,8 +146,9 @@ internal fun EktaActivityDetailSheet(
                 }
 
                 // 若未报名且活动需要个人报名材料，展示输入框
+                val finished = detail.activityStatus in 8..12
                 val personalMaterials = detail.materials.filter { it.isTeam == 0 }
-                if (!detail.isEnrolled && personalMaterials.isNotEmpty()) {
+                if (!finished && !detail.isEnrolled && personalMaterials.isNotEmpty()) {
                     HorizontalDivider(color = Hairline, thickness = 0.5.dp)
                     Text("报名需填写信息", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
                     personalMaterials.forEach { field ->
@@ -163,26 +164,26 @@ internal fun EktaActivityDetailSheet(
                 }
 
                 // 报名 / 扫码签到 / 取消报名操作区
-                HorizontalDivider(color = Hairline, thickness = 0.5.dp)
-                if (detail.isEnrolled) {
+                if (detail.canScan || detail.canCancelEnrollment) {
+                    HorizontalDivider(color = Hairline, thickness = 0.5.dp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = onLaunchQrScan,
-                            enabled = !state.enrollBusy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BrandGreen,
-                                contentColor = BrandOnColor,
-                            ),
-                        ) {
-                            Icon(Icons.Outlined.QrCodeScanner, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("扫码签到/签退", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        if (detail.canScan) {
+                            Button(
+                                onClick = onLaunchQrScan,
+                                enabled = !state.enrollBusy,
+                                modifier = Modifier.weight(1f).height(46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BrandGreen,
+                                    contentColor = BrandOnColor,
+                                ),
+                            ) {
+                                Icon(Icons.Outlined.QrCodeScanner, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("扫码签到/签退", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
-                        if (detail.activityStatus in setOf(4, 5, 6)) {
+                        if (detail.canCancelEnrollment) {
                             OutlinedButton(
                                 onClick = onOpenCancel,
                                 enabled = !state.enrollBusy,
@@ -193,13 +194,18 @@ internal fun EktaActivityDetailSheet(
                             }
                         }
                     }
-                    Text(
-                        "已纳入防违约强提醒队列：活动开始前 15 分钟、开始时刻与结束前 10 分钟将响铃震动提醒签到/签退。",
-                        fontSize = 11.sp,
-                        color = InkGray,
-                        lineHeight = 16.sp,
-                    )
-                } else {
+                    if (detail.canScan && state.reminderEnabled && detail.id !in state.ignoredReminderIds &&
+                        state.myActivities.any { it.id == detail.id && it.needsSignReminder(System.currentTimeMillis()) }
+                    ) {
+                        Text(
+                            "已开启签到和签退提醒，活动开始前 15 分钟、开始时和结束前 10 分钟将收到通知。",
+                            fontSize = 11.sp,
+                            color = InkGray,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                } else if (!finished && !detail.isEnrolled) {
+                    HorizontalDivider(color = Hairline, thickness = 0.5.dp)
                     val canTryEnroll = detail.activityStatus == 5 || fallback.canEnrollNow
                     Button(
                         onClick = onEnroll,

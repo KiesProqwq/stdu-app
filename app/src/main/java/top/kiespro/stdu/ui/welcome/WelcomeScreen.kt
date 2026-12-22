@@ -111,6 +111,7 @@ fun WelcomeScreen(mainModel: MainViewModel) {
     XuexitongNotificationPermissionEffect(xuexitongModel)
 
     var step by rememberSaveable { mutableIntStateOf(main.settings.welcomeStep) }
+    var agreed by rememberSaveable { mutableStateOf(main.settings.legalAccepted) }
     var service by rememberSaveable { mutableStateOf<String?>(null) }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var showThemePicker by rememberSaveable { mutableStateOf(false) }
@@ -186,8 +187,9 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                 CompositionLocalProvider(LocalPredictiveBack provides main.settings.predictiveBack) {
                     val isService = service != null
                     val current = WelcomeStep.entries[step]
-                    val canContinue = !busy && (current != WelcomeStep.TEACHING ||
-                        (main.loggedIn && !main.firstFetchFailed))
+                    val canContinue = !busy &&
+                        (current != WelcomeStep.INTRO || agreed) &&
+                        (current != WelcomeStep.TEACHING || (main.loggedIn && !main.firstFetchFailed))
                     WelcomeLayout(
                         step = current,
                         onBack = if (current == WelcomeStep.INTRO) null else ::back,
@@ -197,7 +199,7 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                         },
                         nextLabel = when {
                             isService -> "返回账户列表"
-                            current == WelcomeStep.INTRO -> "开始设置"
+                            current == WelcomeStep.INTRO -> "同意并开始设置"
                             current == WelcomeStep.SERVICES && connectedServicesCount == 0 -> "暂不连接，下一步"
                             current == WelcomeStep.READY -> if (main.loggedIn) "开始使用" else "完成并去登录"
                             else -> "下一步"
@@ -208,6 +210,9 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                             if (isService) {
                                 keyboard?.hide()
                                 service = null
+                            } else if (current == WelcomeStep.INTRO) {
+                                mainModel.acceptLegal()
+                                go(current.ordinal + 1)
                             } else if (current == WelcomeStep.READY) {
                                 mainModel.finishWelcome()
                             } else {
@@ -275,7 +280,7 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                                             ServiceMessage(xuexitong.message, xuexitong.error)
                                         }
                                         else -> when (pageStep) {
-                                            WelcomeStep.INTRO -> WelcomeIntro()
+                                            WelcomeStep.INTRO -> WelcomeIntro(agreed = agreed, onToggleAgreed = { agreed = it })
                                             WelcomeStep.TEACHING -> TeachingSetup(main, mainModel)
                                             WelcomeStep.SERVICES -> {
                                                 SettingsSection {
@@ -815,7 +820,7 @@ private fun WelcomeBody(
 }
 
 @Composable
-private fun WelcomeIntro() {
+private fun WelcomeIntro(agreed: Boolean, onToggleAgreed: (Boolean) -> Unit) {
     IntroReveal(0, scale = true) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             // Subtle ambient theme halo behind the logo
@@ -907,6 +912,46 @@ private fun WelcomeIntro() {
                 detail = "自由调色板、深浅外观与壁纸动态取色随心换",
                 icon = Icons.Outlined.Palette,
             )
+        }
+    }
+    IntroReveal(210) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                "铁大通由 KiesPro 独立开发，非学校官方应用。同意前不会发起任何联网采集或社区同步，请先查阅以下说明：",
+                color = InkGray,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                textAlign = TextAlign.Center,
+            )
+            top.kiespro.stdu.ui.profile.LegalLinks(showSupport = false)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onToggleAgreed(!agreed) }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = agreed,
+                    onCheckedChange = onToggleAgreed,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = BrandGreen,
+                        checkmarkColor = BrandOnColor,
+                        uncheckedColor = InkGray,
+                    ),
+                )
+                Text(
+                    "我已阅读并同意《隐私政策》《用户协议》及《第三方非官方应用声明》",
+                    color = InkDark,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                )
+            }
         }
     }
 }

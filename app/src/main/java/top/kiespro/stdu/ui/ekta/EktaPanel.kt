@@ -29,7 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -857,7 +859,7 @@ private fun ClassifyHoursCard(item: EktaClassifyHours) {
     }
 }
 
-// ============================================================ 2) 活动广场（「仅看我能报」+ 报名入口）
+// ============================================================ 2) 活动广场与我的报名
 
 private val ACTIVITY_STATUS_OPTIONS = listOf(
     "5" to "报名中",
@@ -869,6 +871,124 @@ private val ACTIVITY_STATUS_OPTIONS = listOf(
 
 @Composable
 private fun EktaActivitiesTab(
+    state: EktaUiState,
+    viewModel: EktaViewModel,
+) {
+    Column(Modifier.fillMaxSize()) {
+        EktaSubTabBar(
+            tabs = EktaActivitySubTab.entries,
+            selected = state.activitySubTab,
+            label = { it.label },
+            icon = { if (it == EktaActivitySubTab.EXPLORE) Icons.Outlined.Explore else Icons.Outlined.EventAvailable },
+            onSelect = viewModel::selectActivitySubTab,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        if (state.showingRegistrations) {
+            EktaRegistrationsList(state.registrations, viewModel)
+        } else {
+            EktaExploreList(state, viewModel)
+        }
+    }
+}
+
+@Composable
+private fun EktaRegistrationsList(
+    registrations: EktaRegistrationState,
+    viewModel: EktaViewModel,
+) {
+    var keyword by rememberSaveable(registrations.search) { mutableStateOf(registrations.search) }
+    val focusManager = LocalFocusManager.current
+    fun search(filter: EktaRegistrationFilter = registrations.filter) {
+        focusManager.clearFocus()
+        viewModel.queryRegistrations(keyword, filter)
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CardWhite).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                EktaCompactSearchBar(
+                    value = keyword,
+                    placeholder = "搜索已报名的活动",
+                    onValueChange = { keyword = it },
+                    onSearch = { search() },
+                    onClear = {
+                        keyword = ""
+                        search()
+                    },
+                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    EktaRegistrationFilter.entries.forEach { filter ->
+                        FilterChipPill(filter.label, selected = registrations.filter == filter) { search(filter) }
+                    }
+                }
+            }
+        }
+
+        if (registrations.loading && !registrations.appending) {
+            item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = BrandGreen) }
+        }
+        if (registrations.error != null && !registrations.appending) {
+            item {
+                EktaErrorBanner(registrations.error)
+                TextButton(onClick = { viewModel.queryRegistrations(registrations.search, registrations.filter) }) {
+                    Text("重新查询", color = BrandAccentText)
+                }
+            }
+        }
+        if (registrations.items.isEmpty()) {
+            if (!registrations.loading && registrations.error == null) {
+                item {
+                    val filtered = registrations.filter != EktaRegistrationFilter.ALL || registrations.search.isNotBlank()
+                    EktaEmptyCard(
+                        icon = Icons.Outlined.EventBusy,
+                        title = if (filtered) "没有符合条件的报名记录" else "暂无报名记录",
+                        subtitle = if (filtered) "试试其他关键词或切换到「全部」" else "在「找活动」报名后，就可以在这里查看进度",
+                    )
+                }
+            }
+            return@LazyColumn
+        }
+
+        item {
+            Text(
+                "共 ${registrations.total} 条报名记录",
+                fontSize = 11.sp,
+                color = InkGray,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        items(registrations.items, key = { it.id }) { record ->
+            val activity = record.toActivityItem()
+            ActivityItemCard(item = activity, registration = record) { viewModel.openActivityDetail(activity) }
+        }
+        if (registrations.nextPage != null && (registrations.appending || !registrations.loading)) {
+            item {
+                val retry = registrations.appending && registrations.error != null
+                if (retry) EktaErrorBanner(registrations.error)
+                EktaLoadMoreRow(
+                    loading = registrations.loading,
+                    loaded = registrations.items.size,
+                    total = registrations.total,
+                    customLabel = if (retry) "重试加载更多" else null,
+                    onClick = viewModel::loadMoreRegistrations,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EktaExploreList(
     state: EktaUiState,
     viewModel: EktaViewModel,
 ) {
@@ -1028,6 +1148,7 @@ private fun EktaActivitiesTab(
 @Composable
 private fun ActivityItemCard(
     item: EktaActivityItem,
+    registration: EktaMyActivity? = null,
     onClick: () -> Unit,
 ) {
     val (clsFg, clsBg) = ektaClassifyPalette(item.classifyName)
@@ -1057,8 +1178,17 @@ private fun ActivityItemCard(
                 EktaTagBadge("我能报", EktaSoftGreenBg, EktaSoftGreenFg)
             }
             Spacer(Modifier.weight(1f))
+            val granted = when (registration?.status) {
+                11 -> 0.0
+                12 -> registration.grantHours
+                else -> null
+            }
             Text(
-                "+${ektaFormatNumber(item.hours)} 学时",
+                when {
+                    granted != null -> "已获 ${ektaFormatNumber(granted)} 学时"
+                    registration != null -> "${ektaFormatNumber(item.hours)} 学时"
+                    else -> "+${ektaFormatNumber(item.hours)} 学时"
+                },
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = BrandAccentText,
@@ -1094,7 +1224,10 @@ private fun ActivityItemCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (item.peopleLimit > 0) {
+            if (registration != null) {
+                Spacer(Modifier.width(8.dp))
+                EktaRegistrationBadge(registration.registrationStatus, registration.applyStatusLabel)
+            } else if (item.peopleLimit > 0) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "已报 ${item.enrollCount}/${item.peopleLimit}",
@@ -1419,48 +1552,14 @@ private fun EktaRewardsTab(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 紧凑型双栏分段切换：我的申报 / 在线申报
         item {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(EktaChipIdleBg)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                EktaRewardSubTab.entries.forEach { sub ->
-                    val active = state.rewardSubTab == sub
-                    Row(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (active) CardWhite else Color.Transparent)
-                            .liquidPress(
-                                pressedScale = 0.97f,
-                                haptic = if (active) HapticType.NONE else HapticType.TICK,
-                            ) { viewModel.selectRewardSubTab(sub) }
-                            .padding(vertical = 7.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            if (sub == EktaRewardSubTab.MY_RECORDS) Icons.Outlined.History else Icons.Outlined.AddTask,
-                            null,
-                            tint = if (active) BrandAccentText else InkGray,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            sub.label,
-                            fontSize = 13.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (active) BrandAccentText else InkMid,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            EktaSubTabBar(
+                tabs = EktaRewardSubTab.entries,
+                selected = state.rewardSubTab,
+                label = { it.label },
+                icon = { if (it == EktaRewardSubTab.MY_RECORDS) Icons.Outlined.History else Icons.Outlined.AddTask },
+                onSelect = viewModel::selectRewardSubTab,
+            )
         }
 
         if (state.rewardSubTab == EktaRewardSubTab.MY_RECORDS) {
@@ -1690,6 +1789,57 @@ private fun RewardRecordCard(rec: EktaRewardRecord) {
 // ============================================================ 公共基础组件与格式化
 
 @Composable
+private fun <T> EktaSubTabBar(
+    tabs: List<T>,
+    selected: T,
+    label: (T) -> String,
+    icon: (T) -> ImageVector,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(EktaChipIdleBg)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        tabs.forEach { sub ->
+            val active = selected == sub
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) CardWhite else Color.Transparent)
+                    .liquidPress(
+                        pressedScale = 0.97f,
+                        haptic = if (active) HapticType.NONE else HapticType.TICK,
+                    ) { onSelect(sub) }
+                    .padding(vertical = 7.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    icon(sub),
+                    null,
+                    tint = if (active) BrandAccentText else InkGray,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    label(sub),
+                    fontSize = 13.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) BrandAccentText else InkMid,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun EktaCompactSearchBar(
     value: String,
     placeholder: String,
@@ -1820,6 +1970,17 @@ private fun FilterChipPill(
             color = if (selected) BrandAccentText else InkMid,
         )
     }
+}
+
+@Composable
+internal fun EktaRegistrationBadge(status: EktaRegistrationStatus?, label: String) {
+    val (bg, fg) = when (status) {
+        EktaRegistrationStatus.PENDING, EktaRegistrationStatus.CANCEL_PENDING -> EktaSoftAmberBg to EktaSoftAmberFg
+        EktaRegistrationStatus.REJECTED, EktaRegistrationStatus.CANCEL_REJECTED -> EktaSoftRedBg to EktaSoftRedFg
+        EktaRegistrationStatus.APPROVED -> EktaSoftGreenBg to EktaSoftGreenFg
+        EktaRegistrationStatus.CANCELLED, null -> EktaChipIdleBg to InkGray
+    }
+    EktaTagBadge(label, bg, fg)
 }
 
 @Composable

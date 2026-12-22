@@ -78,7 +78,7 @@ object EktaReminderPlanner {
         val out = ArrayList<EktaReminderTrigger>()
         activities.forEach { act ->
             if (act.id in ignoredIds) return@forEach
-            if (act.applyStatus != 2 || act.status !in setOf(5, 6, 7)) return@forEach
+            if (!act.eligibleForSignReminder) return@forEach
             if (act.startTime > 0L) {
                 val preAt = act.startTime - PRE_SIGN_IN_LEAD_MS
                 if (preAt > 0L) {
@@ -164,7 +164,7 @@ object EktaReminderPlanner {
 
         for (act in activities) {
             if (act.id in ignoredIds) continue
-            if (act.applyStatus != 2 || act.status !in setOf(5, 6, 7)) continue
+            if (!act.eligibleForSignReminder) continue
             if (act.startTime <= 0L) continue
 
             val hasValidEnd = act.endTime > act.startTime

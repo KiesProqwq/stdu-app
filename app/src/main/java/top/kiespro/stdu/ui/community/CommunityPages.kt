@@ -115,7 +115,7 @@ internal fun DirectMessagesPage(model: CommunityViewModel) {
         DirectMessageCard(msg = msg, onClick = { model.markMessageRead(msg.id) })
     }
 
-    SettingsHint("定向消息由开发者后台下发，也可在提交「用户反馈」后于此查收回复；消息 ID 仅用于匿名收信，不关联学号。")
+    SettingsHint("定向消息由开发者后台下发，也可在提交「用户反馈」后于此查收回复；社区编号不关联学号。个人定向消息保留 180 天，平台公告另行管理。")
 }
 
 @Composable
@@ -175,6 +175,9 @@ internal fun GuestbookPage(model: CommunityViewModel) {
     var nickInitialized by rememberSaveable { mutableStateOf(false) }
     var content by rememberSaveable { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<GuestbookPost?>(null) }
+    var pendingReport by remember { mutableStateOf<GuestbookPost?>(null) }
+    var reportReason by remember { mutableStateOf("垃圾广告或引流") }
+    val reportReasons = remember { listOf("垃圾广告或引流", "辱骂或不雅内容", "泄露个人隐私", "其他违规内容") }
 
     LaunchedEffect(Unit) { model.loadGuestbook(reset = true) }
     LaunchedEffect(state.savedNickname) {
@@ -250,7 +253,37 @@ internal fun GuestbookPage(model: CommunityViewModel) {
         LoadingHint("正在加载留言…")
     }
 
-    if (state.guestbookLoaded && state.guestbookPosts.isEmpty() && state.guestbookError == null) {
+    val visiblePosts = state.guestbookPosts.filter { post ->
+        post.id !in state.hiddenPostIds &&
+            (post.isAdmin || post.isMine ||
+                ((post.authorKey.isBlank() || post.authorKey !in state.blockedAuthors) &&
+                    post.nickname.trim() !in state.blockedNicknames))
+    }
+    val hasModerationFilters = state.hiddenPostIds.isNotEmpty() || state.blockedAuthors.isNotEmpty() || state.blockedNicknames.isNotEmpty()
+    if (hasModerationFilters) {
+        val blockedCount = state.blockedAuthors.size + state.blockedNicknames.size
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(CardWhite)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                "已本地隐藏 ${state.hiddenPostIds.size} 条留言 / 拉黑 $blockedCount 位用户",
+                color = InkGray,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { model.clearGuestbookFilters() }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("恢复显示", fontSize = 12.sp)
+            }
+        }
+    }
+
+    if (state.guestbookLoaded && visiblePosts.isEmpty() && state.guestbookError == null) {
         EmptyStateCard(
             icon = Icons.Outlined.Forum,
             title = "还没有留言",
@@ -258,12 +291,22 @@ internal fun GuestbookPage(model: CommunityViewModel) {
         )
     }
 
-    state.guestbookPosts.forEach { post ->
+    visiblePosts.forEach { post ->
         GuestbookPostCard(
             post = post,
             onDelete = if (post.isMine) ({ pendingDelete = post }) else null,
+            onReport = if (!post.isMine && !post.isAdmin) ({
+                reportReason = reportReasons.first()
+                pendingReport = post
+            }) else null,
+            onHide = if (!post.isMine && !post.isAdmin) ({ model.hideGuestbookPost(post.id) }) else null,
+            onBlockUser = if (!post.isMine && !post.isAdmin && (post.authorKey.isNotBlank() || post.nickname.isNotBlank())) ({
+                model.blockGuestbookUser(post)
+            }) else null,
         )
     }
+
+    SettingsHint("留言经过服务器违规词与链接过滤。发现违规内容可直接点击右上角菜单举报或拉黑该用户，开发者将在 24 小时内核查处理（联系邮箱：1511936608@qq.com）。")
 
     if (state.guestbookHasMore) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -278,6 +321,47 @@ internal fun GuestbookPage(model: CommunityViewModel) {
                 Text("加载更多留言", fontSize = 13.sp)
             }
         }
+    }
+
+    pendingReport?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingReport = null },
+            title = { Text("举报不当留言") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "提交后将立即为你隐藏该留言，开发者将在 24 小时内核查处理。",
+                        color = InkGray,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                    )
+                    reportReasons.forEach { reason ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { reportReason = reason }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = reportReason == reason, onClick = { reportReason = reason })
+                            Spacer(Modifier.width(6.dp))
+                            Text(reason, color = InkDark, fontSize = 14.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingReport = null
+                    model.reportGuestbookPost(target, reportReason)
+                }) { Text("提交举报", color = DangerFg) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingReport = null }) { Text("取消") }
+            },
+            containerColor = CardWhite,
+        )
     }
 
     pendingDelete?.let { target ->
@@ -300,7 +384,14 @@ internal fun GuestbookPage(model: CommunityViewModel) {
 }
 
 @Composable
-private fun GuestbookPostCard(post: GuestbookPost, onDelete: (() -> Unit)?) {
+private fun GuestbookPostCard(
+    post: GuestbookPost,
+    onDelete: (() -> Unit)?,
+    onReport: (() -> Unit)? = null,
+    onHide: (() -> Unit)? = null,
+    onBlockUser: (() -> Unit)? = null,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -335,7 +426,7 @@ private fun GuestbookPostCard(post: GuestbookPost, onDelete: (() -> Unit)?) {
                 ) {
                     Text(post.nickname, color = InkDark, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (post.isAdmin) {
-                        PillBadge("官方", BrandGreenSoft, BrandAccentText)
+                        PillBadge("应用管理员", BrandGreenSoft, BrandAccentText)
                     }
                     if (post.isPinned) {
                         PillBadge("置顶", Color(0x1AD97706), Color(0xFFB45309))
@@ -349,6 +440,32 @@ private fun GuestbookPostCard(post: GuestbookPost, onDelete: (() -> Unit)?) {
             if (onDelete != null) {
                 TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                     Text("删除", color = DangerFg, fontSize = 12.sp)
+                }
+            } else if (onReport != null || onHide != null) {
+                Box {
+                    IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "举报或屏蔽", tint = InkGray, modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        if (onReport != null) {
+                            DropdownMenuItem(
+                                text = { Text("举报这条留言", color = DangerFg) },
+                                onClick = { menuExpanded = false; onReport() },
+                            )
+                        }
+                        if (onHide != null) {
+                            DropdownMenuItem(
+                                text = { Text("隐藏这条留言") },
+                                onClick = { menuExpanded = false; onHide() },
+                            )
+                        }
+                        if (onBlockUser != null) {
+                            DropdownMenuItem(
+                                text = { Text("拉黑该用户", color = DangerFg) },
+                                onClick = { menuExpanded = false; onBlockUser() },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -426,7 +543,7 @@ internal fun FeedbackPage(model: CommunityViewModel, defaultCampusId: String, ux
             supportingText = {
                 Text(
                     if (uxOptIn) "${content.length} / 1000（已开启改进计划，将附带版本号与机型，不含学号密码）"
-                    else "${content.length} / 1000（未开启改进计划，仅附带版本号，不收集机型与系统信息）",
+                    else "${content.length} / 1000（未开启改进计划，附带社区编号、校区和版本号，不附带机型与系统信息）",
                     color = InkGray,
                     fontSize = 11.sp,
                 )
@@ -442,6 +559,7 @@ internal fun FeedbackPage(model: CommunityViewModel, defaultCampusId: String, ux
             placeholder = { Text("QQ / 微信 / 邮箱，不填也可直接提交", fontSize = 12.sp, color = InkGray) },
             shape = RoundedCornerShape(12.dp),
         )
+        Text("请将联系方式单独填在这里。反馈关闭满 30 天清除本栏，满 180 天删除反馈及回复。", color = InkGray, fontSize = 12.sp)
         Button(
             onClick = {
                 model.submitFeedback(campus, category, content, contact) {

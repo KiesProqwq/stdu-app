@@ -6,6 +6,7 @@ import androidx.work.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import top.kiespro.stdu.data.academic.CourseChangeStore
 import top.kiespro.stdu.data.academic.CourseNoteStore
+import top.kiespro.stdu.data.academic.ExamCache
 import top.kiespro.stdu.data.academic.GradesCache
 import top.kiespro.stdu.data.academic.ScheduleCache
 import top.kiespro.stdu.data.academic.ScheduleRepository
@@ -28,6 +29,7 @@ class AppContainer(context: Context) {
     val settings by lazy { SettingsStore(appContext) }
     val cache by lazy { ScheduleCache(appContext) }
     val gradesCache by lazy { GradesCache(appContext) }
+    val examCache by lazy { ExamCache(appContext.filesDir) }
     val libraryStatsCache by lazy { LibraryStatsCache(appContext) }
     val campusCardStore by lazy { CampusCardStore(appContext) }
     val outingStore by lazy { OutingStore(appContext) }

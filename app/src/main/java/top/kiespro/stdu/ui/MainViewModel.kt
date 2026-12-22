@@ -270,6 +270,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(settings = settings, welcomeError = null) }
     }
 
+    fun acceptLegal() = viewModelScope.launch {
+        container.settings.setLegalAccepted(true)
+        val settings = container.settings.first()
+        _state.update { it.copy(settings = settings) }
+    }
+
+    fun clearSavedPassword() = viewModelScope.launch {
+        sessionPassword = ""
+        container.settings.clearSavedPassword()
+        val settings = container.settings.first()
+        _state.update { it.copy(settings = settings) }
+    }
+
     fun termStartOf(s: AppSettings, term: TermSpec): LocalDate =
         s.termStartFor(term)
 
@@ -463,6 +476,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 container.cache.clear()
                 container.gradesCache.clear()
+                container.examCache.clear()
                 container.libraryStatsCache.clear()
                 container.changes.clear()
                 container.campusCardStore.clearCache()

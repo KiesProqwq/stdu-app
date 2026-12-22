@@ -213,7 +213,8 @@ internal fun AboutPage(
         )
         SettingsItem("开源许可", Icons.Outlined.Description, onClick = openLicenses)
     }
-    SettingsHint("课表数据来自石家庄铁道大学新版正方教务系统。教务凭据仅保存在本机，课表同步直连学校；校园服务模块预留后续适配。")
+    SettingsHint("铁大通由 KiesPro 独立开发，非学校官方应用。联系邮箱 1511936608@qq.com")
+    LegalLinks()
 }
 
 /**

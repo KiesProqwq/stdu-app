@@ -106,7 +106,55 @@ function client_ip(): string
 
 function valid_user_id(string $uid): bool
 {
-    return (bool)preg_match('/^[a-zA-Z0-9_-]{8,64}$/', $uid);
+    return strcasecmp($uid, 'admin_official') !== 0 && (bool)preg_match('/^[a-zA-Z0-9_-]{8,64}$/D', $uid);
+}
+
+/** Opaque per-author key for client-side user blocking without exposing raw user_id. */
+function guestbook_author_key(string $userId): string
+{
+    $cfg = app_config();
+    $secret = (string)($cfg['author_hmac_key'] ?? $cfg['admin_token'] ?? 'stdu-guestbook');
+    return substr(hash_hmac('sha256', 'guestbook-author-v1:' . $userId, $secret), 0, 16);
+}
+
+const PLATFORM_PATTERNS = [
+    'ios' => '^stdu_ios_[0-9a-f]{32}$',
+    'android' => '^stdu_[0-9a-f]{12}$',
+];
+
+function client_platform(mixed $value): string
+{
+    return is_string($value) && isset(PLATFORM_PATTERNS[$value]) ? $value : 'unknown';
+}
+
+function platform_from_id(string $uid): string
+{
+    foreach (PLATFORM_PATTERNS as $platform => $pattern) {
+        if (preg_match('/' . $pattern . '/D', $uid)) {
+            return $platform;
+        }
+    }
+    return 'unknown';
+}
+
+// For historical rows whose owner has been cleared. Only pass a fixed SQL column name.
+function platform_from_id_sql(string $column): string
+{
+    $sql = 'CASE';
+    foreach (PLATFORM_PATTERNS as $platform => $pattern) {
+        $sql .= " WHEN $column COLLATE utf8mb4_bin REGEXP '$pattern' THEN '$platform'";
+    }
+    return $sql . " ELSE 'unknown' END";
+}
+
+function request_platform(array $body = []): string
+{
+    $query = client_platform($_GET['platform'] ?? null);
+    $posted = client_platform($body['platform'] ?? null);
+    if ($query !== 'unknown' && $posted !== 'unknown' && $posted !== $query) {
+        error_log('[stdu-api] conflicting platform in request body and URL');
+    }
+    return $posted !== 'unknown' ? $posted : $query;
 }
 
 function clip_text(string $text, int $maxChars): string
@@ -157,64 +205,53 @@ function ensure_user(
     ?string $nickname = null,
     string $campus = '',
     ?bool $uxOptIn = null,
-    string $uxSettings = ''
+    string $uxSettings = '',
+    string $platform = 'unknown'
 ): array {
     $now = now_str();
     $ver = clip_text($appVersion, 32);
-    $dev = clip_text($deviceModel, 64);
+    $dev = $uxOptIn === true ? clip_text($deviceModel, 64) : '';
     $nick = $nickname !== null ? clip_text($nickname, 32) : '';
     $normCampus = normalize_campus($campus);
     $insertCampus = $normCampus !== '' ? $normCampus : 'longshan';
     $optVal = $uxOptIn === true ? 1 : 0;
     $settingsText = $uxOptIn === true ? clip_text($uxSettings, 160) : '';
 
-    if ($uxOptIn === false) {
-        // User declined or turned off UX improvement plan: keep anonymous count, campus & app_version; clear device/settings.
-        $stmt = $pdo->prepare(
-            'INSERT INTO app_users (user_id, nickname, app_version, device_model, campus, ux_opt_in, ux_settings, first_seen_at, last_seen_at)
-             VALUES (?, ?, ?, "", ?, 0, "", ?, ?)
-             ON DUPLICATE KEY UPDATE
-               last_seen_at = VALUES(last_seen_at),
-               app_version = IF(VALUES(app_version) <> "", VALUES(app_version), app_version),
-               device_model = "",
-               ux_opt_in = 0,
-               ux_settings = "",
-               nickname = IF(VALUES(nickname) <> "", VALUES(nickname), nickname),
-               campus = IF(? <> "", ?, campus)'
-        );
-        $stmt->execute([$userId, $nick, $ver, $insertCampus, $now, $now, $normCampus, $normCampus]);
-    } elseif ($uxOptIn === true) {
-        $stmt = $pdo->prepare(
-            'INSERT INTO app_users (user_id, nickname, app_version, device_model, campus, ux_opt_in, ux_settings, first_seen_at, last_seen_at)
-             VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-               last_seen_at = VALUES(last_seen_at),
-               app_version = IF(VALUES(app_version) <> "", VALUES(app_version), app_version),
-               device_model = IF(VALUES(device_model) <> "", VALUES(device_model), device_model),
-               ux_opt_in = 1,
-               ux_settings = IF(VALUES(ux_settings) <> "", VALUES(ux_settings), ux_settings),
-               nickname = IF(VALUES(nickname) <> "", VALUES(nickname), nickname),
-               campus = IF(? <> "", ?, campus)'
-        );
-        $stmt->execute([$userId, $nick, $ver, $dev, $insertCampus, $settingsText, $now, $now, $normCampus, $normCampus]);
-    } else {
-        $stmt = $pdo->prepare(
-            'INSERT INTO app_users (user_id, nickname, app_version, device_model, campus, ux_opt_in, ux_settings, first_seen_at, last_seen_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-               last_seen_at = VALUES(last_seen_at),
-               app_version = IF(VALUES(app_version) <> "", VALUES(app_version), app_version),
-               device_model = IF(VALUES(device_model) <> "", VALUES(device_model), device_model),
-               nickname = IF(VALUES(nickname) <> "", VALUES(nickname), nickname),
-               campus = IF(? <> "", ?, campus)'
-        );
-        $stmt->execute([$userId, $nick, $ver, $dev, $insertCampus, $optVal, $settingsText, $now, $now, $normCampus, $normCampus]);
-    }
+    $declared = client_platform($platform);
+    $inferred = platform_from_id($userId);
+    $candidate = $inferred !== 'unknown' ? $inferred : $declared;
+    // Preserve the first known platform atomically, even on concurrent first requests.
+    $uxUpdate = match ($uxOptIn) {
+        false => ', ux_opt_in = 0, device_model = "", ux_settings = ""',
+        true => ', ux_opt_in = 1,
+                 device_model = IF(VALUES(device_model) <> "", VALUES(device_model), device_model),
+                 ux_settings = IF(VALUES(ux_settings) <> "", VALUES(ux_settings), ux_settings)',
+        null => '',
+    };
+    $stmt = $pdo->prepare(
+        'INSERT INTO app_users (user_id, nickname, app_version, device_model, campus, platform, ux_opt_in, ux_settings, first_seen_at, last_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           last_seen_at = VALUES(last_seen_at),
+           platform = IF(platform IN ("ios", "android"), platform, VALUES(platform)),
+           app_version = IF(VALUES(app_version) <> "", VALUES(app_version), app_version),
+           nickname = IF(VALUES(nickname) <> "", VALUES(nickname), nickname),
+           campus = IF(? <> "", VALUES(campus), campus)' . $uxUpdate
+    );
+    $stmt->execute([$userId, $nick, $ver, $dev, $insertCampus, $candidate,
+        $optVal, $settingsText, $now, $now, $normCampus]);
 
-    $q = $pdo->prepare('SELECT user_id, nickname, campus, ux_opt_in, is_banned, ban_reason FROM app_users WHERE user_id = ?');
+    $q = $pdo->prepare('SELECT user_id, platform, nickname, campus, ux_opt_in, is_banned, ban_reason FROM app_users WHERE user_id = ?');
     $q->execute([$userId]);
     $row = $q->fetch();
-    return $row ?: ['user_id' => $userId, 'nickname' => $nick, 'campus' => $insertCampus, 'ux_opt_in' => $optVal, 'is_banned' => 0, 'ban_reason' => ''];
+    if (!$row || $row['user_id'] !== $userId) {
+        json_err('用户标识不匹配');
+    }
+    $saved = client_platform($row['platform']);
+    if (($declared !== 'unknown' && $declared !== $saved) || ($inferred !== 'unknown' && $inferred !== $saved)) {
+        error_log("[stdu-api] platform conflict: saved=$saved inferred=$inferred declared=$declared");
+    }
+    return $row;
 }
 
 function require_not_banned(array $user): void
@@ -226,19 +263,21 @@ function require_not_banned(array $user): void
     }
 }
 
-function record_daily_active(PDO $pdo, string $userId, string $appVersion = '', string $campus = '', ?bool $uxOptIn = null): void
+function record_daily_active(PDO $pdo, string $userId, string $appVersion = '', string $campus = '', ?bool $uxOptIn = null, string $platform = 'unknown'): void
 {
     $normCampus = normalize_campus($campus);
     $insertCampus = $normCampus !== '' ? $normCampus : 'longshan';
     $ver = clip_text($appVersion, 32);
     $stmt = $pdo->prepare(
-        'INSERT INTO daily_active (active_date, user_id, app_version, campus, created_at)
-         VALUES (?, ?, ?, ?, ?)
+        'INSERT INTO daily_active (active_date, user_id, app_version, campus, platform, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
+           platform = IF(platform IN ("ios", "android"), platform, VALUES(platform)),
            app_version = IF(VALUES(app_version) <> "", VALUES(app_version), app_version),
            campus = IF(? <> "", ?, campus)'
     );
-    $stmt->execute([today_str(), $userId, $ver, $insertCampus, now_str(), $normCampus, $normCampus]);
+    $snapshot = $platform === 'unknown' ? platform_from_id($userId) : client_platform($platform);
+    $stmt->execute([today_str(), $userId, $ver, $insertCampus, $snapshot, now_str(), $normCampus, $normCampus]);
 }
 
 /**
@@ -247,10 +286,8 @@ function record_daily_active(PDO $pdo, string $userId, string $appVersion = '', 
  */
 function merge_legacy_user(PDO $pdo, string $legacyId, string $newId): bool
 {
-    if ($legacyId === '' || $legacyId === $newId || $legacyId === 'admin_official') {
-        return false;
-    }
-    if (!valid_user_id($legacyId) || !valid_user_id($newId)) {
+    // Only the Android random-to-stable ID migration uses this endpoint.
+    if ($legacyId === $newId || platform_from_id($legacyId) !== 'android' || platform_from_id($newId) !== 'android') {
         return false;
     }
 
@@ -268,10 +305,19 @@ function merge_legacy_user(PDO $pdo, string $legacyId, string $newId): bool
         $qCur->execute([$newId]);
         $cur = $qCur->fetch();
 
+        $foreign = $pdo->prepare('SELECT 1 FROM daily_active WHERE user_id IN (?, ?) AND platform = "ios" LIMIT 1 FOR UPDATE');
+        $foreign->execute([$legacyId, $newId]);
+        if ($old['user_id'] !== $legacyId || $old['platform'] === 'ios'
+            || ($cur && ($cur['user_id'] !== $newId || $cur['platform'] === 'ios')) || $foreign->fetchColumn()) {
+            $pdo->rollBack();
+            error_log('[stdu-api] blocked incompatible legacy merge');
+            return false;
+        }
+
         if (!$cur) {
             $ins = $pdo->prepare(
-                'INSERT INTO app_users (user_id, nickname, app_version, device_model, campus, ux_opt_in, ux_settings, admin_note, is_pinned, is_banned, ban_reason, first_seen_at, last_seen_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO app_users (user_id, platform, nickname, app_version, device_model, campus, ux_opt_in, ux_settings, admin_note, is_pinned, is_banned, ban_reason, first_seen_at, last_seen_at)
+                 VALUES (?, "android", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $ins->execute([
                 $newId,
@@ -302,15 +348,16 @@ function merge_legacy_user(PDO $pdo, string $legacyId, string $newId): bool
             $banReason = trim((string)$cur['ban_reason']) !== '' ? (string)$cur['ban_reason'] : (string)$old['ban_reason'];
             $upd = $pdo->prepare(
                 'UPDATE app_users
-                 SET nickname = ?, admin_note = ?, is_pinned = ?, is_banned = ?, ban_reason = ?, first_seen_at = ?, last_seen_at = ?
+                 SET platform = "android", nickname = ?, admin_note = ?, is_pinned = ?, is_banned = ?, ban_reason = ?, first_seen_at = ?, last_seen_at = ?
                  WHERE user_id = ?'
             );
             $upd->execute([$nick, $note, $pinned, $banned, $banReason, $firstSeen, $lastSeen, $newId]);
         }
 
         $pdo->prepare(
-            'INSERT IGNORE INTO daily_active (active_date, user_id, app_version, campus, created_at)
-             SELECT active_date, ?, app_version, campus, created_at FROM daily_active WHERE user_id = ?'
+            'INSERT INTO daily_active (active_date, user_id, app_version, campus, platform, created_at)
+             SELECT active_date, ?, app_version, campus, "android", created_at FROM daily_active WHERE user_id = ?
+             ON DUPLICATE KEY UPDATE platform = "android"'
         )->execute([$newId, $legacyId]);
         $pdo->prepare('DELETE FROM daily_active WHERE user_id = ?')->execute([$legacyId]);
 
@@ -335,7 +382,7 @@ function merge_legacy_user(PDO $pdo, string $legacyId, string $newId): bool
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        error_log('[stdu-api] legacy merge failed: ' . $e->getMessage());
+        error_log('[stdu-api] legacy merge failed: ' . $e->getCode());
         return false;
     }
 }
@@ -390,15 +437,29 @@ function check_rate_limit(PDO $pdo, string $bucketKey, int $cooldownSec, int $ma
     return null;
 }
 
-function unread_message_count(PDO $pdo, string $userId): int
+// The same switch gates delivery, read receipts and the admin send form.
+function platform_broadcasts_enabled(): bool
+{
+    return !is_file(__DIR__ . '/.pause-platform-broadcasts');
+}
+
+function message_platform(string $platform): string
+{
+    return platform_broadcasts_enabled() && client_platform($platform) !== 'unknown' ? $platform : 'all';
+}
+
+const VISIBLE_BROADCAST = "(m.target_user_id IS NULL AND (m.target_platform = 'all' OR m.target_platform = ?))";
+const VISIBLE_MESSAGE = '(m.target_user_id = BINARY ? OR ' . VISIBLE_BROADCAST . ')';
+const UNREAD_MESSAGE = VISIBLE_MESSAGE . ' AND IF(m.target_user_id IS NULL, r.message_id IS NULL, m.is_read = 0)';
+
+function unread_message_count(PDO $pdo, string $userId, string $platform = 'all'): int
 {
     $stmt = $pdo->prepare(
         'SELECT COUNT(*) FROM direct_messages m
          LEFT JOIN message_reads r ON r.message_id = m.id AND r.user_id = ?
-         WHERE (m.target_user_id = ? AND m.is_read = 0)
-            OR (m.target_user_id IS NULL AND r.message_id IS NULL)'
+         WHERE ' . UNREAD_MESSAGE
     );
-    $stmt->execute([$userId, $userId]);
+    $stmt->execute([$userId, $userId, $platform]);
     return (int)$stmt->fetchColumn();
 }
 
@@ -429,13 +490,68 @@ function default_blocked_words(): array
         '赌博', '网赌', '博彩', '六合彩', '时时彩', '澳门赌场', '线上赌场', '威尼斯人', '葡京娱乐',
         '刷单兼职', '日赚千元', '高薪日结', '裸贷', '套现', '办假证', '代考', '替考', '枪手代写',
         '冰毒', '海洛因', '大麻', '摇头丸', '吸毒', '贩毒', '枪支买卖', '迷药', '催情药',
+        // 校园霸凌、挂人与人肉搜索
+        '挂人', '人肉搜索', '求人肉', '人肉他', '人肉她', '社工库', '盒武器',
+        '开户籍', '查户籍', '查开房', '查身份证', '卖个人信息', '爆手机号', '爆微信号', '爆qq号',
+        '爆身份证', '爆住址', '爆家庭住址', '爆黑料', '发黑料', '曝光隐私', '泄露隐私', '造黄谣',
+        '网暴', '网络暴力', '公开处刑', '校园霸凌', '活该被孤立', '活该被欺负',
+        '孤立他', '孤立她', '一起孤立', '全班孤立', '全宿舍孤立', '滚出学校', '滚出宿舍', '滚出班级', '滚出铁大', '赶紧退学',
+        '打死你', '弄死你', '砍死你', '捅死你', '整死你', '搞死你', '干死你', '揍死你', '打残你', '打断腿',
+        '堵校门', '校门口堵', '放学别走', '放学堵', '下课堵', '找人打你', '叫人打你', '群殴',
+        '去跳楼', '跳楼吧', '割腕吧', '去自杀', '自杀吧', '不如去死', '赶紧去死', '早点去死', '怎么不去死', '自我了断',
+        '死变态', '死肥猪', '死胖子', '绿茶婊', '心机婊', '骚货',
+        // 校园贷、代课代写与兼职诈骗
+        '校园贷', '学生贷', '无抵押贷款', '无征信贷款', '黑户贷款', '秒批贷款', '秒放款',
+        '低息放款', '私人借贷', '私人放款', '高利贷', '套路贷', '培训贷', '美容贷', '凭学生证借钱', '学生证贷款', '急用钱找我',
+        '替课', '代上课', '替上课', '代点名', '替点名', '代签到', '替签到', '代签退', '替签退', '代打卡', '替打卡',
+        '替跑', '代体测', '替体测', '代刷步数', '代刷课', '代刷网课', '网课代刷', '有偿刷课', '收费刷课',
+        '帮刷网课', '代看网课', '代刷学时', '代刷二课', '代抢课', '有偿抢课',
+        '代做作业', '代做毕设', '代做课设', '代做课程设计', '代做实验', '代做代码', '代做ppt',
+        '代画图', '代画cad', '有偿代做', '接代做', '求代做',
+        '论文代发', '代发论文', '四六级包过', '四六级答案', '考研助考', '考前答案', '卖答案', '作弊器材',
+        '假病假条', '假病历', '假诊断证明', '假学生证', '假公章', '刻假章',
+        '刷单', '刷単', '垫付返现', '刷流水', '跑分兼职', '银行卡跑分', '手机口', '架设goip', '买卖两卡',
+        '租微信', '收微信号', '租qq', '租支付宝', '租银行卡', '收银行卡', '收手机卡', '收电话卡', '高价收卡',
+        '日赚百元', '日赚几百', '轻松日赚', '一单一结', '在家日结', '零门槛高薪', '无押金日结', '学生可做日结',
+        '高薪招聘兼职', '招打字员', '打字员兼职', '招点赞员', '点赞赚钱', '看视频赚钱', '动动手指赚钱',
+        '免费领皮肤', '免费领点券', '稳赚不赔', '杀猪盘', '带单老师',
+        // 谐音、拼音缩写与变体词
+        '操尼玛', '曹尼玛', '曹你妈', '草拟吗', '草泥妈', '艹你妈', '艹你娘', '艹你大爷', '艹泥马', '肏你娘',
+        '操你全家', '草你全家', '日你全家', '干你全家', '操你大爷', '草你大爷', '操你祖宗', '去你妈的', '滚你妈的', '去尼玛',
+        '妈屄', '你麻痹', '你妈比', '你马痹', '妈了个巴子', '妈卖批', '麻卖批', '妈买批',
+        '你妈炸了', '你妈没了', '你妈飞了', '你马死了', '尼玛死了', '死妈', '司马玩意', '司马东西', '司马货', '全家暴毙', '出门被车撞',
+        '傻比', '傻币', '傻批', '傻吊', '傻叉', '沙逼', '沙币', '沙叉', '煞逼', '煞比', '傻缺', '二逼', '傻b', '煞b',
+        '脑瘫', '低能儿', '畜牲', '狗东西', '狗日的', '狗娘养的', '杂碎', '贱种', '滚犊子',
+        '福利姬', '黄色网站', '黄色直播', '菠菜网', '菠菜平台', '棋牌上下分', '上下分客服', '回血上岸', '带人回血',
+        'cnmb', 'rnm', 'gnm', 'qnm', 'qnmd', 'gnmd', 'ctmd', 'wcnm', 'nmlgb', 'wqnmlgb', 'wdnmd', 'mmp', 'smwy', 'sabi', 'shabi',
+        'caonima', 'nimabi', 'nimasile', 'qunima', 'tamade', 'gundan', 'naocan', 'zhizhang', 'biaozi',
+        'fucking', 'fucker', 'motherfucker', 'bullshit', 'asshole', 'bastard', 'dickhead', 'fck', 'fuk', 'btch',
+    ];
+}
+
+/**
+ * Context-aware blocked patterns for terms with common benign campus compounds.
+ *
+ * @return list<string>
+ */
+function default_blocked_patterns(): array
+{
+    return [
+        // 开盒（排除“打开盒子/盒饭/盒装/开盒测评”等日常用法）
+        '/(?<![打拆撕揭掀])开盒(?!子|饭|装|盖|测评)/u',
+        // 代课（排除“代课老师/教师”）
+        '/代课(?!老师|教师)/u',
+        // 代写（排除“现代/当代/古代/近代写作”）
+        '/(?<![现当古近])代写/u',
+        // 校园代跑（排除“代跑腿”）
+        '/代跑(?!腿)/u',
     ];
 }
 
 function to_halfwidth_ascii(string $text): string
 {
-    // Strip zero-width characters commonly used to bypass filters.
-    $clean = preg_replace('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{FEFF}]/u', '', $text) ?? $text;
+    // Strip zero-width and invisible formatting characters commonly used to bypass filters.
+    $clean = preg_replace('/[\x{00AD}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{FEFF}]/u', '', $text) ?? $text;
     // Convert full-width ASCII (U+FF01..U+FF5E) and full-width space (U+3000).
     $clean = str_replace("\u{3000}", ' ', $clean);
     return preg_replace_callback('/[\x{FF01}-\x{FF5E}]/u', static function (array $m): string {
@@ -492,10 +608,21 @@ function check_guestbook_content(PDO $pdo, string $nickname, string $content): ?
         // Ignore if blocked_words table is not yet migrated.
     }
 
-    $combined = $nickname . "\n" . $content;
-    $normLower = mb_strtolower(to_halfwidth_ascii($combined), 'UTF-8');
-    // Collapse whitespace and common obfuscation separators for multi-character Chinese matching.
-    $collapsed = preg_replace('/[\s\*\#\@\_\-\.\,\!\?\~\·\•\|\/\\\`\'\"]+/u', '', $normLower) ?? $normLower;
+    $fields = [];
+    foreach ([$nickname, $content] as $rawField) {
+        $normLower = mb_strtolower(to_halfwidth_ascii($rawField), 'UTF-8');
+        // Collapse whitespace, punctuation and symbols for obfuscation-resistant matching.
+        $collapsed = preg_replace('/[\s\p{P}\p{S}]+/u', '', $normLower) ?? $normLower;
+        $fields[] = [$normLower, $collapsed];
+    }
+
+    foreach (default_blocked_patterns() as $pattern) {
+        foreach ($fields as [, $collapsed]) {
+            if ($collapsed !== '' && preg_match($pattern, $collapsed) === 1) {
+                return '留言包含不雅或违禁词汇，请文明发言';
+            }
+        }
+    }
 
     foreach ($words as $rawWord) {
         $w = mb_strtolower(to_halfwidth_ascii(trim($rawWord)), 'UTF-8');
@@ -503,13 +630,33 @@ function check_guestbook_content(PDO $pdo, string $nickname, string $content): ?
             continue;
         }
         if (preg_match('/^[a-z0-9]+$/', $w)) {
-            if (preg_match('/(?<![a-z])' . preg_quote($w, '/') . '(?![a-z])/i', $normLower)) {
-                return '留言包含不雅或违禁词汇，请文明发言';
+            $sep = strlen($w) >= 3 ? '[\s\p{P}\p{S}]*' : '[\p{P}\p{S}]*';
+            $pattern = '/(?<![a-z])' . implode($sep, str_split($w)) . '(?![a-z])/iu';
+            foreach ($fields as [$normLower]) {
+                if ($normLower !== '' && preg_match($pattern, $normLower) === 1) {
+                    return '留言包含不雅或违禁词汇，请文明发言';
+                }
             }
         } else {
-            $wCollapsed = preg_replace('/[\s\*\#\@\_\-\.\,\!\?\~\·\•\|\/\\\`\'\"]+/u', '', $w) ?? $w;
-            if ($wCollapsed !== '' && mb_strpos($collapsed, $wCollapsed, 0, 'UTF-8') !== false) {
-                return '留言包含不雅或违禁词汇，请文明发言';
+            $wCollapsed = preg_replace('/[\s\p{P}\p{S}]+/u', '', $w) ?? $w;
+            if ($wCollapsed === '') {
+                continue;
+            }
+            $startsAscii = preg_match('/^[a-z]/', $wCollapsed) === 1;
+            $endsAscii = preg_match('/[a-z]$/', $wCollapsed) === 1;
+            if ($startsAscii || $endsAscii) {
+                $pattern = '/' . ($startsAscii ? '(?<![a-z])' : '') . preg_quote($wCollapsed, '/') . ($endsAscii ? '(?![a-z])' : '') . '/iu';
+                foreach ($fields as [, $collapsed]) {
+                    if ($collapsed !== '' && preg_match($pattern, $collapsed) === 1) {
+                        return '留言包含不雅或违禁词汇，请文明发言';
+                    }
+                }
+            } else {
+                foreach ($fields as [, $collapsed]) {
+                    if ($collapsed !== '' && mb_strpos($collapsed, $wCollapsed, 0, 'UTF-8') !== false) {
+                        return '留言包含不雅或违禁词汇，请文明发言';
+                    }
+                }
             }
         }
     }
