@@ -630,6 +630,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.setPredictiveBack(value)
     }
 
+    fun setCompactMiscLayout(value: Boolean) = viewModelScope.launch {
+        container.settings.setCompactMiscLayout(value)
+    }
+
+    fun setMiscSectionOrder(sections: List<top.kiespro.stdu.data.model.MiscEntrySection>) = viewModelScope.launch {
+        container.settings.setMiscSectionOrder(top.kiespro.stdu.data.model.MiscLayoutPolicy.encodeSectionOrder(sections))
+    }
+
+    fun setMiscEntryOrder(entriesBySection: Map<top.kiespro.stdu.data.model.MiscEntrySection, List<top.kiespro.stdu.data.model.MiscEntryId>>) =
+        viewModelScope.launch {
+            container.settings.setMiscEntryOrder(top.kiespro.stdu.data.model.MiscLayoutPolicy.encodeEntryOrder(entriesBySection))
+        }
+
+    fun setMiscEntryVisible(
+        entry: top.kiespro.stdu.data.model.MiscEntryId,
+        visible: Boolean,
+        campusId: String,
+    ) = viewModelScope.launch {
+        container.settings.setMiscEntryVisible(entry, visible, campusId)
+    }
+
+    fun resetMiscLayout() = viewModelScope.launch {
+        container.settings.resetMiscLayout()
+    }
+
     fun setThemeMode(mode: top.kiespro.stdu.ui.theme.ThemeMode) {
         // 先落内存偏好，界面立即切换；随后写入设置供冷启动读取。
         top.kiespro.stdu.ui.theme.ThemePreference.mode = mode

@@ -47,6 +47,7 @@ import top.kiespro.stdu.ui.theme.*
 
 internal val DangerBg: Color get() = if (IsDark) Color(0x33C0392B) else Color(0xFFFFF1F0)
 internal val DangerFg: Color get() = if (IsDark) Color(0xFFFF9B95) else Color(0xFFD64541)
+private val LocalSettingsCompact = compositionLocalOf { false }
 
 @Composable
 fun SettingsTheme(content: @Composable () -> Unit) {
@@ -63,27 +64,60 @@ fun SettingsTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SettingsPage(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsPage(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    compact: Boolean = false,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val haptics = rememberAppHaptics()
-    Column(Modifier.fillMaxSize().background(appBackground()).statusBarsPadding().imePadding()
-        .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(onClick = { haptics.tap(); onBack() }) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = InkDark, modifier = Modifier.size(24.dp))
+    CompositionLocalProvider(LocalSettingsCompact provides compact) {
+        Column(
+            Modifier.fillMaxSize().background(appBackground()).statusBarsPadding().imePadding()
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 116.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 16.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = if (compact) 42.dp else 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) IconButton(onClick = { haptics.tap(); onBack() }) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = InkDark, modifier = Modifier.size(24.dp))
+                }
+                Text(
+                    title,
+                    color = InkDark,
+                    fontSize = if (onBack == null) 28.sp else 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                trailing?.invoke(this)
             }
-            Text(title, color = InkDark, fontSize = if (onBack == null) 28.sp else 22.sp, fontWeight = FontWeight.Bold)
+            content()
         }
-        content()
     }
 }
 
 @Composable
 fun SettingsSection(title: String? = null, danger: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val compact = LocalSettingsCompact.current
     Column {
-        if (title != null) Text(title, color = InkGray, fontSize = 13.sp,
-            modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (danger) DangerBg else CardWhite), content = content)
+        if (title != null) Text(
+            title,
+            color = InkGray,
+            fontSize = if (compact) 12.sp else 13.sp,
+            modifier = Modifier.padding(
+                start = 4.dp,
+                top = if (compact) 0.dp else 4.dp,
+                bottom = if (compact) 4.dp else 8.dp,
+            ),
+        )
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 14.dp else 16.dp))
+                .background(if (danger) DangerBg else CardWhite),
+            content = content,
+        )
     }
 }
 
@@ -91,6 +125,7 @@ fun SettingsSection(title: String? = null, danger: Boolean = false, content: @Co
 fun SettingsItem(title: String, icon: ImageVector, subtitle: String? = null, value: String? = null,
     enabled: Boolean = true, danger: Boolean = false, divider: Boolean = false,
     valueColor: Color = InkGray, iconTint: Color = BrandIcon, onClick: () -> Unit) {
+    val compact = LocalSettingsCompact.current
     val maxValueWidth = if (subtitle.isNullOrBlank()) 136.dp else 108.dp
     SettingsRow(title, icon, subtitle, enabled, danger, onClick, iconTint = iconTint) {
         Row(
@@ -108,7 +143,12 @@ fun SettingsItem(title: String, icon: ImageVector, subtitle: String? = null, val
                     modifier = Modifier.widthIn(max = maxValueWidth),
                 )
             }
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = if (danger) DangerFg else InkGray, modifier = Modifier.size(20.dp))
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                null,
+                tint = if (danger) DangerFg else InkGray,
+                modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+            )
         }
     }
     if (divider) SettingsDivider()
@@ -152,6 +192,13 @@ private fun SettingsRow(title: String, icon: ImageVector, subtitle: String?, ena
     onClick: () -> Unit, subtitleColor: Color = InkGray, iconTint: Color = BrandIcon,
     haptic: HapticType = if (danger) HapticType.REJECT else HapticType.TAP,
     trailing: @Composable RowScope.() -> Unit) {
+    val compact = LocalSettingsCompact.current
+    val shownSubtitle = subtitle?.takeIf { it.isNotBlank() }
+    val minHeight = when {
+        shownSubtitle != null -> if (compact) 60.dp else 72.dp
+        compact -> 48.dp
+        else -> 56.dp
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -162,22 +209,30 @@ private fun SettingsRow(title: String, icon: ImageVector, subtitle: String?, ena
                 haptic = haptic,
                 onClick = onClick,
             )
-            .heightIn(min = if (subtitle == null) 56.dp else 72.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = minHeight)
+            .padding(horizontal = if (compact) 14.dp else 16.dp, vertical = if (compact) 6.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(icon, null, tint = (if (danger) DangerFg else iconTint).copy(alpha = if (enabled) 1f else .4f), modifier = Modifier.size(24.dp))
+        Icon(
+            icon,
+            null,
+            tint = (if (danger) DangerFg else iconTint).copy(alpha = if (enabled) 1f else .4f),
+            modifier = Modifier.size(if (compact) 22.dp else 24.dp),
+        )
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (danger) DangerFg else InkDark)
-            if (!subtitle.isNullOrBlank()) Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = subtitleColor, modifier = Modifier.padding(top = 3.dp))
+            if (shownSubtitle != null) Text(shownSubtitle, fontSize = 12.sp, lineHeight = 17.sp, color = subtitleColor, modifier = Modifier.padding(top = 3.dp))
         }
         trailing()
     }
 }
 
 @Composable
-internal fun SettingsDivider() { HorizontalDivider(Modifier.padding(start = 52.dp), thickness = .5.dp, color = Hairline) }
+internal fun SettingsDivider() {
+    val compact = LocalSettingsCompact.current
+    HorizontalDivider(Modifier.padding(start = if (compact) 48.dp else 52.dp), thickness = .5.dp, color = Hairline)
+}
 
 @Composable
 internal fun SettingsValue(label: String, value: String, valueColor: Color = InkGray) {

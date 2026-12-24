@@ -60,6 +60,14 @@ data class AppSettings(
     val showGreetingName: Boolean = false,
     /** 首页问候自定义称呼（留空时，若开启显示称呼则默认使用教务姓名或“同学”） */
     val greetingName: String = "",
+    /** 杂项页精简紧凑布局：隐藏各项描述文字并收紧间距（默认关） */
+    val compactMiscLayout: Boolean = false,
+    /** 杂项页大分类顺序（分类 ID 列表；空列表表示默认顺序） */
+    val miscSectionOrder: List<String> = emptyList(),
+    /** 杂项页小分类顺序（入口 ID 列表，仅影响各分类内部排序；空列表表示默认顺序） */
+    val miscEntryOrder: List<String> = emptyList(),
+    /** 杂项页显隐覆写（入口 ID → 是否显示；未覆写时按当前校区默认规则） */
+    val miscVisibilityOverrides: Map<String, Boolean> = emptyMap(),
     /** 本地隐藏的课程（stableKey 集合，仅影响显示，不影响同步数据） */
     val hiddenCourses: Set<String> = emptySet(),
     /** 桌面 Widget 课程显示简称（课名→简称） */
@@ -168,6 +176,7 @@ private val json = Json { ignoreUnknownKeys = true }
 
 private val HIDDEN_SERIALIZER = ListSerializer(String.serializer())
 private val strMapSerializer = MapSerializer(String.serializer(), String.serializer())
+private val boolMapSerializer = MapSerializer(String.serializer(), Boolean.serializer())
 private val metaMapSerializer = MapSerializer(String.serializer(), CourseMeta.serializer())
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "timetable_settings")
@@ -204,6 +213,10 @@ class SettingsStore(private val context: Context) {
         val courseLiveIslandEnabled = booleanPreferencesKey("course_live_island_enabled")
         val showGreetingName = booleanPreferencesKey("show_greeting_name")
         val greetingName = stringPreferencesKey("greeting_name")
+        val compactMiscLayout = booleanPreferencesKey("compact_misc_layout")
+        val miscSectionOrder = stringPreferencesKey("misc_section_order_json")
+        val miscEntryOrder = stringPreferencesKey("misc_entry_order_json")
+        val miscVisibilityOverrides = stringPreferencesKey("misc_visibility_overrides_json")
         val hiddenCourses = stringPreferencesKey("hidden_courses_json")
         val nameOverrides = stringPreferencesKey("name_overrides_json")
         val courseMeta = stringPreferencesKey("course_meta_json")
@@ -253,6 +266,16 @@ class SettingsStore(private val context: Context) {
             courseLiveIslandEnabled = p[Keys.courseLiveIslandEnabled] ?: true,
             showGreetingName = p[Keys.showGreetingName] ?: false,
             greetingName = p[Keys.greetingName].orEmpty(),
+            compactMiscLayout = p[Keys.compactMiscLayout] ?: false,
+            miscSectionOrder = p[Keys.miscSectionOrder]
+                ?.let { raw -> runCatching { json.decodeFromString(HIDDEN_SERIALIZER, raw) }.getOrNull() }
+                ?: emptyList(),
+            miscEntryOrder = p[Keys.miscEntryOrder]
+                ?.let { raw -> runCatching { json.decodeFromString(HIDDEN_SERIALIZER, raw) }.getOrNull() }
+                ?: emptyList(),
+            miscVisibilityOverrides = p[Keys.miscVisibilityOverrides]
+                ?.let { raw -> runCatching { json.decodeFromString(boolMapSerializer, raw) }.getOrNull() }
+                ?: emptyMap(),
             hiddenCourses = p[Keys.hiddenCourses]
                 ?.let { raw -> runCatching { json.decodeFromString(HIDDEN_SERIALIZER, raw) }.getOrNull() }
                 ?.toSet()
@@ -377,6 +400,30 @@ class SettingsStore(private val context: Context) {
     }
     suspend fun setShowGreetingName(value: Boolean) = context.dataStore.edit {
         it[Keys.showGreetingName] = value
+    }
+    suspend fun setCompactMiscLayout(value: Boolean) = context.dataStore.edit {
+        it[Keys.compactMiscLayout] = value
+    }
+    suspend fun setMiscSectionOrder(order: List<String>) = context.dataStore.edit {
+        if (order.isEmpty()) it.remove(Keys.miscSectionOrder)
+        else it[Keys.miscSectionOrder] = json.encodeToString(HIDDEN_SERIALIZER, order)
+    }
+    suspend fun setMiscEntryOrder(order: List<String>) = context.dataStore.edit {
+        if (order.isEmpty()) it.remove(Keys.miscEntryOrder)
+        else it[Keys.miscEntryOrder] = json.encodeToString(HIDDEN_SERIALIZER, order)
+    }
+    suspend fun setMiscEntryVisible(entry: MiscEntryId, visible: Boolean, campusId: String) = context.dataStore.edit { p ->
+        val current = p[Keys.miscVisibilityOverrides]
+            ?.let { raw -> runCatching { json.decodeFromString(boolMapSerializer, raw) }.getOrNull() }
+            ?: emptyMap()
+        val next = MiscLayoutPolicy.toggleVisibility(entry, visible, campusId, current)
+        if (next.isEmpty()) p.remove(Keys.miscVisibilityOverrides)
+        else p[Keys.miscVisibilityOverrides] = json.encodeToString(boolMapSerializer, next)
+    }
+    suspend fun resetMiscLayout() = context.dataStore.edit {
+        it.remove(Keys.miscSectionOrder)
+        it.remove(Keys.miscEntryOrder)
+        it.remove(Keys.miscVisibilityOverrides)
     }
     suspend fun setGreetingName(name: String, enableShowIfNonBlank: Boolean = false) = context.dataStore.edit {
         val clean = name.trim().take(20)

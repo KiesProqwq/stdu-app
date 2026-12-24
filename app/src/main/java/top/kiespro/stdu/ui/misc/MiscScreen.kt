@@ -4,21 +4,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
-import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.Casino
-import androidx.compose.material.icons.outlined.CreditCard
-import androidx.compose.material.icons.outlined.LocalActivity
-import androidx.compose.material.icons.outlined.LocalLibrary
-import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +33,8 @@ import top.kiespro.stdu.data.academic.StduAcademicClient
 import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.food.FoodWheelScope
 import top.kiespro.stdu.data.food.LongshanFoodRules
-import top.kiespro.stdu.data.model.CAMPUS_LONGSHAN
+import top.kiespro.stdu.data.model.MiscEntryId
+import top.kiespro.stdu.data.model.MiscLayoutPolicy
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.LocalOpenIdentityQr
 import top.kiespro.stdu.ui.MainViewModel
@@ -47,6 +42,8 @@ import top.kiespro.stdu.ui.card.CampusCardPanel
 import top.kiespro.stdu.ui.card.CampusCardViewModel
 import top.kiespro.stdu.ui.ekta.EktaPanel
 import top.kiespro.stdu.ui.ekta.EktaViewModel
+import top.kiespro.stdu.ui.glass.HapticType
+import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
 import top.kiespro.stdu.ui.navigation.LocalPageActive
 import top.kiespro.stdu.ui.navigation.PageStack
@@ -54,6 +51,8 @@ import top.kiespro.stdu.ui.outing.OutingPanel
 import top.kiespro.stdu.ui.outing.OutingViewModel
 import top.kiespro.stdu.ui.profile.*
 import top.kiespro.stdu.ui.scanner.QrScannerContract
+import top.kiespro.stdu.ui.theme.BrandAccentText
+import top.kiespro.stdu.ui.theme.CardWhite
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.InkMid
 import top.kiespro.stdu.ui.theme.SheetColor
@@ -67,6 +66,7 @@ internal object EktaDeepLink {
 
 internal enum class MiscPage(val title: String) {
     HOME("杂项"),
+    CUSTOMIZE("杂项入口与排序"),
     EMPTY_CLASSROOM("空教室"),
     GRADES("成绩查询"),
     EXAMS("考试查询"),
@@ -120,8 +120,11 @@ fun MiscScreen(
 
     val pageStateHolder = rememberSaveableStateHolder()
     var stack by rememberSaveable { mutableStateOf(listOf(MiscPage.HOME.name)) }
-    LaunchedEffect(preferredCampusId) {
-        if (preferredCampusId != CAMPUS_LONGSHAN && MiscPage.FOOD_WHEEL.name in stack) {
+    val foodWheelVisible = remember(mainState.settings.miscVisibilityOverrides, preferredCampusId) {
+        MiscLayoutPolicy.isVisible(MiscEntryId.FOOD_WHEEL, preferredCampusId, mainState.settings.miscVisibilityOverrides)
+    }
+    LaunchedEffect(foodWheelVisible) {
+        if (!foodWheelVisible && MiscPage.FOOD_WHEEL.name in stack) {
             stack = stack.filterNot { it == MiscPage.FOOD_WHEEL.name }.ifEmpty { listOf(MiscPage.HOME.name) }
         }
     }
@@ -144,33 +147,57 @@ fun MiscScreen(
             pageStateHolder.SaveableStateProvider(page.name) {
                 when (page) {
                     MiscPage.HOME -> {
-                        SettingsPage(page.title, onBack = null) {
-                            SettingsSection("教务与学习") {
-                                SettingsItem(
-                                    title = "空教室",
-                                    icon = Icons.Outlined.MeetingRoom,
-                                    subtitle = "直接展示${preferredCampus.shortName}当前时段全部空闲教室",
+                        val compactMisc = mainState.settings.compactMiscLayout
+                        val sectionOrder = mainState.settings.miscSectionOrder
+                        val entryOrder = mainState.settings.miscEntryOrder
+                        val visibilityOverrides = mainState.settings.miscVisibilityOverrides
+                        val openCanteenCount = remember(miscState.foodWheelAllShops) {
+                            LongshanFoodRules.countOpenShops(
+                                miscState.foodWheelAllShops,
+                                FoodWheelScope.CANTEEN_F1_F2,
+                            )
+                        }
+                        val visibleGroups = remember(sectionOrder, entryOrder, visibilityOverrides, preferredCampusId) {
+                            MiscLayoutPolicy.groupedVisibleEntries(
+                                customSectionOrder = sectionOrder,
+                                customEntryOrder = entryOrder,
+                                campusId = preferredCampusId,
+                                overrides = visibilityOverrides,
+                            )
+                        }
+                        fun desc(text: String): String? = if (compactMisc) null else text
+
+                        @Composable
+                        fun MiscEntryRow(entry: MiscEntryId, divider: Boolean) {
+                            when (entry) {
+                                MiscEntryId.EMPTY_CLASSROOM -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("直接展示${preferredCampus.shortName}当前时段全部空闲教室"),
                                     value = preferredCampus.shortName,
-                                    divider = true,
+                                    divider = divider,
                                 ) { go(MiscPage.EMPTY_CLASSROOM) }
-                                SettingsItem(
-                                    title = "成绩查询",
-                                    icon = Icons.Outlined.School,
-                                    subtitle = "正方教务各学期成绩、绩点与加权均分",
+
+                                MiscEntryId.GRADES -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("正方教务各学期成绩、绩点与加权均分"),
                                     value = if (miscState.grades.isNotEmpty()) "${miscState.grades.size} 门" else null,
-                                    divider = true,
+                                    divider = divider,
                                 ) { go(MiscPage.GRADES) }
-                                SettingsItem(
-                                    title = "考试查询",
-                                    icon = Icons.AutoMirrored.Outlined.EventNote,
-                                    subtitle = "正方教务考试时间、考场与座位号",
+
+                                MiscEntryId.EXAMS -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("正方教务考试时间、考场与座位号"),
                                     value = examEntryText(exams[currentTerm]),
-                                    divider = true,
+                                    divider = divider,
                                 ) { go(MiscPage.EXAMS) }
-                                SettingsItem(
-                                    title = "第二课堂",
-                                    icon = Icons.Outlined.LocalActivity,
-                                    subtitle = "五育学时成绩单、活动报名、扫码签到、诚信申诉与奖励申报",
+
+                                MiscEntryId.EKTA -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("五育学时成绩单、活动报名、扫码签到、诚信申诉与奖励申报"),
                                     value = when {
                                         ektaState.showNoticeRedDot && ektaState.serverUnreadNotices > 0 ->
                                             "${ektaState.serverUnreadNotices} 条新通知"
@@ -181,62 +208,127 @@ fun MiscScreen(
                                         ektaState.loggedIn -> "已登录"
                                         else -> null
                                     },
+                                    divider = divider,
                                 ) { go(MiscPage.EKTA) }
-                            }
-                            if (preferredCampusId == CAMPUS_LONGSHAN) {
-                                SettingsSection("学工办事") {
-                                    SettingsItem(
-                                        title = "龙山外出登记",
-                                        icon = Icons.AutoMirrored.Outlined.DirectionsWalk,
-                                        subtitle = "当日外出快速报备，自动获得龙山及校本部门禁权限",
-                                        value = outingState.records.firstOrNull()?.let { rec ->
-                                            listOf(rec.departTime.take(5), rec.returnTime.take(5))
-                                                .filter { it.isNotBlank() }
-                                                .joinToString("–")
-                                                .takeIf { it.isNotBlank() }
-                                        },
-                                    ) { go(MiscPage.OUTING) }
-                                }
-                                SettingsSection("校园生活") {
-                                    val openCanteenCount = remember(miscState.foodWheelAllShops) {
-                                        LongshanFoodRules.countOpenShops(
-                                            miscState.foodWheelAllShops,
-                                            FoodWheelScope.CANTEEN_F1_F2,
-                                        )
-                                    }
-                                    SettingsItem(
-                                        title = "随机吃什么转盘",
-                                        icon = Icons.Outlined.Casino,
-                                        subtitle = "龙山食堂一二楼与周边营业商户实时同步，转出下一顿",
-                                        value = if (openCanteenCount > 0) "$openCanteenCount 家营业" else "去转一下",
-                                    ) { go(MiscPage.FOOD_WHEEL) }
-                                }
-                            }
-                            SettingsSection("图书系统") {
-                                SettingsItem(
-                                    title = "馆藏检索与借阅",
-                                    icon = Icons.Outlined.LocalLibrary,
-                                    subtitle = "馆藏书目查询与借阅统计",
+
+                                MiscEntryId.OUTING -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("当日外出快速报备，自动获得龙山及校本部门禁权限"),
+                                    value = outingState.records.firstOrNull()?.let { rec ->
+                                        listOf(rec.departTime.take(5), rec.returnTime.take(5))
+                                            .filter { it.isNotBlank() }
+                                            .joinToString("–")
+                                            .takeIf { it.isNotBlank() }
+                                    },
+                                    divider = divider,
+                                ) { go(MiscPage.OUTING) }
+
+                                MiscEntryId.FOOD_WHEEL -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("龙山食堂一二楼与周边营业商户实时同步，转出下一顿"),
+                                    value = if (openCanteenCount > 0) "$openCanteenCount 家营业" else "去转一下",
+                                    divider = divider,
+                                ) { go(MiscPage.FOOD_WHEEL) }
+
+                                MiscEntryId.LIBRARY -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("馆藏书目查询与借阅统计"),
                                     value = miscState.libraryStats?.let { "在借 ${it.borrowCount} 册" },
+                                    divider = divider,
                                 ) { go(MiscPage.LIBRARY) }
-                            }
-                            SettingsSection("校园卡") {
-                                SettingsItem(
-                                    title = "一卡通查询",
-                                    icon = Icons.Outlined.CreditCard,
-                                    subtitle = "门户公网直查余额、消费流水与近 6 月趋势",
+
+                                MiscEntryId.CAMPUS_CARD -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("门户公网直查余额、消费流水与近 6 月趋势"),
                                     value = cardState.info?.let { "¥${String.format(Locale.US, "%.2f", it.balance)}" },
-                                    divider = true,
+                                    divider = divider,
                                 ) { go(MiscPage.CAMPUS_CARD) }
-                                SettingsItem(
-                                    title = "门禁身份码",
-                                    icon = Icons.Outlined.QrCode2,
-                                    subtitle = "随行校园门禁二维码，一次绑定离线秒开",
+
+                                MiscEntryId.IDENTITY_QR -> SettingsItem(
+                                    title = entry.title,
+                                    icon = miscEntryIcon(entry),
+                                    subtitle = desc("随行校园门禁二维码，一次绑定离线秒开"),
                                     value = if (cardState.identityProfile != null) "已绑定" else "去绑定",
+                                    divider = divider,
                                 ) { openIdentityQr() }
+                            }
+                        }
+
+                        SettingsPage(
+                            title = page.title,
+                            onBack = null,
+                            compact = compactMisc,
+                            trailing = {
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(CardWhite)
+                                        .liquidPress(
+                                            pressedScale = 0.95f,
+                                            pressedAlpha = 0.9f,
+                                            haptic = HapticType.TAP,
+                                        ) { go(MiscPage.CUSTOMIZE) }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Tune,
+                                        contentDescription = "编辑杂项入口与排序",
+                                        tint = BrandAccentText,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text("编辑", color = InkDark, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                }
+                            },
+                        ) {
+                            if (visibleGroups.isEmpty()) {
+                                SettingsSection {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text("已隐藏全部杂项入口", color = InkDark, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                        Text("点右上角「编辑」可重新显示，或一键恢复默认。", color = InkMid, fontSize = 12.sp)
+                                        TextButton(onClick = mainViewModel::resetMiscLayout) {
+                                            Text("恢复默认", color = BrandAccentText, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            } else {
+                                visibleGroups.forEach { (section, entries) ->
+                                    SettingsSection(section.title) {
+                                        entries.forEachIndexed { idx, entry ->
+                                            MiscEntryRow(entry, divider = idx < entries.lastIndex)
+                                        }
+                                    }
+                                }
                             }
                             SettingsHint("默认校区可在「我的 → 所在校区」中切换；快递取件已移至「服务 → 快递」。")
                         }
+                    }
+
+                    MiscPage.CUSTOMIZE -> {
+                        MiscLayoutEditorPage(
+                            customSectionOrder = mainState.settings.miscSectionOrder,
+                            customEntryOrder = mainState.settings.miscEntryOrder,
+                            visibilityOverrides = mainState.settings.miscVisibilityOverrides,
+                            campusId = preferredCampusId,
+                            onBack = ::back,
+                            onSectionOrderChange = mainViewModel::setMiscSectionOrder,
+                            onEntryOrderChange = mainViewModel::setMiscEntryOrder,
+                            onToggleVisible = { entry, visible ->
+                                mainViewModel.setMiscEntryVisible(entry, visible, preferredCampusId)
+                            },
+                            onReset = mainViewModel::resetMiscLayout,
+                        )
                     }
 
                     MiscPage.EMPTY_CLASSROOM -> {

@@ -6,7 +6,7 @@ internal enum class ProfilePage(val title: String) {
     SYNC("同步与数据"), TEACHING_SYNC("教务同步设置"),
     COMMUNITY("互动与反馈"), DIRECT_MESSAGES("定向消息"), GUESTBOOK("公开留言室"), FEEDBACK("用户反馈"),
     SERVICES("校园服务账户"), WATER("喝水账户"), LAUNDRY("洗衣账户"),
-    XUEXITONG("学习通账户"), APP("应用设置"), ADVANCED("高级设置"), ABOUT("关于"), CHANGELOG("更新日志"), LICENSES("开源许可"), INSIGHTS("课程表洞察")
+    XUEXITONG("学习通账户"), APP("应用设置"), MISC_LAYOUT("杂项入口与排序"), ADVANCED("高级设置"), ABOUT("关于"), CHANGELOG("更新日志"), LICENSES("开源许可"), INSIGHTS("课程表洞察")
 }
 
 internal fun pushProfilePage(stack: List<String>, page: ProfilePage): List<String> =

@@ -32,6 +32,8 @@ import kotlinx.coroutines.launch
 import top.kiespro.stdu.BuildConfig
 import top.kiespro.stdu.SyncScheduler
 import top.kiespro.stdu.data.academic.TermCalculator
+import top.kiespro.stdu.data.model.MiscEntryId
+import top.kiespro.stdu.data.model.MiscLayoutPolicy
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.data.update.ChangelogParser
 import top.kiespro.stdu.ui.LocalOpenThemePicker
@@ -47,6 +49,7 @@ import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
 import top.kiespro.stdu.ui.login.WeChatQrLoginDialog
+import top.kiespro.stdu.ui.misc.MiscLayoutEditorPage
 import top.kiespro.stdu.ui.navigation.PageStack
 import top.kiespro.stdu.ui.theme.CardWhite
 import top.kiespro.stdu.ui.theme.InkDark
@@ -119,8 +122,22 @@ fun ProfileScreen(
     SettingsTheme {
         PageStack(stack, ::back) { key ->
         val page = ProfilePage.valueOf(key)
-        if (page == ProfilePage.INSIGHTS) DiscoverScreen(viewModel, onBack = ::back)
-        else pageStateHolder.SaveableStateProvider(page.name) {
+        when (page) {
+            ProfilePage.INSIGHTS -> DiscoverScreen(viewModel, onBack = ::back)
+            ProfilePage.MISC_LAYOUT -> MiscLayoutEditorPage(
+                customSectionOrder = s.miscSectionOrder,
+                customEntryOrder = s.miscEntryOrder,
+                visibilityOverrides = s.miscVisibilityOverrides,
+                campusId = currentCampus.id,
+                onBack = ::back,
+                onSectionOrderChange = viewModel::setMiscSectionOrder,
+                onEntryOrderChange = viewModel::setMiscEntryOrder,
+                onToggleVisible = { entry, visible ->
+                    viewModel.setMiscEntryVisible(entry, visible, currentCampus.id)
+                },
+                onReset = viewModel::resetMiscLayout,
+            )
+            else -> pageStateHolder.SaveableStateProvider(page.name) {
         SettingsPage(page.title, if (page == ProfilePage.HOME) null else ::back) {
             when (page) {
                 ProfilePage.HOME -> {
@@ -418,6 +435,30 @@ fun ProfileScreen(
                         onToggleShow = viewModel::setShowGreetingName,
                         onEditName = { editor = "greeting-name" },
                     )
+                    SettingsSection("杂项页") {
+                        SettingsSwitchItem(
+                            title = "精简紧凑布局",
+                            icon = Icons.Outlined.DensitySmall,
+                            subtitle = "隐藏各项描述文字，收紧行高与分组间距",
+                            checked = s.compactMiscLayout,
+                            onChange = viewModel::setCompactMiscLayout,
+                            divider = true,
+                        )
+                        val miscVisibleCount = remember(s.miscVisibilityOverrides, currentCampus.id) {
+                            MiscLayoutPolicy.visibleEntryCount(currentCampus.id, s.miscVisibilityOverrides)
+                        }
+                        val miscCustomized = MiscLayoutPolicy.hasCustomization(
+                            s.miscSectionOrder,
+                            s.miscEntryOrder,
+                            s.miscVisibilityOverrides,
+                        )
+                        SettingsItem(
+                            title = "入口排序与隐藏",
+                            icon = Icons.Outlined.SwapVert,
+                            subtitle = "拖拽调整大分类与子入口顺序，按需显示或隐藏",
+                            value = "${if (miscCustomized) "已自定义" else "默认"} · $miscVisibleCount/${MiscEntryId.entries.size}",
+                        ) { go(ProfilePage.MISC_LAYOUT) }
+                    }
                     LiveIslandSettingsSection(
                         enabled = s.courseLiveIslandEnabled,
                         onToggle = viewModel::setCourseLiveIslandEnabled,
@@ -444,8 +485,9 @@ fun ProfileScreen(
                 )
                 ProfilePage.CHANGELOG -> ChangelogPage(infoModel, seenBeforeVersionCode = changelogSeenBefore)
                 ProfilePage.LICENSES -> LicensesPage(infoModel)
-                ProfilePage.INSIGHTS -> Unit
+                ProfilePage.MISC_LAYOUT, ProfilePage.INSIGHTS -> Unit
             }
+        }
         }
         }
         }
