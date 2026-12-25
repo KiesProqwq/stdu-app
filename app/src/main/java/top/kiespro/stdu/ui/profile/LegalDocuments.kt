@@ -23,26 +23,24 @@ import kotlinx.coroutines.withContext
 private const val LEGAL_BASE_URL = "https://xn--psszg58co75h8ve4zs.icu/legal"
 internal const val LEGAL_SUPPORT_URL = "$LEGAL_BASE_URL/support.html"
 
-private data class LegalDoc(
+internal enum class LegalDocType(
     val title: String,
     val asset: String,
     val webUrl: String,
-)
-
-private val legalDocs = listOf(
-    LegalDoc("隐私政策", "PrivacyPolicy.txt", "$LEGAL_BASE_URL/privacy-android.html"),
-    LegalDoc("个人信息与第三方清单", "PrivacyLists.txt", "$LEGAL_BASE_URL/privacy-lists.html"),
-    LegalDoc("用户协议", "UserAgreement.txt", "$LEGAL_BASE_URL/terms-android.html"),
-    LegalDoc("第三方非官方应用声明", "UnofficialNotice.txt", "$LEGAL_BASE_URL/notice-android.html"),
-)
+) {
+    PRIVACY("隐私政策", "PrivacyPolicy.txt", "$LEGAL_BASE_URL/privacy-android.html"),
+    PRIVACY_LISTS("个人信息与第三方清单", "PrivacyLists.txt", "$LEGAL_BASE_URL/privacy-lists.html"),
+    TERMS("用户协议", "UserAgreement.txt", "$LEGAL_BASE_URL/terms-android.html"),
+    UNOFFICIAL("第三方非官方应用声明", "UnofficialNotice.txt", "$LEGAL_BASE_URL/notice-android.html"),
+}
 
 @Composable
 internal fun LegalLinks(showSupport: Boolean = true) {
-    var selectedTitle by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
     Column(Modifier.fillMaxWidth()) {
-        legalDocs.forEach { doc ->
-            TextButton(onClick = { selectedTitle = doc.title }, modifier = Modifier.fillMaxWidth()) {
+        LegalDocType.entries.forEach { doc ->
+            TextButton(onClick = { selectedName = doc.name }, modifier = Modifier.fillMaxWidth()) {
                 Text(doc.title)
             }
         }
@@ -55,7 +53,16 @@ internal fun LegalLinks(showSupport: Boolean = true) {
             }
         }
     }
-    val doc = legalDocs.firstOrNull { it.title == selectedTitle } ?: return
+    val doc = LegalDocType.entries.firstOrNull { it.name == selectedName } ?: return
+    LegalDocumentDialog(doc = doc, onDismiss = { selectedName = null })
+}
+
+@Composable
+internal fun LegalDocumentDialog(
+    doc: LegalDocType,
+    onDismiss: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
     val assets = LocalContext.current.assets
     val body by produceState("正在读取…", doc.asset) {
         value = withContext(Dispatchers.IO) {
@@ -67,7 +74,7 @@ internal fun LegalLinks(showSupport: Boolean = true) {
         }
     }
     AlertDialog(
-        onDismissRequest = { selectedTitle = null },
+        onDismissRequest = onDismiss,
         title = { Text(doc.title) },
         text = {
             SelectionContainer {
@@ -85,7 +92,7 @@ internal fun LegalLinks(showSupport: Boolean = true) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { selectedTitle = null }) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text("关闭") }
         },
     )
 }

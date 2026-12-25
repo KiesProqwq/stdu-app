@@ -45,7 +45,10 @@ object WidgetRenderer {
         views.setInt(R.id.label_chip, "setBackgroundResource", stl.badge)
         views.setViewVisibility(R.id.weather_icon, if (weather != null) View.VISIBLE else View.GONE)
         views.setViewVisibility(R.id.weather_text, if (weather != null) View.VISIBLE else View.GONE)
-        if (weather != null) views.setTextViewText(R.id.weather_text, "${weather.temp}°")
+        if (weather != null) {
+            views.setImageViewResource(R.id.weather_icon, weatherIconRes(weather.code))
+            views.setTextViewText(R.id.weather_text, "${weather.temp}°")
+        }
 
         // ---- 倒计时（徽章行下）：小标签 + 大数字（AutoSize：两位 36/32、三位 30/27、时刻 27/24） ----
         val big = st.bigNumber.orEmpty()
@@ -373,6 +376,17 @@ object WidgetRenderer {
         val sweep = if (tone == WidgetTone.DONE) 359.9f else progress.coerceIn(0, 100) / 100f * 300f
         if (sweep > 0.5f) c.drawArc(rect, 165f, sweep, false, paint)
         return bmp
+    }
+
+    internal fun weatherIconRes(code: Int): Int = when (code) {
+        0 -> R.drawable.i_weather_sun
+        1, 2 -> R.drawable.i_weather_partly
+        3 -> R.drawable.i_weather_cloud
+        45, 48 -> R.drawable.i_weather_fog
+        in 51..67, in 80..82 -> R.drawable.i_rain
+        in 71..77, in 85..86 -> R.drawable.i_weather_snow
+        in 95..99 -> R.drawable.i_weather_storm
+        else -> R.drawable.i_weather_partly
     }
 
     private fun ringIconFor(tone: WidgetTone): Int = when (tone) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="campus_net_tile_label">校园网认证</string>
+    <string name="campus_net_widget_label">校园网认证</string>
+    <string name="campus_net_widget_description">1×1 校园网一键认证小组件，后台静默认证并实时显示在线状态</string>
+    <string name="campus_net_widget_default_status">校园网</string>
+</resources>

@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
+import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.glass.AppSprings
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
@@ -49,35 +51,52 @@ object ServiceSelection {
  */
 @Composable
 fun ServiceScreen(waterModel: WaterViewModel, laundryModel: LaundryViewModel) {
-    Column(
+    val adaptive = LocalAdaptiveLayout.current
+    val compactHeight = adaptive.isCompactHeight
+    Box(
         Modifier
             .fillMaxSize()
             .background(appBackground())
             .statusBarsPadding(),
     ) {
-        Text(
-            "校园服务",
-            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 8.dp),
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Bold,
-            color = InkDark,
-            letterSpacing = 0.3.sp,
-        )
-        ServiceSwitcher(
-            selected = ServiceSelection.index,
-            onSelect = { ServiceSelection.index = it },
-            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 10.dp),
-        )
-        Box(Modifier.weight(1f)) {
-            AnimatedContent(
-                targetState = ServiceSelection.index,
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(160)) },
-                label = "service",
-            ) { index ->
-                when (index) {
-                    0 -> WaterScreen(waterModel, embedded = true)
-                    1 -> LaundryScreen(laundryModel, embedded = true)
-                    else -> PickupScreen(embedded = true)
+        AdaptiveCenteredContainer(
+            maxWidth = 760.dp,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Text(
+                    "校园服务",
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .padding(top = if (compactHeight) 4.dp else 8.dp),
+                    fontSize = if (compactHeight) 24.sp else 34.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark,
+                    letterSpacing = 0.3.sp,
+                )
+                ServiceSwitcher(
+                    selected = ServiceSelection.index,
+                    onSelect = { ServiceSelection.index = it },
+                    compact = compactHeight,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .padding(
+                            top = if (compactHeight) 10.dp else 16.dp,
+                            bottom = if (compactHeight) 6.dp else 10.dp,
+                        ),
+                )
+                Box(Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = ServiceSelection.index,
+                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(160)) },
+                        label = "service",
+                    ) { index ->
+                        when (index) {
+                            0 -> WaterScreen(waterModel, embedded = true)
+                            1 -> LaundryScreen(laundryModel, embedded = true)
+                            else -> PickupScreen(embedded = true)
+                        }
+                    }
                 }
             }
         }
@@ -88,6 +107,7 @@ fun ServiceScreen(waterModel: WaterViewModel, laundryModel: LaundryViewModel) {
 private fun ServiceSwitcher(
     selected: Int,
     onSelect: (Int) -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val items = listOf(
@@ -95,8 +115,11 @@ private fun ServiceSwitcher(
         Triple(ServiceKind.Laundry, Icons.Outlined.LocalLaundryService, "洗衣"),
         Triple(ServiceKind.Pickup, Icons.Outlined.LocalShipping, "快递"),
     )
+    val barHeight = if (compact) 40.dp else 44.dp
+    val trackRadius = if (compact) 20.dp else 22.dp
+    val lensRadius = trackRadius - 3.dp
     BoxWithConstraints(
-        modifier.fillMaxWidth().height(44.dp),
+        modifier.fillMaxWidth().height(barHeight),
     ) {
         val density = LocalDensity.current
         val lensWidth = with(density) { (constraints.maxWidth - 6.dp.toPx()) / items.size.toFloat() }
@@ -104,7 +127,7 @@ private fun ServiceSwitcher(
         LaunchedEffect(selected) {
             position.animateTo(selected.toFloat(), AppSprings.Fluid)
         }
-        val trackShape = RoundedCornerShape(22.dp)
+        val trackShape = RoundedCornerShape(trackRadius)
         Box(
             Modifier
                 .fillMaxSize()
@@ -119,8 +142,8 @@ private fun ServiceSwitcher(
                 .offset { IntOffset((lensWidth * position.value).roundToInt(), 0) }
                 .width(with(density) { lensWidth.toDp() })
                 .fillMaxHeight()
-                .shadow(6.dp, RoundedCornerShape(19.dp))
-                .clip(RoundedCornerShape(19.dp))
+                .shadow(6.dp, RoundedCornerShape(lensRadius))
+                .clip(RoundedCornerShape(lensRadius))
                 .background(if (IsDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.92f)),
         )
         Row(Modifier.fillMaxSize()) {

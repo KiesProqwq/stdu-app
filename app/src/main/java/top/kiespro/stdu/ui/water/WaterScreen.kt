@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.kiespro.stdu.data.water.WaterDevice
 import top.kiespro.stdu.data.water.WaterProvider
+import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.navigation.LocalPageActive
 import top.kiespro.stdu.ui.scanner.QrScannerContract
 import top.kiespro.stdu.ui.theme.*
@@ -994,14 +995,22 @@ private fun Life798WaterLogin(
 
 @Composable
 internal fun LifePage(embedded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val adaptive = LocalAdaptiveLayout.current
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val topPadding = when {
+        embedded && adaptive.isCompactHeight -> 6.dp
+        embedded -> 10.dp
+        adaptive.isCompactHeight -> 8.dp
+        else -> 12.dp
+    }
     Column(
         Modifier.fillMaxSize().background(appBackground())
             .then(if (embedded) Modifier else Modifier.statusBarsPadding())
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = if (embedded) 10.dp else 12.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(top = topPadding, bottom = adaptive.bottomBarInset + navBarBottom),
+        verticalArrangement = Arrangement.spacedBy(if (adaptive.isCompactHeight) 10.dp else 14.dp),
         content = content,
     )
 }

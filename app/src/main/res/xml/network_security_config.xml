@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
     <!-- 石家庄铁道大学 webproxy 重定向到 http://cas.stdu.edu.cn，需允许校内域名的明文跳转 -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">stdu.edu.cn</domain>
+    </domain-config>
+    <!-- 校园网 Panabit RAAS 认证网关与 Captive Portal 探测仅对指定主机开放明文 HTTP -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.252.210</domain>
+        <domain includeSubdomains="false">192.168.252.211</domain>
+        <domain includeSubdomains="false">connect.rom.miui.com</domain>
     </domain-config>
 </network-security-config>

@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Close
@@ -112,6 +113,7 @@ fun CourseNotesSection(
     onAdd: () -> Unit,
     onOpen: (CourseNote) -> Unit,
     onToggleDone: (CourseNote) -> Unit,
+    onViewAll: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
@@ -133,6 +135,20 @@ fun CourseNotesSection(
                 )
             }
             Spacer(Modifier.weight(1f))
+            if (onViewAll != null && notes.isNotEmpty()) {
+                Text(
+                    "全部",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = BrandAccentText,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .liquidPress(pressedScale = 0.94f, onClick = onViewAll)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+            }
             Text(
                 "添加",
                 fontSize = 12.5.sp,
@@ -161,11 +177,17 @@ fun CourseNotesSection(
                 }
                 if (notes.size > 4) {
                     Text(
-                        "还有 ${notes.size - 4} 条，点「添加」进入列表查看",
+                        if (onViewAll != null) "查看全部 ${notes.size} 条笔记 ›" else "还有 ${notes.size - 4} 条，点「添加」进入列表查看",
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
-                        color = InkGray,
-                        modifier = Modifier.padding(top = 2.dp),
+                        color = if (onViewAll != null) BrandAccentText else InkGray,
+                        fontWeight = if (onViewAll != null) FontWeight.Medium else FontWeight.Normal,
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .then(
+                                if (onViewAll != null) Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onViewAll).padding(horizontal = 4.dp, vertical = 2.dp)
+                                else Modifier
+                            ),
                     )
                 }
             }
@@ -174,7 +196,13 @@ fun CourseNotesSection(
 }
 
 @Composable
-private fun NoteRow(note: CourseNote, onOpen: () -> Unit, onToggleDone: () -> Unit) {
+internal fun NoteRow(
+    note: CourseNote,
+    onOpen: () -> Unit,
+    onToggleDone: () -> Unit,
+    courseBadge: String? = null,
+    onCourseClick: (() -> Unit)? = null,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -201,7 +229,7 @@ private fun NoteRow(note: CourseNote, onOpen: () -> Unit, onToggleDone: () -> Un
                 contentAlignment = Alignment.Center,
             ) {
                 if (note.done) {
-                    Icon(Icons.Filled.Check, null, Modifier.size(12.dp), tint = Color.White)
+                    Icon(Icons.Filled.Check, null, Modifier.size(12.dp), tint = if (IsDark) Color.Black else Color.White)
                 }
             }
         }
@@ -209,6 +237,31 @@ private fun NoteRow(note: CourseNote, onOpen: () -> Unit, onToggleDone: () -> Un
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NoteKindChip(note.kind)
+                if (!courseBadge.isNullOrBlank()) {
+                    Spacer(Modifier.width(6.dp))
+                    val pal = remember(courseBadge) { paletteFor(courseBadge) }
+                    Text(
+                        courseBadge,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pal.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(pal.container)
+                            .then(
+                                if (onCourseClick != null) {
+                                    Modifier.liquidPress(pressedScale = 0.94f, haptic = HapticType.TICK, onClick = onCourseClick)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
                 if (note.remindAt != null) {
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Outlined.NotificationsNone, null, Modifier.size(12.dp), tint = InkGray)
@@ -268,8 +321,8 @@ fun formatRemind(at: Long): String {
     return "%d/%d %02d:%02d".format(date.monthValue, date.dayOfMonth, time.hour, time.minute)
 }
 
-/** 新建 / 编辑一条课程笔记。 */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** 新建 / 编辑一条课程笔记（竖屏底部抽屉封装）。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteEditorSheet(
     courseName: String,
@@ -279,15 +332,48 @@ fun NoteEditorSheet(
     onDelete: (String) -> Unit,
     onImportImage: suspend (ByteArray) -> String?,
 ) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = SheetColor,
+    ) {
+        NoteEditorContent(
+            courseName = courseName,
+            existing = existing,
+            onSave = onSave,
+            onDelete = onDelete,
+            onImportImage = onImportImage,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 22.dp),
+        )
+    }
+}
+
+/** 可复用的课程笔记编辑主体（供底部抽屉与宽屏侧栏内联编辑共用）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun NoteEditorContent(
+    courseName: String,
+    existing: CourseNote?,
+    onSave: (CourseNote) -> Unit,
+    onDelete: (String) -> Unit,
+    onImportImage: suspend (ByteArray) -> String?,
+    modifier: Modifier = Modifier,
+    initialKind: NoteKind = NoteKind.NOTE,
+    onCancel: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var kind by remember { mutableStateOf(existing?.kind ?: NoteKind.NOTE) }
-    var text by remember { mutableStateOf(existing?.content.orEmpty()) }
-    val images = remember { mutableStateListOf<String>().apply { existing?.images?.let { addAll(it) } } }
-    var remindEnabled by remember { mutableStateOf(existing?.remindAt != null) }
-    var remindAt by remember { mutableStateOf(existing?.remindAt ?: (System.currentTimeMillis() + 24 * 3600_000L)) }
-    var remindText by remember { mutableStateOf(existing?.remindText.orEmpty()) }
-    var saving by remember { mutableStateOf(false) }
+    val stateKey = existing?.id ?: "new:$initialKind"
+    var kind by remember(stateKey) { mutableStateOf(existing?.kind ?: initialKind) }
+    var text by remember(stateKey) { mutableStateOf(existing?.content.orEmpty()) }
+    val images = remember(stateKey) { mutableStateListOf<String>().apply { existing?.images?.let { addAll(it) } } }
+    var remindEnabled by remember(stateKey) { mutableStateOf(existing?.remindAt != null) }
+    var remindAt by remember(stateKey) { mutableStateOf(existing?.remindAt ?: (System.currentTimeMillis() + 24 * 3600_000L)) }
+    var remindText by remember(stateKey) { mutableStateOf(existing?.remindText.orEmpty()) }
+    var saving by remember(stateKey) { mutableStateOf(false) }
 
     // 图片：用系统相册选择器（无需存储权限），选完立刻复制进私有目录
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
@@ -302,273 +388,278 @@ fun NoteEditorSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SheetColor,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 22.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CourseMonogram(courseName, size = 34.dp, corner = 11.dp, fontSize = 15.sp)
-                Spacer(Modifier.width(9.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (existing == null) "记一条" else "编辑",
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark,
-                    )
-                    Text(
-                        courseName,
-                        fontSize = 11.5.sp,
-                        lineHeight = 15.sp,
-                        color = InkGray,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (existing != null) {
-                    Icon(
-                        Icons.Outlined.DeleteOutline,
-                        "删除",
-                        tint = InkGray,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .liquidPress(pressedScale = 0.9f, haptic = HapticType.REJECT) { onDelete(existing.id) }
-                            .padding(7.dp),
-                    )
-                }
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onCancel != null) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.ArrowBack,
+                    "返回",
+                    tint = InkDark,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .liquidPress(pressedScale = 0.9f, onClick = onCancel)
+                        .padding(7.dp),
+                )
+                Spacer(Modifier.width(4.dp))
             }
-
-            Spacer(Modifier.height(14.dp))
-            // 类型三选一：并排等宽，选中色就是列表里那个颜色，视觉上前后一致
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NoteKind.entries.forEach { item ->
-                    val selected = kind == item
-                    Text(
-                        item.label,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) BrandOnColor else InkMid,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(if (selected) BrandGreen else GlassControlColor)
-                            .clickable { kind = item }
-                            .padding(vertical = 9.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(600) },
-                label = { Text("内容") },
-                placeholder = { Text("例如：第三章习题 1-8 题，周四交") },
-                minLines = 3,
-                maxLines = 7,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(10.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(images.toList(), key = { it }) { path ->
-                    Box(Modifier.size(72.dp)) {
-                        val bitmap = rememberNoteImageBitmap(path, maxSidePx = 256)
-                        if (bitmap != null) {
-                            Image(
-                                bitmap,
-                                null,
-                                Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(10.dp)),
-                                contentScale = ContentScale.Crop,
-                            )
-                        } else {
-                            Box(
-                                Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(GlassControlColor)
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(3.dp)
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .clickable { images.remove(path) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Outlined.Close, "移除图片", Modifier.size(11.dp), tint = Color.White)
-                        }
-                    }
-                }
-                item {
-                    Column(
-                        Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(GlassControlColor)
-                            .border(1.dp, GlassEdge, RoundedCornerShape(10.dp))
-                            .clickable {
-                                picker.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = InkMid)
-                        Spacer(Modifier.height(2.dp))
-                        Text("图片", fontSize = 10.5.sp, lineHeight = 14.sp, color = InkGray)
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            // 提醒：默认关闭（绝大多数笔记不需要闹钟），打开后给快捷选择，避免手输日期
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(GlassControlColor)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Outlined.NotificationsNone, null, Modifier.size(16.dp), tint = InkMid)
-                Spacer(Modifier.width(8.dp))
+            CourseMonogram(courseName, size = 34.dp, corner = 11.dp, fontSize = 15.sp)
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    if (remindEnabled) "提醒：${formatRemind(remindAt)}" else "不提醒",
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
+                    if (existing == null) "记一条" else "编辑",
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Bold,
                     color = InkDark,
-                    modifier = Modifier.weight(1f),
                 )
                 Text(
-                    if (remindEnabled) "关闭" else "加提醒",
-                    fontSize = 12.sp,
+                    courseName,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    color = InkGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (existing != null) {
+                Icon(
+                    Icons.Outlined.DeleteOutline,
+                    "删除",
+                    tint = InkGray,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .liquidPress(pressedScale = 0.9f, haptic = HapticType.REJECT) { onDelete(existing.id) }
+                        .padding(7.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        // 类型三选一：并排等宽，选中色就是列表里那个颜色，视觉上前后一致
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NoteKind.entries.forEach { item ->
+                val selected = kind == item
+                Text(
+                    item.label,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) BrandOnColor else InkMid,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (selected) BrandGreen else GlassControlColor)
+                        .clickable { kind = item }
+                        .padding(vertical = 9.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(600) },
+            label = { Text("内容") },
+            placeholder = { Text("例如：第三章习题 1-8 题，周四交") },
+            minLines = 3,
+            maxLines = 7,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(10.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(images.toList(), key = { it }) { path ->
+                Box(Modifier.size(72.dp)) {
+                    val bitmap = rememberNoteImageBitmap(path, maxSidePx = 256)
+                    if (bitmap != null) {
+                        Image(
+                            bitmap,
+                            null,
+                            Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(GlassControlColor)
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(3.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.55f))
+                            .clickable { images.remove(path) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.Close, "移除图片", Modifier.size(11.dp), tint = Color.White)
+                    }
+                }
+            }
+            item {
+                Column(
+                    Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(GlassControlColor)
+                        .border(1.dp, GlassEdge, RoundedCornerShape(10.dp))
+                        .clickable {
+                            picker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = InkMid)
+                    Spacer(Modifier.height(2.dp))
+                    Text("图片", fontSize = 10.5.sp, lineHeight = 14.sp, color = InkGray)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        // 提醒：默认关闭（绝大多数笔记不需要闹钟），打开后给快捷选择，避免手输日期
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(GlassControlColor)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.NotificationsNone, null, Modifier.size(16.dp), tint = InkMid)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (remindEnabled) "提醒：${formatRemind(remindAt)}" else "不提醒",
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp,
+                color = InkDark,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (remindEnabled) "关闭" else "加提醒",
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = InkDark,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(CardWhite)
+                    .clickable {
+                        remindEnabled = !remindEnabled
+                        if (remindEnabled && remindText.isBlank()) {
+                            remindText = ""
+                        }
+                    }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        if (remindEnabled) {
+            Spacer(Modifier.height(6.dp))
+            var showPicker by remember { mutableStateOf(false) }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(
+                    "今晚 20:00" to 0,
+                    "明天 8:00" to 1,
+                    "后天 8:00" to 2,
+                    "本周末" to 3,
+                ).forEach { (label, offset) ->
+                    Text(
+                        label,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        color = InkMid,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(CardWhite)
+                            .clickable {
+                                remindAt = quickRemind(offset)
+                                remindText = label
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+                // 快捷项覆盖不了「下周三晚上交手写稿」这种，给一个能精确到分钟的入口
+                Text(
+                    "自定义…",
+                    fontSize = 11.5.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = InkDark,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(CardWhite)
-                        .clickable {
-                            remindEnabled = !remindEnabled
-                            if (remindEnabled && remindText.isBlank()) {
-                                remindText = ""
-                            }
-                        }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .clickable { showPicker = true }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
-            if (remindEnabled) {
-                Spacer(Modifier.height(6.dp))
-                var showPicker by remember { mutableStateOf(false) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        "今晚 20:00" to 0,
-                        "明天 8:00" to 1,
-                        "后天 8:00" to 2,
-                        "本周末" to 3,
-                    ).forEach { (label, offset) ->
-                        Text(
-                            label,
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = InkMid,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(CardWhite)
-                                .clickable {
-                                    remindAt = quickRemind(offset)
-                                    remindText = label
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        )
-                    }
-                    // 快捷项覆盖不了「下周三晚上交手写稿」这种，给一个能精确到分钟的入口
-                    Text(
-                        "自定义…",
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = InkDark,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(CardWhite)
-                            .clickable { showPicker = true }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-                if (showPicker) {
-                    RemindPickerDialog(
-                        initial = remindAt,
-                        onDismiss = { showPicker = false },
-                        onConfirm = { at ->
-                            remindAt = at
-                            remindText = ""
-                            showPicker = false
-                        },
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "到点会发一条系统通知",
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = InkGray,
+            if (showPicker) {
+                RemindPickerDialog(
+                    initial = remindAt,
+                    onDismiss = { showPicker = false },
+                    onConfirm = { at ->
+                        remindAt = at
+                        remindText = ""
+                        showPicker = false
+                    },
                 )
             }
-
-            Spacer(Modifier.height(16.dp))
-            val now = System.currentTimeMillis()
-            val canSave = text.isNotBlank() || images.isNotEmpty()
+            Spacer(Modifier.height(6.dp))
             Text(
-                if (canSave) "保存" else "写点内容或加张图",
-                fontSize = 15.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (canSave) BrandOnColor else InkGray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (canSave) BrandGreen else GlassControlColor)
-                    .clickable(enabled = canSave && !saving) {
-                        saving = true
-                        onSave(
-                            CourseNote(
-                                id = existing?.id ?: UUID.randomUUID().toString(),
-                                course = courseName,
-                                kind = kind,
-                                content = text.trim(),
-                                images = images.toList(),
-                                remindAt = if (remindEnabled) remindAt else null,
-                                remindText = if (remindEnabled) remindText else "",
-                                done = existing?.done ?: false,
-                                createdAt = existing?.createdAt ?: now,
-                                updatedAt = now,
-                            )
-                        )
-                    }
-                    .padding(vertical = 14.dp),
+                "到点会发一条系统通知",
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                color = InkGray,
             )
         }
+
+        Spacer(Modifier.height(16.dp))
+        val now = System.currentTimeMillis()
+        val canSave = text.isNotBlank() || images.isNotEmpty()
+        Text(
+            if (canSave) "保存" else "写点内容或加张图",
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (canSave) BrandOnColor else InkGray,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (canSave) BrandGreen else GlassControlColor)
+                .clickable(enabled = canSave && !saving) {
+                    saving = true
+                    onSave(
+                        CourseNote(
+                            id = existing?.id ?: UUID.randomUUID().toString(),
+                            course = courseName,
+                            kind = kind,
+                            content = text.trim(),
+                            images = images.toList(),
+                            remindAt = if (remindEnabled) remindAt else null,
+                            remindText = if (remindEnabled) remindText else "",
+                            done = existing?.done ?: false,
+                            createdAt = existing?.createdAt ?: now,
+                            updatedAt = now,
+                        )
+                    )
+                }
+                .padding(vertical = 14.dp),
+        )
     }
 }
 

@@ -24,6 +24,7 @@ import top.kiespro.stdu.data.model.PeriodProfile
 import top.kiespro.stdu.data.model.PeriodTime
 import top.kiespro.stdu.data.model.STDU_CAMPUSES
 import top.kiespro.stdu.data.model.benbuPeriodTimes
+import top.kiespro.stdu.data.model.defaultPeriodProfileIdForCampus
 import top.kiespro.stdu.data.model.longshanPeriodTimes
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.theme.*
@@ -65,21 +66,41 @@ internal fun ProfileEditors(
             dismissButton = { TextButton(onClick = dismiss) { Text("取消") } }, containerColor = CardWhite)
     }
     if (editor == "campus") {
+        val profilesById = remember(settings.periodProfilesJson) {
+            settings.periodProfiles().associateBy { it.id }
+        }
         AlertDialog(onDismissRequest = dismiss, title = { Text("所在校区") }, text = {
             Column {
                 Text(
-                    "设置后，空教室等校园功能将默认直接展示该校区的数据。",
+                    "选择校区将同步切换对应作息方案，并作为空教室、天气等功能的默认校区；后续可在「作息方案」中单独修改。",
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     color = InkMid,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
                 STDU_CAMPUSES.forEach { campus ->
-                    Row(Modifier.fillMaxWidth().clickable { model.setCampusId(campus.id); dismiss() }
-                        .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = effectiveCampusId == campus.id,
-                            onClick = { model.setCampusId(campus.id); dismiss() })
-                        Text(campus.name, fontSize = 15.sp, color = InkDark)
+                    val boundProfile = defaultPeriodProfileIdForCampus(campus.id)?.let { profilesById[it] }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { model.setCampusId(campus.id); dismiss() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = effectiveCampusId == campus.id,
+                            onClick = { model.setCampusId(campus.id); dismiss() },
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(campus.name, fontSize = 15.sp, color = InkDark)
+                            if (boundProfile != null) {
+                                Text(
+                                    "同步切换：${boundProfile.name} · ${boundProfile.periods.size}节",
+                                    fontSize = 11.sp,
+                                    color = InkGray,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -168,7 +189,7 @@ internal fun PeriodProfileManagerDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "不同学院上课时间不同，可一键切换或新建专属方案：",
+                    "不同学院上课时间不同，可一键切换或新建专属方案（修改作息不影响所在校区）：",
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     color = InkMid,

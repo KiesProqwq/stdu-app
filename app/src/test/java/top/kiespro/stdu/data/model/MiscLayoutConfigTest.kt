@@ -8,20 +8,26 @@ class MiscLayoutConfigTest {
     @Test fun benbuHidesLongshanOnlyEntriesAndEmptySectionsByDefault() {
         val groups = MiscLayoutPolicy.groupedVisibleEntries(emptyList(), emptyList(), CAMPUS_BENBU, emptyMap())
         assertEquals(
-            listOf(MiscEntrySection.ACADEMIC, MiscEntrySection.LIBRARY, MiscEntrySection.CAMPUS_CARD),
+            listOf(
+                MiscEntrySection.ACADEMIC,
+                MiscEntrySection.CAMPUS_LIFE,
+                MiscEntrySection.LIBRARY,
+                MiscEntrySection.CAMPUS_CARD,
+            ),
             groups.map { it.first },
         )
         val visible = groups.flatMap { it.second }
+        assertTrue(MiscEntryId.CAMPUS_NET in visible)
         assertFalse(MiscEntryId.OUTING in visible)
         assertFalse(MiscEntryId.FOOD_WHEEL in visible)
-        assertEquals(7, MiscLayoutPolicy.visibleEntryCount(CAMPUS_BENBU, emptyMap()))
+        assertEquals(8, MiscLayoutPolicy.visibleEntryCount(CAMPUS_BENBU, emptyMap()))
     }
 
     @Test fun longshanShowsAllSectionsAndEntriesByDefault() {
         val groups = MiscLayoutPolicy.groupedVisibleEntries(emptyList(), emptyList(), CAMPUS_LONGSHAN, emptyMap())
         assertEquals(MiscEntrySection.defaultOrder, groups.map { it.first })
         assertEquals(MiscEntryId.defaultOrder, groups.flatMap { it.second })
-        assertEquals(9, MiscLayoutPolicy.visibleEntryCount(CAMPUS_LONGSHAN, emptyMap()))
+        assertEquals(10, MiscLayoutPolicy.visibleEntryCount(CAMPUS_LONGSHAN, emptyMap()))
     }
 
     @Test fun benbuCanManuallyEnableLongshanOnlyEntryAndToggleBack() {
@@ -33,7 +39,12 @@ class MiscLayoutConfigTest {
         )
         assertEquals(mapOf(MiscEntryId.FOOD_WHEEL.id to true), enabled)
         val groups = MiscLayoutPolicy.groupedVisibleEntries(emptyList(), emptyList(), CAMPUS_BENBU, enabled)
-        assertTrue(groups.any { it.first == MiscEntrySection.CAMPUS_LIFE && it.second == listOf(MiscEntryId.FOOD_WHEEL) })
+        assertTrue(
+            groups.any {
+                it.first == MiscEntrySection.CAMPUS_LIFE &&
+                    it.second == listOf(MiscEntryId.CAMPUS_NET, MiscEntryId.FOOD_WHEEL)
+            },
+        )
         assertTrue(MiscLayoutPolicy.hasCustomization(emptyList(), emptyList(), enabled))
 
         val restored = MiscLayoutPolicy.toggleVisibility(

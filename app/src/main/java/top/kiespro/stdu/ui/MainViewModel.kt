@@ -634,6 +634,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.setCompactMiscLayout(value)
     }
 
+    fun setIdentityQrPreventScreenshot(value: Boolean) = viewModelScope.launch {
+        container.settings.setIdentityQrPreventScreenshot(value)
+    }
+
     fun setMiscSectionOrder(sections: List<top.kiespro.stdu.data.model.MiscEntrySection>) = viewModelScope.launch {
         container.settings.setMiscSectionOrder(top.kiespro.stdu.data.model.MiscLayoutPolicy.encodeSectionOrder(sections))
     }
@@ -688,6 +692,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             container.settings.setCampusId(campusId)
             reloadSettings()
+            refreshWidgets()
         }
     }
 

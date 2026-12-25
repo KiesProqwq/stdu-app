@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +78,7 @@ internal fun miscEntryIcon(entry: MiscEntryId): ImageVector = when (entry) {
     MiscEntryId.EXAMS -> Icons.AutoMirrored.Outlined.EventNote
     MiscEntryId.EKTA -> Icons.Outlined.LocalActivity
     MiscEntryId.OUTING -> Icons.AutoMirrored.Outlined.DirectionsWalk
+    MiscEntryId.CAMPUS_NET -> Icons.Outlined.Wifi
     MiscEntryId.FOOD_WHEEL -> Icons.Outlined.Casino
     MiscEntryId.LIBRARY -> Icons.Outlined.LocalLibrary
     MiscEntryId.CAMPUS_CARD -> Icons.Outlined.CreditCard

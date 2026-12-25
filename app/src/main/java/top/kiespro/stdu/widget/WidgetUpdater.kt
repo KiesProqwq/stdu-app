@@ -53,13 +53,14 @@ object WidgetUpdater {
             WidgetAlarm.scheduleNext(app, snap)
             return
         }
-        val weather = WidgetWeather.cached(app)
+        val campusId = snap.campusId
+        val weather = WidgetWeather.cached(app, campusId)
         pushAll(app, mgr, snap, weather)
         WidgetAlarm.scheduleNext(app, snap)
 
         // 天气只在亮屏且缓存过期时在当前协程内补拉一次（受 goAsync 监管、并发去重）
-        if (interactive && !WidgetWeather.isFresh(app)) {
-            val fresh = WidgetWeather.refresh(app)
+        if (interactive && !WidgetWeather.isFresh(app, campusId)) {
+            val fresh = WidgetWeather.refresh(app, campusId)
             if (fresh != null) {
                 runCatching {
                     AppWidgetManager.getInstance(app)?.let { pushAll(app, it, snap, fresh) }

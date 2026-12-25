@@ -103,7 +103,16 @@ class WidgetPreviewActivity : ComponentActivity() {
             } else {
                 WidgetData.load(app)
             }
-            val weather = WidgetWeather.cached(app)
+            val overrideCode = intent?.takeIf { it.hasExtra("weatherCode") }?.getIntExtra("weatherCode", 0)
+            val weather = if (overrideCode != null) {
+                WidgetWeather.Info(
+                    code = overrideCode,
+                    temp = intent?.getIntExtra("weatherTemp", 22) ?: 22,
+                )
+            } else {
+                val campusId = if (demoKind != null) WidgetData.resolveCampusId(app) else snap.campusId
+                WidgetWeather.cached(app, campusId)
+            }
             val small = WidgetRenderer.render(this@WidgetPreviewActivity, medium = false, snap, weather, 180)
             val medium = WidgetRenderer.render(this@WidgetPreviewActivity, medium = true, snap, weather, mediumWidthDp)
             runOnUiThread {

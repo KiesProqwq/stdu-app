@@ -42,9 +42,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,6 +61,9 @@ import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.MainUiState
 import top.kiespro.stdu.ui.MainViewModel
+import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
+import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
+import top.kiespro.stdu.ui.adaptive.WindowWidthClass
 import top.kiespro.stdu.ui.glass.AppSprings
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.backdropBlurIfSupported
@@ -112,6 +120,9 @@ fun WelcomeScreen(mainModel: MainViewModel) {
 
     var step by rememberSaveable { mutableIntStateOf(main.settings.welcomeStep) }
     var agreed by rememberSaveable { mutableStateOf(main.settings.legalAccepted) }
+    var showAgreePrompt by rememberSaveable { mutableStateOf(false) }
+    var agreeNudgeTick by remember { mutableIntStateOf(0) }
+    var openLegalDocName by rememberSaveable { mutableStateOf<String?>(null) }
     var service by rememberSaveable { mutableStateOf<String?>(null) }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var showThemePicker by rememberSaveable { mutableStateOf(false) }
@@ -205,12 +216,21 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                             else -> "下一步"
                         },
                         nextEnabled = if (isService) !busy else canContinue,
+                        onBlockedNext = if (!isService && current == WelcomeStep.INTRO && !busy && !agreed) {
+                            {
+                                showAgreePrompt = true
+                                agreeNudgeTick++
+                            }
+                        } else {
+                            null
+                        },
                         saving = main.welcomeSaving,
                         onNext = {
                             if (isService) {
                                 keyboard?.hide()
                                 service = null
                             } else if (current == WelcomeStep.INTRO) {
+                                showAgreePrompt = false
                                 mainModel.acceptLegal()
                                 go(current.ordinal + 1)
                             } else if (current == WelcomeStep.READY) {
@@ -227,6 +247,22 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                         error = main.welcomeError,
                         servicePage = isService,
                         readyLoggedIn = main.loggedIn,
+                        footerTop = if (!isService && current == WelcomeStep.INTRO) {
+                            {
+                                IntroConsentBar(
+                                    agreed = agreed,
+                                    showPrompt = showAgreePrompt,
+                                    nudgeTick = agreeNudgeTick,
+                                    onToggleAgreed = { checked ->
+                                        agreed = checked
+                                        if (checked) showAgreePrompt = false
+                                    },
+                                    onOpenDoc = { doc -> openLegalDocName = doc.name },
+                                )
+                            }
+                        } else {
+                            null
+                        },
                     ) {
                         PageStack(pages, ::back, motion = PageMotion.WELCOME) { page ->
                             holder.SaveableStateProvider(page) {
@@ -280,7 +316,7 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                                             ServiceMessage(xuexitong.message, xuexitong.error)
                                         }
                                         else -> when (pageStep) {
-                                            WelcomeStep.INTRO -> WelcomeIntro(agreed = agreed, onToggleAgreed = { agreed = it })
+                                            WelcomeStep.INTRO -> WelcomeIntro()
                                             WelcomeStep.TEACHING -> TeachingSetup(main, mainModel)
                                             WelcomeStep.SERVICES -> {
                                                 SettingsSection {
@@ -323,7 +359,7 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                                                     SettingsItem(
                                                         title = "所在校区",
                                                         icon = Icons.Outlined.LocationOn,
-                                                        subtitle = "空教室与校园生活默认校区",
+                                                        subtitle = "切换时同步匹配作息方案，兼作默认校区",
                                                         value = currentCampus.shortName,
                                                         divider = true,
                                                         valueColor = InkMid,
@@ -458,6 +494,10 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                     effectiveCampusId = effectiveCampusId,
                     fallbackGreetingName = main.schedule?.student?.name.orEmpty(),
                 ) { editor = null }
+
+                LegalDocType.entries.firstOrNull { it.name == openLegalDocName }?.let { doc ->
+                    LegalDocumentDialog(doc = doc, onDismiss = { openLegalDocName = null })
+                }
             }
         }
 
@@ -483,16 +523,19 @@ private fun WelcomeLayout(
     onJumpStep: (Int) -> Unit,
     nextLabel: String,
     nextEnabled: Boolean,
+    onBlockedNext: (() -> Unit)? = null,
     saving: Boolean,
     onNext: () -> Unit,
     skip: (() -> Unit)?,
     error: String?,
     servicePage: Boolean,
     readyLoggedIn: Boolean,
+    footerTop: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val showProgressHeader = step != WelcomeStep.INTRO
     val primaryHaptic = if (step == WelcomeStep.READY && !servicePage) HapticType.CONFIRM else HapticType.TAP
+    val isWide = LocalAdaptiveLayout.current.widthClass != WindowWidthClass.Compact
 
     Column(
         Modifier
@@ -507,174 +550,205 @@ private fun WelcomeLayout(
             enter = fadeIn(tween(220)) + expandVertically(tween(260, easing = FastOutSlowInEasing)),
             exit = fadeOut(tween(140)) + shrinkVertically(tween(200, easing = FastOutSlowInEasing)),
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .height(48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        if (onBack != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .liquidPress(
-                                        enabled = backEnabled,
-                                        pressedScale = 0.90f,
-                                        haptic = HapticType.TAP,
-                                        role = Role.Button,
-                                        onClick = onBack,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Outlined.ArrowBack,
-                                    contentDescription = "上一步",
-                                    tint = InkDark.copy(alpha = if (backEnabled) 1f else 0.4f),
-                                    modifier = Modifier.size(22.dp),
-                                )
+            val headerContent: @Composable () -> Unit = {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                            if (onBack != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .liquidPress(
+                                            enabled = backEnabled,
+                                            pressedScale = 0.90f,
+                                            haptic = HapticType.TAP,
+                                            role = Role.Button,
+                                            onClick = onBack,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.ArrowBack,
+                                        contentDescription = "上一步",
+                                        tint = InkDark.copy(alpha = if (backEnabled) 1f else 0.4f),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
                             }
                         }
+                        Text(
+                            text = if (servicePage) "服务账户连接" else "初次设置",
+                            color = InkMid,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val setupIdx = (step.ordinal).coerceIn(1, SetupSteps.size)
+                        Text(
+                            text = "$setupIdx / ${SetupSteps.size}",
+                            color = InkMid,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (IsDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                        )
                     }
-                    Text(
-                        text = if (servicePage) "服务账户连接" else "初次设置",
-                        color = InkMid,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val setupIdx = (step.ordinal).coerceIn(1, SetupSteps.size)
-                    Text(
-                        text = "$setupIdx / ${SetupSteps.size}",
-                        color = InkMid,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (IsDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                    WelcomeProgressBar(
+                        step = step,
+                        interactive = !servicePage && backEnabled,
+                        onJumpStep = onJumpStep,
                     )
                 }
-                WelcomeProgressBar(
-                    step = step,
-                    interactive = !servicePage && backEnabled,
-                    onJumpStep = onJumpStep,
-                )
+            }
+            if (isWide) {
+                AdaptiveCenteredContainer(maxWidth = 520.dp) { headerContent() }
+            } else {
+                headerContent()
             }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
 
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 14.dp),
-        ) {
-            if (error != null) {
-                Text(
-                    error,
-                    color = MaterialTheme.colorScheme.error,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
+        if (footerTop != null) {
+            HorizontalDivider(thickness = 0.5.dp, color = Hairline)
+        }
 
-            val buttonBg by animateColorAsState(
-                targetValue = if (nextEnabled) BrandGreen else BrandGreen.copy(alpha = 0.36f),
-                animationSpec = tween(180),
-                label = "welcomeButtonBg",
-            )
-            val buttonFg = BrandOnColor.copy(alpha = if (nextEnabled) 1f else 0.72f)
-
-            Box(
-                modifier = Modifier
+        val footerContent: @Composable () -> Unit = {
+            Column(
+                Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(buttonBg)
-                    .liquidPress(
-                        enabled = nextEnabled,
-                        pressedScale = 0.975f,
-                        pressedAlpha = 0.90f,
-                        haptic = primaryHaptic,
-                        role = Role.Button,
-                        onClick = onNext,
-                    ),
-                contentAlignment = Alignment.Center,
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 8.dp, bottom = 12.dp),
             ) {
-                if (saving) {
-                    CircularProgressIndicator(
-                        Modifier.size(20.dp),
-                        color = BrandOnColor,
-                        strokeWidth = 2.dp,
+                if (footerTop != null) {
+                    footerTop()
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                if (error != null) {
+                    Text(
+                        error,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
-                } else {
-                    AnimatedContent(
-                        targetState = Triple(nextLabel, servicePage, step == WelcomeStep.READY && readyLoggedIn),
-                        transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
-                        label = "welcome-action-label",
-                    ) { (label, isBackAction, isFinishCheck) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            if (isBackAction) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = buttonFg, modifier = Modifier.size(18.dp))
-                            }
-                            Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = buttonFg)
-                            if (!isBackAction) {
-                                Icon(
-                                    imageVector = if (isFinishCheck) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.ArrowForward,
-                                    contentDescription = null,
-                                    tint = buttonFg,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                }
+
+                val buttonBg by animateColorAsState(
+                    targetValue = if (nextEnabled) BrandGreen else BrandGreen.copy(alpha = 0.36f),
+                    animationSpec = tween(180),
+                    label = "welcomeButtonBg",
+                )
+                val buttonFg = BrandOnColor.copy(alpha = if (nextEnabled) 1f else 0.72f)
+                val buttonInteractive = nextEnabled || onBlockedNext != null
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(buttonBg)
+                        .liquidPress(
+                            enabled = buttonInteractive,
+                            pressedScale = if (nextEnabled) 0.975f else 0.99f,
+                            pressedAlpha = if (nextEnabled) 0.90f else 0.96f,
+                            haptic = if (nextEnabled) primaryHaptic else HapticType.REJECT,
+                            role = Role.Button,
+                            onClick = { if (nextEnabled) onNext() else onBlockedNext?.invoke() },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (saving) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp),
+                            color = BrandOnColor,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = Triple(nextLabel, servicePage, step == WelcomeStep.READY && readyLoggedIn),
+                            transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(100)) },
+                            label = "welcome-action-label",
+                        ) { (label, isBackAction, isFinishCheck) ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (isBackAction) {
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = buttonFg, modifier = Modifier.size(18.dp))
+                                }
+                                Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = buttonFg)
+                                if (!isBackAction) {
+                                    Icon(
+                                        imageVector = if (isFinishCheck) Icons.Outlined.Check else Icons.AutoMirrored.Outlined.ArrowForward,
+                                        contentDescription = null,
+                                        tint = buttonFg,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.Center) {
-                if (skip != null) {
-                    Text(
-                        text = "暂时跳过，先看后续设置",
-                        color = InkMid,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .liquidPress(
-                                pressedScale = 0.96f,
-                                haptic = HapticType.TAP,
-                                role = Role.Button,
-                                onClick = skip,
-                            )
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                } else {
-                    val hint = when {
-                        servicePage -> "连接成功后将自动返回，也可稍后再添"
-                        step == WelcomeStep.INTRO -> "约 1 分钟完成 · 所有偏好随时可在「我的」修改"
-                        step == WelcomeStep.SERVICES -> "全部可选，之后随时可在「我的」连接"
-                        step == WelcomeStep.PREFERENCES -> "主题与课表设置即时生效，随时可重新调整"
-                        step == WelcomeStep.READY -> "之后可在「我的 → 应用设置」重新打开本引导"
-                        else -> null
-                    }
-                    if (hint != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = if (skip != null) 42.dp else 32.dp)
+                        .padding(top = if (skip != null) 2.dp else 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (skip != null) {
                         Text(
-                            text = hint,
-                            color = InkGray,
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
+                            text = "暂时跳过，先看后续设置",
+                            color = InkMid,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .liquidPress(
+                                    pressedScale = 0.96f,
+                                    haptic = HapticType.TAP,
+                                    role = Role.Button,
+                                    onClick = skip,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                         )
+                    } else {
+                        val hint = when {
+                            servicePage -> "连接成功后将自动返回，也可稍后再添"
+                            step == WelcomeStep.INTRO -> "KiesPro 独立开发（非学校官方应用）· 同意前不发起联网采集或同步"
+                            step == WelcomeStep.SERVICES -> "全部可选，之后随时可在「我的」连接"
+                            step == WelcomeStep.PREFERENCES -> "主题与课表设置即时生效，随时可重新调整"
+                            step == WelcomeStep.READY -> "之后可在「我的 → 应用设置」重新打开本引导"
+                            else -> null
+                        }
+                        if (hint != null) {
+                            Text(
+                                text = hint,
+                                color = InkGray,
+                                fontSize = if (step == WelcomeStep.INTRO) 11.sp else 12.sp,
+                                lineHeight = 16.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
             }
+        }
+        if (isWide) {
+            AdaptiveCenteredContainer(maxWidth = 520.dp) { footerContent() }
+        } else {
+            footerContent()
         }
     }
 }
@@ -774,16 +848,15 @@ private fun WelcomeBody(
     isService: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val isWide = LocalAdaptiveLayout.current.widthClass != WindowWidthClass.Compact
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val centered = !isService && step == WelcomeStep.INTRO
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = maxHeight)
-                .padding(horizontal = 20.dp, vertical = if (centered) 20.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp, if (centered) Alignment.CenterVertically else Alignment.Top),
-        ) {
+        val scrollModifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .heightIn(min = maxHeight)
+            .padding(horizontal = 20.dp, vertical = if (centered) 12.dp else 16.dp)
+        val bodyContent: @Composable ColumnScope.() -> Unit = {
             if (step != WelcomeStep.INTRO) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -816,17 +889,40 @@ private fun WelcomeBody(
             }
             content()
         }
+        if (isWide) {
+            Box(
+                modifier = scrollModifier,
+                contentAlignment = if (centered) Alignment.Center else Alignment.TopCenter,
+            ) {
+                AdaptiveCenteredContainer(maxWidth = 520.dp) {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(if (centered) 14.dp else 16.dp),
+                        content = bodyContent,
+                    )
+                }
+            }
+        } else {
+            Column(
+                scrollModifier,
+                verticalArrangement = Arrangement.spacedBy(
+                    if (centered) 14.dp else 16.dp,
+                    if (centered) Alignment.CenterVertically else Alignment.Top,
+                ),
+                content = bodyContent,
+            )
+        }
     }
 }
 
 @Composable
-private fun WelcomeIntro(agreed: Boolean, onToggleAgreed: (Boolean) -> Unit) {
+private fun WelcomeIntro() {
     IntroReveal(0, scale = true) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             // Subtle ambient theme halo behind the logo
             Box(
                 Modifier
-                    .size(156.dp)
+                    .size(112.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
@@ -841,14 +937,14 @@ private fun WelcomeIntro(agreed: Boolean, onToggleAgreed: (Boolean) -> Unit) {
                 painter = painterResource(R.drawable.ic_app_logo),
                 contentDescription = "铁大通 App 图标",
                 modifier = Modifier
-                    .size(104.dp)
+                    .size(80.dp)
                     .shadow(
-                        elevation = 16.dp,
-                        shape = RoundedCornerShape(24.dp),
+                        elevation = 14.dp,
+                        shape = RoundedCornerShape(20.dp),
                         ambientColor = BrandGreen.copy(alpha = 0.26f),
                         spotColor = BrandGreen.copy(alpha = 0.26f),
                     )
-                    .clip(RoundedCornerShape(24.dp)),
+                    .clip(RoundedCornerShape(20.dp)),
             )
         }
     }
@@ -856,23 +952,23 @@ private fun WelcomeIntro(agreed: Boolean, onToggleAgreed: (Boolean) -> Unit) {
         Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = "石家庄铁道大学校园助手",
                 color = BrandAccentText,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(20.dp))
                     .background(BrandGreenSoft)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = 11.dp, vertical = 4.dp),
             )
             Text(
                 WelcomeStep.INTRO.title,
                 color = InkDark,
-                fontSize = 29.sp,
-                lineHeight = 36.sp,
+                fontSize = 26.sp,
+                lineHeight = 33.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
@@ -880,8 +976,8 @@ private fun WelcomeIntro(agreed: Boolean, onToggleAgreed: (Boolean) -> Unit) {
             Text(
                 WelcomeStep.INTRO.subtitle,
                 color = InkMid,
-                fontSize = 14.sp,
-                lineHeight = 22.sp,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
             )
@@ -891,65 +987,161 @@ private fun WelcomeIntro(agreed: Boolean, onToggleAgreed: (Boolean) -> Unit) {
         SettingsSection {
             WelcomeFeature(
                 title = "课表与学习提醒",
-                detail = "正方教务自动同步，支持课程笔记与学习通通知",
+                detail = "正方教务自动同步，支持笔记与学习通通知",
                 icon = Icons.Outlined.CalendarMonth,
                 divider = true,
             )
             WelcomeFeature(
                 title = "校园生活服务",
-                detail = "喝水扫码即开、宿舍洗衣状态与快递身份码直达",
+                detail = "喝水扫码即开、宿舍洗衣与快递身份码",
                 icon = Icons.Outlined.WaterDrop,
                 divider = true,
             )
             WelcomeFeature(
                 title = "实用百宝箱",
-                detail = "空教室查询、成绩绩点、门禁码与龙山吃什么",
+                detail = "空教室、成绩绩点、门禁码与龙山吃什么",
                 icon = Icons.Outlined.Widgets,
                 divider = true,
             )
             WelcomeFeature(
                 title = "专属个性主题",
-                detail = "自由调色板、深浅外观与壁纸动态取色随心换",
+                detail = "自由调色板、深浅外观与壁纸动态取色",
                 icon = Icons.Outlined.Palette,
             )
         }
     }
-    IntroReveal(210) {
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                "铁大通由 KiesPro 独立开发，非学校官方应用。同意前不会发起任何联网采集或社区同步，请先查阅以下说明：",
-                color = InkGray,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                textAlign = TextAlign.Center,
-            )
-            top.kiespro.stdu.ui.profile.LegalLinks(showSupport = false)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onToggleAgreed(!agreed) }
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = agreed,
-                    onCheckedChange = onToggleAgreed,
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = BrandGreen,
-                        checkmarkColor = BrandOnColor,
-                        uncheckedColor = InkGray,
+}
+
+@Composable
+private fun IntroConsentBar(
+    agreed: Boolean,
+    showPrompt: Boolean,
+    nudgeTick: Int,
+    onToggleAgreed: (Boolean) -> Unit,
+    onOpenDoc: (LegalDocType) -> Unit,
+) {
+    val errFg = if (IsDark) Color(0xFFFFB4AB) else Color(0xFFB3261E)
+    val errBg = if (IsDark) Color(0xFF3A1F21) else Color(0xFFFDECEC)
+    val highlighted = showPrompt && !agreed
+
+    val shakeOffset = remember { Animatable(0f) }
+    LaunchedEffect(nudgeTick) {
+        if (nudgeTick > 0) {
+            for (target in listOf(10f, -10f, 7f, -7f, 3f, 0f)) {
+                shakeOffset.animateTo(target, tween(45))
+            }
+        }
+    }
+
+    val containerBg by animateColorAsState(
+        targetValue = if (highlighted) errBg.copy(alpha = 0.72f) else Color.Transparent,
+        animationSpec = tween(180),
+        label = "consentBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (highlighted) errFg.copy(alpha = 0.55f) else Color.Transparent,
+        animationSpec = tween(180),
+        label = "consentBorder",
+    )
+
+    val accentColor = BrandAccentText
+    val pressedBg = BrandGreenSoft
+    val latestOnOpenDoc by rememberUpdatedState(onOpenDoc)
+    val agreementText = remember(accentColor, pressedBg) {
+        val linkStyles = TextLinkStyles(
+            style = SpanStyle(
+                color = accentColor,
+                fontWeight = FontWeight.Medium,
+            ),
+            pressedStyle = SpanStyle(
+                color = accentColor.copy(alpha = 0.7f),
+                fontWeight = FontWeight.Medium,
+                background = pressedBg,
+            ),
+        )
+        buildAnnotatedString {
+            append("我已阅读并同意")
+            listOf(
+                LegalDocType.PRIVACY,
+                LegalDocType.PRIVACY_LISTS,
+                LegalDocType.TERMS,
+            ).forEach { doc ->
+                withLink(
+                    LinkAnnotation.Clickable(
+                        tag = doc.name,
+                        styles = linkStyles,
+                        linkInteractionListener = { latestOnOpenDoc(doc) },
                     ),
+                ) {
+                    append("《${doc.title}》")
+                }
+            }
+            append("及")
+            withLink(
+                LinkAnnotation.Clickable(
+                    tag = LegalDocType.UNOFFICIAL.name,
+                    styles = linkStyles,
+                    linkInteractionListener = { latestOnOpenDoc(LegalDocType.UNOFFICIAL) },
+                ),
+            ) {
+                append("《${LegalDocType.UNOFFICIAL.title}》")
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { translationX = shakeOffset.value.dp.toPx() }
+            .clip(RoundedCornerShape(12.dp))
+            .background(containerBg)
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleAgreed(!agreed) }
+                .padding(start = 2.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = agreed,
+                onCheckedChange = onToggleAgreed,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = BrandGreen,
+                    checkmarkColor = BrandOnColor,
+                    uncheckedColor = if (highlighted) errFg else InkGray,
+                ),
+            )
+            Text(
+                text = agreementText,
+                color = InkDark,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        AnimatedVisibility(
+            visible = highlighted,
+            enter = fadeIn(tween(150)) + expandVertically(tween(180)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(140)),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 14.dp, end = 10.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = errFg,
+                    modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    "我已阅读并同意《隐私政策》《用户协议》及《第三方非官方应用声明》",
-                    color = InkDark,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
+                    text = "请先勾选同意上方协议与声明后再开始设置",
+                    color = errFg,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }
@@ -989,26 +1181,26 @@ private fun WelcomeFeature(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
             Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(BrandGreenSoft),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = BrandIcon, modifier = Modifier.size(20.dp))
+            Icon(icon, null, tint = BrandIcon, modifier = Modifier.size(18.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, color = InkDark, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(detail, color = InkMid, fontSize = 12.sp, lineHeight = 18.sp)
+            Text(title, color = InkDark, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(detail, color = InkMid, fontSize = 12.sp, lineHeight = 17.sp)
         }
     }
     if (divider) {
-        HorizontalDivider(Modifier.padding(start = 68.dp), thickness = 0.5.dp, color = Hairline)
+        HorizontalDivider(Modifier.padding(start = 60.dp), thickness = 0.5.dp, color = Hairline)
     }
 }
 

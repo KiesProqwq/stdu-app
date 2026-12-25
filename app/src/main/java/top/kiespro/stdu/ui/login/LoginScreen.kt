@@ -33,59 +33,98 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.kiespro.stdu.ui.MainViewModel
+import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
+import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
+import top.kiespro.stdu.ui.adaptive.WindowWidthClass
 import top.kiespro.stdu.ui.theme.*
 
 @Composable
 fun LoginScreen(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val adaptive = LocalAdaptiveLayout.current
+    val isWide = adaptive.widthClass != WindowWidthClass.Compact
+    val scrollModifier = Modifier
+        .fillMaxSize()
+        .statusBarsPadding()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 26.dp)
+
     Box(
         Modifier
             .fillMaxSize()
             .background(top.kiespro.stdu.ui.theme.SageBg)
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 26.dp)
-        ) {
-            Spacer(Modifier.height(64.dp))
-
-            // 品牌区
+        if (isWide) {
             Box(
-                Modifier.size(64.dp).clip(CircleShape).background(BrandGreenSoft),
-                contentAlignment = Alignment.Center,
+                modifier = scrollModifier
+                    .displayCutoutPadding()
+                    .navigationBarsPadding(),
             ) {
-                Icon(
-                    Icons.Outlined.CalendarMonth,
-                    contentDescription = null,
-                    tint = BrandIcon,
-                    modifier = Modifier.size(30.dp),
-                )
+                AdaptiveCenteredContainer(maxWidth = 520.dp) {
+                    LoginScreenContent(
+                        viewModel = viewModel,
+                        loginBusy = state.loginBusy,
+                        topSpacer = if (adaptive.isCompactHeight) 24.dp else 64.dp,
+                    )
+                }
             }
-            Spacer(Modifier.height(14.dp))
-            Text("铁大通", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = InkDark)
-            Text("登录石家庄铁道大学统一身份认证，同步你的课表", fontSize = 13.sp, color = InkMid)
-            Spacer(Modifier.height(26.dp))
-
-            Text("第三方非官方应用 · KiesPro 独立开发", fontSize = 13.sp, color = InkMid)
-            TeachingLoginForm(viewModel)
-
-            Spacer(Modifier.height(18.dp))
-            Text(
-                "账号密码由本机直连学校官方认证系统（*.stdu.edu.cn），不经过开发者服务器中转；\n不勾选「记住密码」或使用网页/扫码登录时，本机仅保存登录会话",
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                color = InkGray,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+        } else {
+            LoginScreenContent(
+                viewModel = viewModel,
+                loginBusy = state.loginBusy,
+                topSpacer = 64.dp,
+                modifier = scrollModifier,
             )
-            top.kiespro.stdu.ui.profile.LegalLinks()
-            TextButton(onClick = { viewModel.reopenWelcome() }, enabled = !state.loginBusy,
-                modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("欢迎与初次设置", fontSize = 12.sp, color = InkMid)
-            }
+        }
+    }
+}
+
+@Composable
+private fun LoginScreenContent(
+    viewModel: MainViewModel,
+    loginBusy: Boolean,
+    topSpacer: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Spacer(Modifier.height(topSpacer))
+
+        // 品牌区
+        Box(
+            Modifier.size(64.dp).clip(CircleShape).background(BrandGreenSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.CalendarMonth,
+                contentDescription = null,
+                tint = BrandIcon,
+                modifier = Modifier.size(30.dp),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("铁大通", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = InkDark)
+        Text("登录石家庄铁道大学统一身份认证，同步你的课表", fontSize = 13.sp, color = InkMid)
+        Spacer(Modifier.height(26.dp))
+
+        Text("第三方非官方应用 · KiesPro 独立开发", fontSize = 13.sp, color = InkMid)
+        TeachingLoginForm(viewModel)
+
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "账号密码由本机直连学校官方认证系统（*.stdu.edu.cn），不经过开发者服务器中转；\n不勾选「记住密码」或使用网页/扫码登录时，本机仅保存登录会话",
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            color = InkGray,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        top.kiespro.stdu.ui.profile.LegalLinks()
+        TextButton(
+            onClick = { viewModel.reopenWelcome() },
+            enabled = !loginBusy,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) {
+            Text("欢迎与初次设置", fontSize = 12.sp, color = InkMid)
         }
     }
 }

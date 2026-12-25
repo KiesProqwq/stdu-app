@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/campus_net_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:gravity="center"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:id="@+id/campus_net_widget_tile"
+        android:layout_width="58dp"
+        android:layout_height="58dp"
+        android:background="@drawable/bg_widget_campus_net_card">
+
+        <ImageView
+            android:id="@+id/campus_net_widget_halo"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/bg_widget_campus_net_online" />
+
+        <ImageView
+            android:id="@+id/campus_net_widget_icon"
+            android:layout_width="25dp"
+            android:layout_height="25dp"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_tile_campusnet"
+            android:tint="#10B981" />
+
+        <ImageView
+            android:id="@+id/campus_net_widget_dot"
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="7dp"
+            android:layout_marginEnd="7dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/dot_widget_campus_net_online" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/campus_net_widget_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:shadowColor="#B3000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="3"
+        android:singleLine="true"
+        android:text="@string/campus_net_widget_default_status"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp" />
+</LinearLayout>

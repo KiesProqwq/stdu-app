@@ -1,8 +1,12 @@
 package top.kiespro.stdu.ui.card
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentFilter
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -41,7 +46,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -70,6 +78,7 @@ private val GateWarningRed = Color(0xFFC82828)
  * 全屏「门禁二维码」弹窗：
  * - 严格复刻随行校园门禁二维码页面结构、配色与元素比例；
  * - 打开时自动拉满屏幕亮度便于闸机扫码，关闭时恢复原亮度；
+ * - 支持可选防截屏保护（FLAG_SECURE），退到后台或息屏时自动收起弹窗；
  * - 每 30 秒自动刷新时间戳，点击二维码可手动立即刷新；
  * - 首次使用支持从相册识别门禁码截图或相机扫码导入，一次提取永久离线出码。
  */
@@ -78,12 +87,16 @@ fun IdentityQrDialog(
     cardViewModel: CampusCardViewModel,
     fallbackAccount: String,
     fallbackName: String,
+    preventScreenshot: Boolean = true,
+    onTogglePreventScreenshot: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val state by cardViewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
+    val autoCloseGuard = remember { IdentityQrAutoCloseGuard() }
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
 
     var refreshTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -119,6 +132,7 @@ fun IdentityQrDialog(
 
     // 相册导入随行校园门禁二维码截图
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        autoCloseGuard.endExternalImport()
         if (uri == null) return@rememberLauncherForActivityResult
         importBusy = true
         importError = null
@@ -142,6 +156,7 @@ fun IdentityQrDialog(
 
     // 相机扫码导入随行校园门禁二维码
     val scanLauncher = rememberLauncherForActivityResult(QrScannerContract()) { raw ->
+        autoCloseGuard.endExternalImport()
         if (raw.isNullOrBlank()) return@rememberLauncherForActivityResult
         importError = null
         cardViewModel.importIdentityQr(raw, fallbackAccount)
@@ -154,19 +169,51 @@ fun IdentityQrDialog(
             }
     }
 
+    fun launchGalleryImport() {
+        autoCloseGuard.beginExternalImport()
+        runCatching {
+            galleryLauncher.launch("image/*")
+        }.onFailure {
+            autoCloseGuard.endExternalImport()
+            importError = "无法打开系统相册，请改用相机扫码导入"
+        }
+    }
+
+    fun launchScannerImport() {
+        autoCloseGuard.beginExternalImport()
+        runCatching {
+            scanLauncher.launch("扫描随行校园门禁二维码完成一次绑定")
+        }.onFailure {
+            autoCloseGuard.endExternalImport()
+            importError = "无法打开扫码页面，请改用相册导入"
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
+            securePolicy = if (preventScreenshot) {
+                SecureFlagPolicy.SecureOn
+            } else {
+                SecureFlagPolicy.SecureOff
+            },
         ),
     ) {
-        // 打开门禁二维码时自动提升窗口亮度至最高，退出自动恢复
         val dialogView = LocalView.current
+        fun resolveDialogWindow() = (dialogView.parent as? DialogWindowProvider)?.window
+        fun resolveHostWindow() = context.findActivity()?.window
+
+        fun dismissForBackground() {
+            // 同步先隐藏 Dialog 窗口，避免切回前台首帧闪现门禁二维码
+            resolveDialogWindow()?.decorView?.visibility = View.INVISIBLE
+            latestOnDismiss()
+        }
+
+        // 打开门禁二维码时自动提升窗口亮度至最高，退出自动恢复
         DisposableEffect(dialogView) {
-            val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
-            val hostWindow = context.findActivity()?.window
-            val targetWindow = dialogWindow ?: hostWindow
+            val targetWindow = resolveDialogWindow() ?: resolveHostWindow()
             val previousBrightness = targetWindow?.attributes?.screenBrightness
             if (targetWindow != null) {
                 val params = targetWindow.attributes
@@ -179,6 +226,64 @@ fun IdentityQrDialog(
                     params.screenBrightness = previousBrightness
                     targetWindow.attributes = params
                 }
+            }
+        }
+
+        // 同步宿主 Activity 窗口的 FLAG_SECURE，避免菜单、校准弹窗或多任务卡片泄露画面
+        DisposableEffect(dialogView, preventScreenshot) {
+            val dialogWindow = resolveDialogWindow()
+            val guardedHost = resolveHostWindow()?.takeIf { it !== dialogWindow }
+            if (!preventScreenshot || guardedHost == null) {
+                onDispose {}
+            } else {
+                val hadSecure = (guardedHost.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+                if (!hadSecure) {
+                    guardedHost.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                onDispose {
+                    if (!hadSecure) {
+                        guardedHost.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
+            }
+        }
+
+        // 退到后台（ON_STOP）自动关闭门禁码弹窗；主动调起相册/扫码导入期间暂缓
+        DisposableEffect(lifecycleOwner, autoCloseGuard) {
+            val observer = LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> {
+                        val changingConfig = context.findActivity()?.isChangingConfigurations == true
+                        if (autoCloseGuard.onStop(isChangingConfigurations = changingConfig)) {
+                            dismissForBackground()
+                        }
+                    }
+                    Lifecycle.Event.ON_RESUME -> autoCloseGuard.onResume()
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        // 息屏（ACTION_SCREEN_OFF）立即自动关闭门禁码弹窗，不等待锁屏动画结束
+        DisposableEffect(context, autoCloseGuard) {
+            val appContext = context.applicationContext
+            val screenOffReceiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    if (intent?.action == Intent.ACTION_SCREEN_OFF && autoCloseGuard.onScreenOff()) {
+                        dismissForBackground()
+                    }
+                }
+            }
+            ContextCompat.registerReceiver(
+                appContext,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            onDispose {
+                runCatching { appContext.unregisterReceiver(screenOffReceiver) }
             }
         }
 
@@ -248,11 +353,47 @@ fun IdentityQrDialog(
                                 )
                             }
                             DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text("防截屏保护")
+                                        Text(
+                                            text = if (preventScreenshot) "已开启 · 禁止截屏与录屏" else "已关闭 · 允许截屏",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Security,
+                                        null,
+                                        Modifier.size(18.dp),
+                                        tint = if (preventScreenshot) GateBgBottom else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                trailingIcon = {
+                                    Switch(
+                                        checked = preventScreenshot,
+                                        onCheckedChange = null,
+                                        modifier = Modifier.scale(0.8f),
+                                        colors = SwitchDefaults.colors(
+                                            checkedTrackColor = GateBgMid,
+                                            checkedThumbColor = Color.White,
+                                        ),
+                                    )
+                                },
+                                onClick = {
+                                    haptics.confirm()
+                                    onTogglePreventScreenshot(!preventScreenshot)
+                                },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
                                 text = { Text("从相册导入门禁码截图") },
                                 leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(18.dp)) },
                                 onClick = {
                                     menuExpanded = false
-                                    galleryLauncher.launch("image/*")
+                                    launchGalleryImport()
                                 },
                             )
                             DropdownMenuItem(
@@ -260,7 +401,7 @@ fun IdentityQrDialog(
                                 leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(18.dp)) },
                                 onClick = {
                                     menuExpanded = false
-                                    scanLauncher.launch("扫描随行校园门禁二维码完成一次绑定")
+                                    launchScannerImport()
                                 },
                             )
                             if (profile != null) {
@@ -430,7 +571,7 @@ fun IdentityQrDialog(
                             }
                             Spacer(Modifier.height(18.dp))
                             Button(
-                                onClick = { galleryLauncher.launch("image/*") },
+                                onClick = { launchGalleryImport() },
                                 enabled = !importBusy,
                                 modifier = Modifier.fillMaxWidth().height(46.dp),
                                 shape = RoundedCornerShape(12.dp),
@@ -449,7 +590,7 @@ fun IdentityQrDialog(
                             }
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(
-                                onClick = { scanLauncher.launch("扫描随行校园门禁二维码完成一次绑定") },
+                                onClick = { launchScannerImport() },
                                 enabled = !importBusy,
                                 modifier = Modifier.fillMaxWidth().height(44.dp),
                                 shape = RoundedCornerShape(12.dp),
@@ -661,6 +802,43 @@ private fun ClockOffsetCalibrationDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
+}
+
+/**
+ * 门禁身份码弹窗自动收起状态机：
+ * - 应用退到后台（ON_STOP）或息屏（ACTION_SCREEN_OFF）时触发一次自动关闭；
+ * - 正在调起系统相册或扫码页导入门禁码期间暂缓关闭，防止注销 ActivityResult 回调导致导入中断；
+ * - 配置变更重建期间不误触发；同一轮弹窗至多触发一次关闭回调。
+ */
+internal class IdentityQrAutoCloseGuard {
+    var externalImportPending: Boolean = false
+        private set
+    var dismissed: Boolean = false
+        private set
+
+    fun beginExternalImport() {
+        externalImportPending = true
+    }
+
+    fun endExternalImport() {
+        externalImportPending = false
+    }
+
+    fun onResume() {
+        externalImportPending = false
+    }
+
+    fun onStop(isChangingConfigurations: Boolean = false): Boolean {
+        if (dismissed || externalImportPending || isChangingConfigurations) return false
+        dismissed = true
+        return true
+    }
+
+    fun onScreenOff(): Boolean {
+        if (dismissed || externalImportPending) return false
+        dismissed = true
+        return true
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

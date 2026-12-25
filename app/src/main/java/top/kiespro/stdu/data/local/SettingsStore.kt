@@ -62,6 +62,8 @@ data class AppSettings(
     val greetingName: String = "",
     /** 杂项页精简紧凑布局：隐藏各项描述文字并收紧间距（默认关） */
     val compactMiscLayout: Boolean = false,
+    /** 门禁身份码防截屏保护（FLAG_SECURE）：默认开启，防止长期卡号模板截屏泄露 */
+    val identityQrPreventScreenshot: Boolean = true,
     /** 杂项页大分类顺序（分类 ID 列表；空列表表示默认顺序） */
     val miscSectionOrder: List<String> = emptyList(),
     /** 杂项页小分类顺序（入口 ID 列表，仅影响各分类内部排序；空列表表示默认顺序） */
@@ -214,6 +216,7 @@ class SettingsStore(private val context: Context) {
         val showGreetingName = booleanPreferencesKey("show_greeting_name")
         val greetingName = stringPreferencesKey("greeting_name")
         val compactMiscLayout = booleanPreferencesKey("compact_misc_layout")
+        val identityQrPreventScreenshot = booleanPreferencesKey("identity_qr_prevent_screenshot")
         val miscSectionOrder = stringPreferencesKey("misc_section_order_json")
         val miscEntryOrder = stringPreferencesKey("misc_entry_order_json")
         val miscVisibilityOverrides = stringPreferencesKey("misc_visibility_overrides_json")
@@ -267,6 +270,7 @@ class SettingsStore(private val context: Context) {
             showGreetingName = p[Keys.showGreetingName] ?: false,
             greetingName = p[Keys.greetingName].orEmpty(),
             compactMiscLayout = p[Keys.compactMiscLayout] ?: false,
+            identityQrPreventScreenshot = p[Keys.identityQrPreventScreenshot] ?: true,
             miscSectionOrder = p[Keys.miscSectionOrder]
                 ?.let { raw -> runCatching { json.decodeFromString(HIDDEN_SERIALIZER, raw) }.getOrNull() }
                 ?: emptyList(),
@@ -395,14 +399,24 @@ class SettingsStore(private val context: Context) {
     suspend fun setThemeMode(value: String) = context.dataStore.edit { it[Keys.themeMode] = value }
     suspend fun setThemeColorArgb(value: Int) = context.dataStore.edit { it[Keys.themeColorArgb] = value }
     suspend fun setUseDynamicColor(value: Boolean) = context.dataStore.edit { it[Keys.useDynamicColor] = value }
-    suspend fun setCampusId(value: String) = context.dataStore.edit {
-        if (value.isBlank()) it.remove(Keys.campusId) else it[Keys.campusId] = value
+    suspend fun setCampusId(value: String) = context.dataStore.edit { p ->
+        if (value.isBlank()) {
+            p.remove(Keys.campusId)
+        } else {
+            p[Keys.campusId] = value
+            defaultPeriodProfileIdForCampus(value)?.let { profileId ->
+                applyPeriodProfile(p, profileId)
+            }
+        }
     }
     suspend fun setShowGreetingName(value: Boolean) = context.dataStore.edit {
         it[Keys.showGreetingName] = value
     }
     suspend fun setCompactMiscLayout(value: Boolean) = context.dataStore.edit {
         it[Keys.compactMiscLayout] = value
+    }
+    suspend fun setIdentityQrPreventScreenshot(value: Boolean) = context.dataStore.edit {
+        it[Keys.identityQrPreventScreenshot] = value
     }
     suspend fun setMiscSectionOrder(order: List<String>) = context.dataStore.edit {
         if (order.isEmpty()) it.remove(Keys.miscSectionOrder)
@@ -469,9 +483,13 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun selectPeriodProfile(id: String) = context.dataStore.edit { p ->
-        p[Keys.activePeriodProfileId] = id
+        applyPeriodProfile(p, id)
+    }
+
+    private fun applyPeriodProfile(p: MutablePreferences, id: String) {
         val profiles = mergeProfiles(decodeProfiles(p[Keys.periodProfiles]))
         val chosen = profiles.firstOrNull { it.id == id } ?: profiles.first()
+        p[Keys.activePeriodProfileId] = chosen.id
         p[Keys.periodTimes] = json.encodeToString(ListSerializer(PeriodTime.serializer()), chosen.periods)
     }
 

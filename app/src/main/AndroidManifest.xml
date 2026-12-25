@@ -77,6 +77,31 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- 1×1 桌面小组件：校园网一键认证（Broadcast 直连，无 Activity 闪屏） -->
+        <receiver
+            android:name=".campusnet.CampusNetWidgetProvider"
+            android:exported="false"
+            android:label="@string/campus_net_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="top.kiespro.stdu.action.CAMPUS_NET_WIDGET_TAP" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/campus_net_widget_1x1" />
+        </receiver>
+
+        <!-- 通知栏快捷开关：校园网一键认证 -->
+        <service
+            android:name=".campusnet.CampusNetTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_campusnet"
+            android:label="@string/campus_net_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

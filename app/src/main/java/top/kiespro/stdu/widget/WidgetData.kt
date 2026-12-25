@@ -6,6 +6,7 @@ import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.local.AppSettings
 import top.kiespro.stdu.data.local.SettingsStore
+import top.kiespro.stdu.data.model.CAMPUS_LONGSHAN
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
@@ -83,13 +84,24 @@ data class WidgetSnapshot(
     /** 今天没课时右栏「明日课程」 */
     val tomorrow: List<WidgetCourse> = emptyList(),
     val tomorrowLabel: String = "明日课程",
+    /** 当前生效校区 ID（用于分校区天气缓存与刷新） */
+    val campusId: String = CAMPUS_LONGSHAN,
 )
 
 object WidgetData {
 
+    suspend fun resolveCampusId(context: Context): String {
+        val settings = runCatching { SettingsStore(context).first() }.getOrNull() ?: AppSettings()
+        val schedule = ScheduleCache(context).load()
+        val scheduleHasLongshan = schedule?.courses?.takeIf { it.isNotEmpty() }?.any { "龙山" in it.campus }
+        return settings.effectiveCampusId(scheduleHasLongshan)
+    }
+
     suspend fun load(context: Context): WidgetSnapshot {
         val settings = runCatching { SettingsStore(context).first() }.getOrNull() ?: AppSettings()
         val schedule = ScheduleCache(context).load()
+        val scheduleHasLongshan = schedule?.courses?.takeIf { it.isNotEmpty() }?.any { "龙山" in it.campus }
+        val effectiveCampusId = settings.effectiveCampusId(scheduleHasLongshan)
         val pts = settings.periodTimes()
 
         if (schedule == null || schedule.isEmpty()) {
@@ -102,6 +114,7 @@ object WidgetData {
                     restText = "登录后自动同步",
                 ),
                 today = emptyList(),
+                campusId = effectiveCampusId,
             )
         }
 
@@ -174,6 +187,7 @@ object WidgetData {
             today = todayCourses,
             tomorrow = if (showTomorrow) nextCourses else emptyList(),
             tomorrowLabel = "明日课程",
+            campusId = effectiveCampusId,
         )
     }
 

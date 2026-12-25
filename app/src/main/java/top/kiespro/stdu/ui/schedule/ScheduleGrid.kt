@@ -1,5 +1,6 @@
 package top.kiespro.stdu.ui.schedule
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -19,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +34,7 @@ import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
 import java.time.LocalDate
+import java.time.LocalTime
 
 private val DAY_CHARS = listOf("一", "二", "三", "四", "五", "六", "日")
 private val MONTH_EN = listOf(
@@ -50,6 +53,102 @@ internal val ScheduleHeaderHeight = HeaderHeight
 /** 今日强调（示例图的暖红） */
 private val TodayAccent: Color
     get() = if (IsDark) Color(0xFFF08A8A) else Color(0xFFD95F5F)
+
+/** 当前时刻红线指示色（与今日强调同色系，跨粉红课程卡时保持清晰辨识度） */
+private val TimeIndicatorRed: Color
+    get() = if (IsDark) Color(0xFFFF6B6B) else Color(0xFFE5484D)
+
+/** 当日列极浅暖色底，强化今日列纵向归属 */
+private val TodayColumnTint: Color
+    get() = TodayAccent.copy(alpha = if (IsDark) 0.06f else 0.035f)
+
+internal enum class TimeIndicatorZone {
+    BEFORE_FIRST,
+    IN_PERIOD,
+    IN_BREAK,
+    AFTER_LAST,
+}
+
+internal data class CurrentTimeIndicator(
+    /** 以单节行高为单位的纵向位置（0f = 第 1 节顶部，N = 第 N 节底部） */
+    val rowPosition: Float,
+    val zone: TimeIndicatorZone,
+    /** 当前所处 1-based 节次；课间、开课前、放学后为 null */
+    val activePeriod: Int?,
+)
+
+internal fun resolveTodayColumnIndex(
+    shownDays: IntRange,
+    weekStart: LocalDate,
+    today: LocalDate?,
+): Int? {
+    if (today == null) return null
+    return shownDays.indexOfFirst { day ->
+        weekStart.plusDays((day - 1).toLong()) == today
+    }.takeIf { it >= 0 }
+}
+
+/**
+ * 将当前时刻映射到非均匀节次网格的纵向行位置：
+ * - 节次内：按起止秒数线性插值，实时反映本节已过比例；
+ * - 课间 / 午休 / 晚休：停靠在上一节与下一节交界线；
+ * - 首节前 / 末节后：分别停靠在首节顶部与末节底部。
+ */
+internal fun calculateCurrentTimeIndicator(
+    now: LocalTime,
+    periodTimes: List<PeriodTime>,
+    maxPeriod: Int,
+): CurrentTimeIndicator? {
+    if (periodTimes.isEmpty() || maxPeriod <= 0) return null
+    val timedCount = minOf(periodTimes.size, maxPeriod)
+    val slots = ArrayList<Triple<Int, Int, Int>>(timedCount)
+    for (index in 0 until timedCount) {
+        val pt = periodTimes[index]
+        val startSec = pt.startHour * 3600 + pt.startMinute * 60
+        val endSec = pt.endHour * 3600 + pt.endMinute * 60
+        if (startSec >= 0 && endSec > startSec) {
+            slots.add(Triple(index, startSec, endSec))
+        }
+    }
+    if (slots.isEmpty()) return null
+
+    val nowSec = now.toSecondOfDay()
+    val first = slots.first()
+    if (nowSec < first.second) {
+        return CurrentTimeIndicator(
+            rowPosition = first.first.toFloat(),
+            zone = TimeIndicatorZone.BEFORE_FIRST,
+            activePeriod = null,
+        )
+    }
+
+    for (i in slots.indices) {
+        val (rowIndex, startSec, endSec) = slots[i]
+        if (nowSec < startSec) {
+            val prevEndRow = slots[i - 1].first + 1
+            return CurrentTimeIndicator(
+                rowPosition = (prevEndRow + rowIndex) / 2f,
+                zone = TimeIndicatorZone.IN_BREAK,
+                activePeriod = null,
+            )
+        }
+        if (nowSec < endSec) {
+            val fraction = (nowSec - startSec).toFloat() / (endSec - startSec).toFloat()
+            return CurrentTimeIndicator(
+                rowPosition = rowIndex + fraction,
+                zone = TimeIndicatorZone.IN_PERIOD,
+                activePeriod = rowIndex + 1,
+            )
+        }
+    }
+
+    val last = slots.last()
+    return CurrentTimeIndicator(
+        rowPosition = (last.first + 1).toFloat(),
+        zone = TimeIndicatorZone.AFTER_LAST,
+        activePeriod = null,
+    )
+}
 
 /** 白色网格底 + 浅灰网格线 */
 private val GridBg: Color
@@ -70,9 +169,11 @@ fun ScheduleGrid(
     weekStart: LocalDate,
     today: LocalDate?,
     periodTimes: List<PeriodTime>,
+    nowTime: LocalTime? = null,
     paletteMap: Map<String, CoursePalette> = emptyMap(),
     showWeekend: Boolean = true,
     draft: GridDraft? = null,
+    selectedCourseKey: String? = null,
     onSlotClick: (ScheduleSlotGroup) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -91,6 +192,13 @@ fun ScheduleGrid(
     val weekendColor = BrandIcon
     val dayGroups = remember(weekCourses) {
         weekCourses.groupBy { it.dayOfWeek }.mapValues { (_, list) -> groupDayConflicts(list) }
+    }
+    val todayColumnIndex = remember(shownDays, weekStart, today) {
+        resolveTodayColumnIndex(shownDays, weekStart, today)
+    }
+    val timeIndicator = remember(todayColumnIndex, nowTime, periodTimes, maxPeriod) {
+        if (todayColumnIndex == null || nowTime == null) null
+        else calculateCurrentTimeIndicator(nowTime, periodTimes, maxPeriod)
     }
 
     Column(modifier) {
@@ -191,6 +299,7 @@ fun ScheduleGrid(
                 ) {
                     for (p in 1..maxPeriod) {
                         val pt = periodTimes.getOrNull(p - 1)
+                        val isCurrentPeriod = timeIndicator?.activePeriod == p
                         Box(
                             Modifier.fillMaxWidth().height(RowHeight),
                             contentAlignment = Alignment.Center,
@@ -201,7 +310,7 @@ fun ScheduleGrid(
                                     "$p",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = InkDark,
+                                    color = if (isCurrentPeriod) TimeIndicatorRed else InkDark,
                                 )
                                 Spacer(Modifier.height(1.dp))
                                 // 上课 / 下课时间紧凑排列
@@ -209,13 +318,13 @@ fun ScheduleGrid(
                                     pt?.startText() ?: " ",
                                     fontSize = 9.sp,
                                     lineHeight = 10.sp,
-                                    color = InkMid,
+                                    color = if (isCurrentPeriod) TimeIndicatorRed.copy(alpha = 0.85f) else InkMid,
                                 )
                                 Text(
                                     pt?.endText() ?: " ",
                                     fontSize = 9.sp,
                                     lineHeight = 10.sp,
-                                    color = InkGray,
+                                    color = if (isCurrentPeriod) TimeIndicatorRed.copy(alpha = 0.72f) else InkGray,
                                 )
                             }
                         }
@@ -223,6 +332,7 @@ fun ScheduleGrid(
                 }
 
                 shownDays.forEach { day ->
+                    val isTodayCol = today != null && weekStart.plusDays((day - 1).toLong()) == today
                     // 竖向网格线
                     Box(
                         Modifier
@@ -235,6 +345,7 @@ fun ScheduleGrid(
                             .weight(1f)
                             .fillMaxHeight()
                             .background(GridBg)
+                            .then(if (isTodayCol) Modifier.background(TodayColumnTint) else Modifier)
                     ) {
                         // 横向网格线（底层）
                         Column(Modifier.fillMaxSize()) {
@@ -249,10 +360,15 @@ fun ScheduleGrid(
                             val top = ((group.startPeriod - 1) * RowHeight.value).dp + 3.dp
                             val cardHeight =
                                 ((group.endPeriod - group.startPeriod + 1) * RowHeight.value).dp - 6.dp
+                            val activeCourse = selectedCourseKey?.let { key ->
+                                group.courses.firstOrNull { it.stableKey == key }
+                            }
                             CourseCard(
                                 group = group,
                                 narrow = narrow,
                                 paletteMap = paletteMap,
+                                selected = activeCourse != null,
+                                displayCourse = activeCourse ?: group.primary,
                                 modifier = Modifier
                                     .offset(y = top)
                                     .height(cardHeight)
@@ -282,6 +398,87 @@ fun ScheduleGrid(
                             )
                         }
                     }
+                }
+            }
+
+            // 当前时刻红线指示器：置于课程卡之上、排课手势之下，不拦截点击
+            if (timeIndicator != null && todayColumnIndex != null) {
+                val indicatorAlpha = if (draft == null) 1f else 0.35f
+                val lineColor = TimeIndicatorRed.copy(alpha = indicatorAlpha)
+                val guideColor = TimeIndicatorRed.copy(
+                    alpha = (if (IsDark) 0.24f else 0.18f) * indicatorAlpha,
+                )
+                val casingColor = GridBg.copy(alpha = 0.88f * indicatorAlpha)
+                val dayCount = shownDays.count()
+                Canvas(Modifier.fillMaxSize()) {
+                    val leftPx = LeftColumnWidth.toPx()
+                    val dividerPx = 1.dp.toPx()
+                    val colWidth = (size.width - leftPx - dayCount * dividerPx) / dayCount
+                    if (colWidth <= 0f) return@Canvas
+
+                    val rowPx = RowHeight.toPx()
+                    val edgeInsetPx = 1.5.dp.toPx()
+                    val y = (timeIndicator.rowPosition * rowPx)
+                        .coerceIn(edgeInsetPx, (size.height - edgeInsetPx).coerceAtLeast(edgeInsetPx))
+
+                    val dayStartX = leftPx + todayColumnIndex * (dividerPx + colWidth) + dividerPx
+                    val dayEndX = dayStartX + colWidth
+                    val dotRadiusPx = 3.5.dp.toPx()
+                    val dotOuterRadiusPx = 4.5.dp.toPx()
+                    val lineStrokePx = 2.dp.toPx()
+                    val casingStrokePx = 3.5.dp.toPx()
+                    val guideStrokePx = 1.dp.toPx()
+
+                    // 其余列极细参考线：把左侧节次时间自然导引到当日列
+                    val leftGuideStart = leftPx + dividerPx
+                    val leftGuideEnd = dayStartX - dotOuterRadiusPx
+                    if (todayColumnIndex > 0 && leftGuideEnd > leftGuideStart) {
+                        drawLine(
+                            color = guideColor,
+                            start = Offset(leftGuideStart, y),
+                            end = Offset(leftGuideEnd, y),
+                            strokeWidth = guideStrokePx,
+                        )
+                    }
+                    val rightGuideStart = dayEndX + dividerPx
+                    if (todayColumnIndex < dayCount - 1 && size.width > rightGuideStart) {
+                        drawLine(
+                            color = guideColor,
+                            start = Offset(rightGuideStart, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = guideStrokePx,
+                        )
+                    }
+
+                    // 当日列主红线（带底色细描边，跨粉红等浅色课程卡依旧清晰）
+                    val todayLineEnd = (dayEndX - lineStrokePx / 2f).coerceAtLeast(dayStartX)
+                    drawLine(
+                        color = casingColor,
+                        start = Offset(dayStartX, y),
+                        end = Offset(todayLineEnd, y),
+                        strokeWidth = casingStrokePx,
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = lineColor,
+                        start = Offset(dayStartX, y),
+                        end = Offset(todayLineEnd, y),
+                        strokeWidth = lineStrokePx,
+                        cap = StrokeCap.Round,
+                    )
+
+                    // 当日列左缘圆点
+                    val dotCenter = Offset(dayStartX, y)
+                    drawCircle(
+                        color = casingColor,
+                        radius = dotOuterRadiusPx,
+                        center = dotCenter,
+                    )
+                    drawCircle(
+                        color = lineColor,
+                        radius = dotRadiusPx,
+                        center = dotCenter,
+                    )
                 }
             }
 
@@ -426,13 +623,16 @@ private fun CourseCard(
     group: ScheduleSlotGroup,
     narrow: Boolean,
     paletteMap: Map<String, CoursePalette>,
+    selected: Boolean = false,
+    displayCourse: CourseBlock = group.primary,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val course = group.primary
+    val course = displayCourse
     val conflicted = group.hasConflict
     val pal = paletteMap[course.name] ?: paletteFor(course.name)
     val shape = RoundedCornerShape(5.dp)
+    val selectionColor = BrandIcon
 
     Box(modifier.fillMaxWidth()) {
         if (conflicted) {
@@ -451,15 +651,32 @@ private fun CourseCard(
             Modifier
                 .fillMaxSize()
                 .then(if (conflicted) Modifier.padding(end = 3.dp, bottom = 3.dp) else Modifier)
-                .shadow(elevation = 1.dp, shape = shape, clip = false)
+                .shadow(
+                    elevation = if (selected) 5.dp else 1.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = if (selected) selectionColor else Color.Black,
+                    spotColor = if (selected) selectionColor else Color.Black,
+                )
                 .clip(shape)
                 .background(pal.container)
                 .then(
-                    if (conflicted) Modifier.border(0.8.dp, TodayAccent.copy(alpha = 0.45f), shape)
-                    else Modifier
+                    when {
+                        selected -> Modifier.border(2.dp, selectionColor, shape)
+                        conflicted -> Modifier.border(0.8.dp, TodayAccent.copy(alpha = 0.45f), shape)
+                        else -> Modifier
+                    }
                 )
                 .liquidPress(pressedScale = 0.96f, pressedAlpha = 0.92f, haptic = HapticType.TAP, onClick = onClick)
         ) {
+            if (selected) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(selectionColor)
+                )
+            }
             if (conflicted) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

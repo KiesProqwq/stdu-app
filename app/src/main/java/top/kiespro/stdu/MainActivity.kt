@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.kiespro.stdu.ui.MainScaffold
 import top.kiespro.stdu.ui.MainViewModel
+import top.kiespro.stdu.ui.adaptive.ProvideAdaptiveLayout
 import top.kiespro.stdu.ui.login.FetchProgressScreen
 import top.kiespro.stdu.ui.login.LoginScreen
 import top.kiespro.stdu.ui.theme.SageBg
@@ -36,7 +37,9 @@ class MainActivity : ComponentActivity() {
         handleWidgetIntent(intent)
         setContent {
             TimetableTheme {
-                AppRoot(viewModel)
+                ProvideAdaptiveLayout {
+                    AppRoot(viewModel)
+                }
             }
         }
     }

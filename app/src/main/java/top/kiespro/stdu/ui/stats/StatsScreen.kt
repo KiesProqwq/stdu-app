@@ -40,6 +40,8 @@ import top.kiespro.stdu.data.model.BusyBlock
 import top.kiespro.stdu.data.model.CourseMeta
 import top.kiespro.stdu.data.model.CourseType
 import top.kiespro.stdu.ui.MainViewModel
+import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
+import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.IsDark
 
@@ -147,10 +149,15 @@ private val typeDeep: (String) -> Color = { t -> deepOf(typeColor(t)) }
 
 // ============================================================ 入口
 
+private val LocalStatCardOuterPadding = compositionLocalOf { 16.dp }
+private val LocalStatCardCompact = compositionLocalOf { false }
+
 /** 统计区：嵌入「发现」页（课程异动置顶之下），滚动与底栏留白由宿主页负责 */
 @Composable
 fun StatsContent(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val adaptive = LocalAdaptiveLayout.current
+    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val schedule = state.schedule
     val bundle = remember(schedule, state.week, state.settings.termWeeks, state.settings) {
         if (schedule == null) null
@@ -160,102 +167,154 @@ fun StatsContent(viewModel: MainViewModel) {
     var showMetaSheet by remember { mutableStateOf(false) }
     var showBusyDialog by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            "课表统计",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            // 小节标题直接坐在页面背景上，深色模式跟随主题（卡片内文字仍用 Token 色）
-            color = InkDark,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        Text(
-            if (bundle?.hasData == true) "第 ${bundle.week} 周 · 共 ${bundle.weekCourses.size} 门课" else "暂无课表数据",
-            fontSize = 12.sp,
-            color = TEXT_WEAK,
-            modifier = Modifier.padding(horizontal = 20.dp).padding(top = 3.dp),
-        )
-        Spacer(Modifier.height(12.dp))
+    AdaptiveCenteredContainer(maxWidth = 1080.dp) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val useTwoColumns = adaptive.useTwoColumnCards && maxWidth >= 600.dp
+            val compactCards = useTwoColumns && maxWidth < 680.dp
 
-        when {
-            schedule == null -> EmptyCard("尚未同步课表\n去「课程表」页登录并同步后查看统计")
-            bundle == null || !bundle.hasData -> EmptyCard("本周没有课程\n切到有课的周次再来查看统计")
-            else -> {
-                val portrait = remember(schedule, state.settings.courseMeta) {
-                    StatsCalculator.typePortrait(schedule.courses, state.settings.courseMeta)
-                }
-                // 学费按教务专业名自动匹配收费标准（专业 / 班级 / 学院文本最长关键词匹配）
-                val student = schedule.student
-                val tuitionInfo = remember(schedule) {
-                    MajorFee.lookup(student.major, student.className, student.department)
-                }
-                val tuition = tuitionInfo?.second ?: state.settings.tuitionFee
-                val progress = remember(schedule, state.week, state.settings.termWeeks) {
-                    StatsCalculator.semesterProgress(schedule.courses, state.week, state.settings.termWeeks)
-                }
-                // 两个趣味指数：统计范围跟随「显示周六/周日」设置
-                val statDays = if (state.settings.showWeekend) 7 else 5
-                val health = remember(schedule, state.week, state.settings) {
-                    StatsCalculator.healthIndex(
-                        schedule.courses, state.week, state.settings.periodTimes(), statDays,
-                    )
-                }
-                val prison = remember(schedule, state.week, state.settings) {
-                    StatsCalculator.prisonIndex(
-                        schedule.courses, state.week, state.settings.periodTimes(), statDays,
-                    )
-                }
-                val freeBlocks = remember(schedule, state.week, state.settings) {
-                    StatsCalculator.freeBlockAnalysis(
-                        schedule.courses, state.week, state.settings.periodTimes(), statDays,
-                        state.settings.busyBlocks,
-                    )
-                }
-                SemesterCard(progress, tuition)
-                Spacer(Modifier.height(14.dp))
-                TuitionCard(
-                    courses = schedule.courses,
-                    week = state.week,
-                    progress = progress,
-                    tuition = tuition,
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    "课表统计",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    // 小节标题直接坐在页面背景上，深色模式跟随主题（卡片内文字仍用 Token 色）
+                    color = InkDark,
+                    modifier = Modifier.padding(horizontal = 20.dp),
                 )
-                Spacer(Modifier.height(14.dp))
-                PeriodProfileCard(bundle)
-                Spacer(Modifier.height(14.dp))
-                TypeCard(portrait) { showMetaSheet = true }
-                Spacer(Modifier.height(14.dp))
-                WeekDensityCard(bundle)
-                Spacer(Modifier.height(14.dp))
-                HealthIndexCard(health)
-                Spacer(Modifier.height(14.dp))
-                PrisonIndexCard(prison)
-                Spacer(Modifier.height(14.dp))
-                FreeTimeCard(
-                    analysis = freeBlocks,
-                    busyBlocks = state.settings.busyBlocks,
-                    weekDays = statDays,
-                    onAdd = { showBusyDialog = true },
-                    onRemove = { viewModel.removeBusyBlock(it) },
+                Text(
+                    if (bundle?.hasData == true) "第 ${bundle.week} 周 · 共 ${bundle.weekCourses.size} 门课" else "暂无课表数据",
+                    fontSize = 12.sp,
+                    color = TEXT_WEAK,
+                    modifier = Modifier.padding(horizontal = 20.dp).padding(top = 3.dp),
                 )
+                Spacer(Modifier.height(12.dp))
+
+                when {
+                    schedule == null -> EmptyCard("尚未同步课表\n去「课程表」页登录并同步后查看统计")
+                    bundle == null || !bundle.hasData -> EmptyCard("本周没有课程\n切到有课的周次再来查看统计")
+                    else -> {
+                        val portrait = remember(schedule, state.settings.courseMeta) {
+                            StatsCalculator.typePortrait(schedule.courses, state.settings.courseMeta)
+                        }
+                        // 学费按教务专业名自动匹配收费标准（专业 / 班级 / 学院文本最长关键词匹配）
+                        val student = schedule.student
+                        val tuitionInfo = remember(schedule) {
+                            MajorFee.lookup(student.major, student.className, student.department)
+                        }
+                        val tuition = tuitionInfo?.second ?: state.settings.tuitionFee
+                        val progress = remember(schedule, state.week, state.settings.termWeeks) {
+                            StatsCalculator.semesterProgress(schedule.courses, state.week, state.settings.termWeeks)
+                        }
+                        // 两个趣味指数：统计范围跟随「显示周六/周日」设置
+                        val statDays = if (state.settings.showWeekend) 7 else 5
+                        val health = remember(schedule, state.week, state.settings) {
+                            StatsCalculator.healthIndex(
+                                schedule.courses, state.week, state.settings.periodTimes(), statDays,
+                            )
+                        }
+                        val prison = remember(schedule, state.week, state.settings) {
+                            StatsCalculator.prisonIndex(
+                                schedule.courses, state.week, state.settings.periodTimes(), statDays,
+                            )
+                        }
+                        val freeBlocks = remember(schedule, state.week, state.settings) {
+                            StatsCalculator.freeBlockAnalysis(
+                                schedule.courses, state.week, state.settings.periodTimes(), statDays,
+                                state.settings.busyBlocks,
+                            )
+                        }
+                        if (useTwoColumns) {
+                            CompositionLocalProvider(
+                                LocalStatCardOuterPadding provides 0.dp,
+                                LocalStatCardCompact provides compactCards,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        SemesterCard(progress, tuition)
+                                        PeriodProfileCard(bundle)
+                                        HealthIndexCard(health)
+                                        FreeTimeCard(
+                                            analysis = freeBlocks,
+                                            busyBlocks = state.settings.busyBlocks,
+                                            weekDays = statDays,
+                                            onAdd = { showBusyDialog = true },
+                                            onRemove = { viewModel.removeBusyBlock(it) },
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        TuitionCard(
+                                            courses = schedule.courses,
+                                            week = state.week,
+                                            progress = progress,
+                                            tuition = tuition,
+                                        )
+                                        TypeCard(portrait) { showMetaSheet = true }
+                                        WeekDensityCard(bundle)
+                                        PrisonIndexCard(prison)
+                                    }
+                                }
+                            }
+                        } else {
+                            SemesterCard(progress, tuition)
+                            Spacer(Modifier.height(14.dp))
+                            TuitionCard(
+                                courses = schedule.courses,
+                                week = state.week,
+                                progress = progress,
+                                tuition = tuition,
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            PeriodProfileCard(bundle)
+                            Spacer(Modifier.height(14.dp))
+                            TypeCard(portrait) { showMetaSheet = true }
+                            Spacer(Modifier.height(14.dp))
+                            WeekDensityCard(bundle)
+                            Spacer(Modifier.height(14.dp))
+                            HealthIndexCard(health)
+                            Spacer(Modifier.height(14.dp))
+                            PrisonIndexCard(prison)
+                            Spacer(Modifier.height(14.dp))
+                            FreeTimeCard(
+                                analysis = freeBlocks,
+                                busyBlocks = state.settings.busyBlocks,
+                                weekDays = statDays,
+                                onAdd = { showBusyDialog = true },
+                                onRemove = { viewModel.removeBusyBlock(it) },
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(adaptive.bottomBarInset + navBarBottom))
+
+                if (showBusyDialog) {
+                    BusyBlockDialog(
+                        weekDays = if (state.settings.showWeekend) 7 else 5,
+                        onConfirm = { title, day, s, e -> viewModel.addBusyBlock(title, day, s, e) },
+                        onDismiss = { showBusyDialog = false },
+                    )
+                }
+                if (showMetaSheet && schedule != null) {
+                    MetaSheet(
+                        courses = schedule.courses,
+                        metaMap = state.settings.courseMeta,
+                        onSave = { name, meta -> viewModel.setCourseMeta(name, meta) },
+                        onDismiss = { showMetaSheet = false },
+                    )
+                }
             }
-        }
-
-        Spacer(Modifier.height(80.dp))
-
-        if (showBusyDialog) {
-            BusyBlockDialog(
-                weekDays = if (state.settings.showWeekend) 7 else 5,
-                onConfirm = { title, day, s, e -> viewModel.addBusyBlock(title, day, s, e) },
-                onDismiss = { showBusyDialog = false },
-            )
-        }
-        if (showMetaSheet && schedule != null) {
-            MetaSheet(
-                courses = schedule.courses,
-                metaMap = state.settings.courseMeta,
-                onSave = { name, meta -> viewModel.setCourseMeta(name, meta) },
-                onDismiss = { showMetaSheet = false },
-            )
         }
     }
 }
@@ -271,9 +330,10 @@ private fun StatCard(
     trailing: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    val outerHorizontal = LocalStatCardOuterPadding.current
     Column(
         Modifier
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = outerHorizontal)
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(PAGE_CARD)
@@ -605,10 +665,11 @@ private fun PeriodProfileCard(b: StatsCalculator.Bundle) {
         Spacer(Modifier.height(14.dp))
 
         // 饼图 + 图例（0 值扇区不绘制，图例置灰）
+        val compact = LocalStatCardCompact.current
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(120.dp)) {
-                    val stroke = 24.dp.toPx()
+                Canvas(Modifier.size(if (compact) 104.dp else 120.dp)) {
+                    val stroke = (if (compact) 20.dp else 24.dp).toPx()
                     val inset = stroke / 2
                     val rect = Size(size.width - inset * 2, size.height - inset * 2)
                     val segs = listOf(
@@ -638,7 +699,7 @@ private fun PeriodProfileCard(b: StatsCalculator.Bundle) {
                     Text("节 / 周", fontSize = 9.sp, color = TEXT_WEAK)
                 }
             }
-            Spacer(Modifier.width(18.dp))
+            Spacer(Modifier.width(if (compact) 14.dp else 18.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 LegendRow(INDIGO, "上午", b.morningLessons, total)
                 LegendRow(AMBER, "下午", b.afternoonLessons, total)
@@ -1058,6 +1119,7 @@ private fun AdviceBlock(text: String) {
 // ============================================================ 课程坐牢指数
 
 /** 课程坐牢指数卡：指数大数字 + 一周坐牢日历 + 分类统计 + 连堂明细 + 吐槽文案 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PrisonIndexCard(p: StatsCalculator.PrisonIndex) {
     val color = degreeColor(p.score)
@@ -1109,7 +1171,10 @@ private fun PrisonIndexCard(p: StatsCalculator.PrisonIndex) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             LegendDot(INDIGO, "上午坐牢 ${p.amPrisonDays} 天")
             LegendDot(AMBER, "下午坐牢 ${p.pmPrisonDays} 天")
             LegendDot(RED, "全天坐牢 ${p.fullPrisonDays} 天")

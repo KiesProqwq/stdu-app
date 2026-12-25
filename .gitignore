@@ -22,6 +22,7 @@ server/api/config.php
 *.p12
 
 # 本地参考资料、截图与发布产物
+/TODO.md
 /.local/
 .release-private/
 reference/

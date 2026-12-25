@@ -11,6 +11,8 @@ import top.kiespro.stdu.data.academic.GradesCache
 import top.kiespro.stdu.data.academic.ScheduleCache
 import top.kiespro.stdu.data.academic.ScheduleRepository
 import top.kiespro.stdu.data.academic.StduAcademicClient
+import top.kiespro.stdu.data.campusnet.CampusNetRepository
+import top.kiespro.stdu.data.campusnet.CampusNetStore
 import top.kiespro.stdu.data.card.CampusCardStore
 import top.kiespro.stdu.data.card.StduCardClient
 import top.kiespro.stdu.data.food.LongshanFoodCache
@@ -32,6 +34,8 @@ class AppContainer(context: Context) {
     val examCache by lazy { ExamCache(appContext.filesDir) }
     val libraryStatsCache by lazy { LibraryStatsCache(appContext) }
     val campusCardStore by lazy { CampusCardStore(appContext) }
+    val campusNetStore by lazy { CampusNetStore(appContext) }
+    val campusNetRepository by lazy { CampusNetRepository(appContext, campusNetStore) }
     val outingStore by lazy { OutingStore(appContext) }
     val longshanFoodCache by lazy { LongshanFoodCache(appContext) }
     val ektaStore by lazy { top.kiespro.stdu.data.ekta.EktaStore(appContext) }

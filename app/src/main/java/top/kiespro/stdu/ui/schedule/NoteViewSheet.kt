@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,106 +47,160 @@ fun NoteViewSheet(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var viewerPath by remember(note.id) { mutableStateOf<String?>(null) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = SheetColor,
     ) {
-        Column(
-            Modifier
+        NoteViewContent(
+            courseName = courseName,
+            note = note,
+            onEdit = onEdit,
+            onDelete = onDelete,
+            modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
-                .padding(bottom = 26.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CourseMonogram(courseName, size = 34.dp, corner = 11.dp, fontSize = 15.sp)
-                Spacer(Modifier.width(9.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        NoteKindChip(note.kind)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            courseName,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                            color = InkGray,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        if (note.done) "已完成" else "未完成",
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (note.done) InkGray else InkDark,
-                    )
-                }
+                .padding(bottom = 26.dp),
+        )
+    }
+}
+
+/** 可复用的课程笔记只读查看内容（供底部抽屉与宽屏侧栏内联查看共用）。 */
+@Composable
+internal fun NoteViewContent(
+    courseName: String,
+    note: CourseNote,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    onToggleDone: (() -> Unit)? = null,
+    onCourseClick: (() -> Unit)? = null,
+) {
+    var viewerPath by remember(note.id) { mutableStateOf<String?>(null) }
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
                 Icon(
-                    Icons.Outlined.EditNote,
-                    "编辑",
+                    Icons.AutoMirrored.Outlined.ArrowBack,
+                    "返回",
                     tint = InkDark,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .liquidPress(pressedScale = 0.9f, onClick = onEdit)
-                        .padding(8.dp),
+                        .liquidPress(pressedScale = 0.9f, onClick = onBack)
+                        .padding(7.dp),
                 )
-                Icon(
-                    Icons.Outlined.DeleteOutline,
-                    "删除",
-                    tint = InkGray,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .liquidPress(pressedScale = 0.9f, haptic = HapticType.REJECT, onClick = onDelete)
-                        .padding(8.dp),
-                )
+                Spacer(Modifier.width(4.dp))
             }
-
-            if (note.remindAt != null) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(GlassControlColor)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Outlined.NotificationsNone, null, Modifier.size(15.dp), tint = InkMid)
-                    Spacer(Modifier.width(8.dp))
+            CourseMonogram(courseName, size = 34.dp, corner = 11.dp, fontSize = 15.sp)
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NoteKindChip(note.kind)
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        "提醒 ${formatRemind(note.remindAt)}" +
-                            note.remindText.takeIf { it.isNotBlank() && it != "自定义" }?.let { " · $it" }.orEmpty(),
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp,
-                        color = InkDark,
+                        courseName,
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp,
+                        color = if (onCourseClick != null) BrandAccentText else InkGray,
+                        fontWeight = if (onCourseClick != null) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .then(
+                                if (onCourseClick != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .liquidPress(pressedScale = 0.95f, haptic = HapticType.TICK, onClick = onCourseClick)
+                                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                                } else {
+                                    Modifier
+                                }
+                            ),
                     )
                 }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    if (note.done) "已完成" else "未完成",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (note.done) InkGray else InkDark,
+                    modifier = Modifier.then(
+                        if (onToggleDone != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .liquidPress(pressedScale = 0.94f, haptic = HapticType.TICK, onClick = onToggleDone)
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                        } else {
+                            Modifier
+                        }
+                    ),
+                )
             }
-
-            Spacer(Modifier.height(14.dp))
-            Text(
-                note.content.ifBlank { if (note.images.isNotEmpty()) "（只有图片）" else "（空）" },
-                fontSize = 14.5.sp,
-                lineHeight = 22.sp,
-                color = if (note.done) InkMid else InkDark,
+            Icon(
+                Icons.Outlined.EditNote,
+                "编辑",
+                tint = InkDark,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .liquidPress(pressedScale = 0.9f, onClick = onEdit)
+                    .padding(8.dp),
             )
+            Icon(
+                Icons.Outlined.DeleteOutline,
+                "删除",
+                tint = InkGray,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .liquidPress(pressedScale = 0.9f, haptic = HapticType.REJECT, onClick = onDelete)
+                    .padding(8.dp),
+            )
+        }
 
-            if (note.images.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    note.images.forEach { path ->
-                        NoteBigImage(path) { viewerPath = path }
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("点图片看大图", fontSize = 11.sp, lineHeight = 15.sp, color = InkGray)
+        if (note.remindAt != null) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(GlassControlColor)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.NotificationsNone, null, Modifier.size(15.dp), tint = InkMid)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "提醒 ${formatRemind(note.remindAt)}" +
+                        note.remindText.takeIf { it.isNotBlank() && it != "自定义" }?.let { " · $it" }.orEmpty(),
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                    color = InkDark,
+                )
             }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Text(
+            note.content.ifBlank { if (note.images.isNotEmpty()) "（只有图片）" else "（空）" },
+            fontSize = 14.5.sp,
+            lineHeight = 22.sp,
+            color = if (note.done) InkMid else InkDark,
+        )
+
+        if (note.images.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                note.images.forEach { path ->
+                    NoteBigImage(path) { viewerPath = path }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("点图片看大图", fontSize = 11.sp, lineHeight = 15.sp, color = InkGray)
         }
     }
     viewerPath?.let { path ->

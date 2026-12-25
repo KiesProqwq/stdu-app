@@ -28,6 +28,7 @@ enum class MiscEntryId(
     EXAMS("exams", "考试查询", MiscEntrySection.ACADEMIC),
     EKTA("ekta", "第二课堂", MiscEntrySection.ACADEMIC),
     OUTING("outing", "龙山外出登记", MiscEntrySection.STUDENT_AFFAIRS, longshanOnlyByDefault = true),
+    CAMPUS_NET("campus_net", "校园网认证", MiscEntrySection.CAMPUS_LIFE),
     FOOD_WHEEL("food_wheel", "随机吃什么转盘", MiscEntrySection.CAMPUS_LIFE, longshanOnlyByDefault = true),
     LIBRARY("library", "馆藏检索与借阅", MiscEntrySection.LIBRARY),
     CAMPUS_CARD("campus_card", "一卡通查询", MiscEntrySection.CAMPUS_CARD),
