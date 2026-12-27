@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -203,7 +204,14 @@ object CourseLiveIsland {
 
     fun requestSync(context: Context) {
         val app = context.applicationContext
-        scope.launch { runCatching { syncNow(app) } }
+        scope.launch {
+            try {
+                syncNow(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun launchForReceiver(
@@ -214,13 +222,16 @@ object CourseLiveIsland {
         val app = context.applicationContext
         scope.launch {
             try {
-                runCatching {
+                try {
                     if (intent.action == ACTION_DISMISS) {
                         val key = intent.getStringExtra(EXTRA_OCCURRENCE_KEY).orEmpty()
                         dismissNow(app, key)
                     } else {
                         syncNow(app)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 }
             } finally {
                 pendingResult.finish()

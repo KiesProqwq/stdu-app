@@ -29,7 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import top.kiespro.stdu.notify.CourseLiveIsland
 import top.kiespro.stdu.notify.LiveUpdates
 import top.kiespro.stdu.notify.LiveAlarms
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.glass.rememberAppHaptics
@@ -126,30 +126,16 @@ fun SettingsItem(title: String, icon: ImageVector, subtitle: String? = null, val
     enabled: Boolean = true, danger: Boolean = false, divider: Boolean = false,
     valueColor: Color = InkGray, iconTint: Color = BrandIcon, onClick: () -> Unit) {
     val compact = LocalSettingsCompact.current
-    val maxValueWidth = if (subtitle.isNullOrBlank()) 136.dp else 108.dp
-    SettingsRow(title, icon, subtitle, enabled, danger, onClick, iconTint = iconTint) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (value != null) {
-                Text(
-                    text = value,
-                    color = valueColor,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.widthIn(max = maxValueWidth),
-                )
-            }
-            Icon(
-                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                null,
-                tint = if (danger) DangerFg else InkGray,
-                modifier = Modifier.size(if (compact) 18.dp else 20.dp),
-            )
-        }
+    SettingsRow(
+        title, icon, subtitle, enabled, danger, onClick,
+        iconTint = iconTint, value = value, valueColor = valueColor,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            null,
+            tint = if (danger) DangerFg else InkGray,
+            modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+        )
     }
     if (divider) SettingsDivider()
 }
@@ -190,6 +176,7 @@ internal fun AccountItem(title: String, icon: ImageVector, account: String, logg
 @Composable
 private fun SettingsRow(title: String, icon: ImageVector, subtitle: String?, enabled: Boolean, danger: Boolean,
     onClick: () -> Unit, subtitleColor: Color = InkGray, iconTint: Color = BrandIcon,
+    value: String? = null, valueColor: Color = InkGray,
     haptic: HapticType = if (danger) HapticType.REJECT else HapticType.TAP,
     trailing: @Composable RowScope.() -> Unit) {
     val compact = LocalSettingsCompact.current
@@ -220,11 +207,50 @@ private fun SettingsRow(title: String, icon: ImageVector, subtitle: String?, ena
             tint = (if (danger) DangerFg else iconTint).copy(alpha = if (enabled) 1f else .4f),
             modifier = Modifier.size(if (compact) 22.dp else 24.dp),
         )
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (danger) DangerFg else InkDark)
-            if (shownSubtitle != null) Text(shownSubtitle, fontSize = 12.sp, lineHeight = 17.sp, color = subtitleColor, modifier = Modifier.padding(top = 3.dp))
-        }
+        SettingsRowText(
+            title = title,
+            subtitle = shownSubtitle,
+            titleColor = if (danger) DangerFg else InkDark,
+            subtitleColor = subtitleColor,
+            value = value,
+            valueColor = valueColor,
+            modifier = Modifier.weight(1f),
+        )
         trailing()
+    }
+}
+
+@Composable
+internal fun SettingsRowText(
+    title: String,
+    subtitle: String?,
+    titleColor: Color,
+    subtitleColor: Color,
+    value: String?,
+    valueColor: Color,
+    modifier: Modifier = Modifier,
+    titleWeight: FontWeight = FontWeight.Medium,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        val heading: @Composable () -> Unit = {
+            Text(title, fontSize = 15.sp, fontWeight = titleWeight, color = titleColor)
+        }
+        if (value.isNullOrBlank()) {
+            heading()
+        } else {
+            AdaptivePair(leading = heading) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = valueColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!subtitle.isNullOrBlank()) {
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = subtitleColor)
+        }
     }
 }
 
@@ -236,9 +262,11 @@ internal fun SettingsDivider() {
 
 @Composable
 internal fun SettingsValue(label: String, value: String, valueColor: Color = InkGray) {
-    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(label, color = InkMid, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text(value.ifBlank { "暂无信息" }, color = valueColor, fontSize = 13.sp, modifier = Modifier.weight(1.5f))
+    AdaptivePair(
+        modifier = Modifier.padding(16.dp),
+        leading = { Text(label, color = InkMid, style = MaterialTheme.typography.bodyMedium) },
+    ) {
+        Text(value.ifBlank { "暂无信息" }, color = valueColor, fontSize = 13.sp)
     }
 }
 

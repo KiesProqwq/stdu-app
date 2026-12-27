@@ -241,7 +241,7 @@ data class EktaMyActivity(
     fun needsSignReminder(nowMs: Long): Boolean = eligibleForSignReminder && endTime > nowMs
 }
 
-/** 已报名活动概览计数，用于顶部角标、杂项入口和「已报名」页概览卡 */
+/** 已报名活动计数，用于顶部角标、杂项入口和「已报名」页筛选栏 */
 data class EktaRegistrationSummary(
     val unattendedCount: Int = 0,
     val ongoingCount: Int = 0,

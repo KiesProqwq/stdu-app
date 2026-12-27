@@ -52,7 +52,8 @@ class CampusRouterTest {
     }
 
     @Test fun academicLinksAndSearchOnlyUseActualNumbers() {
-        val overview = CampusMapRepository.webUrl(null, null, null, RouteMode.FASTEST, true, true).toHttpUrl()
+        val overview = CampusMapRepository.webUrl(MapCampus.MAIN, null, null, null, RouteMode.FASTEST, true, true).toHttpUrl()
+        assertEquals("main", overview.queryParameter("campus"))
         assertEquals("all", overview.queryParameter("building"))
         assertNull(overview.queryParameter("floor"))
         assertEquals("A201", classroomQuery("基础教学楼 201", "校本部"))
@@ -88,16 +89,16 @@ class CampusRouterTest {
     @Test fun webLinksCarryOnlySelectedMapOptions() {
         val from = "A-E1@A-F1"
         val to = "A-F4-R05"
-        val link = CampusMapRepository.webUrl("A-F4", from, to, RouteMode.STEP_FREE, false, true).toHttpUrl()
+        val link = CampusMapRepository.webUrl(MapCampus.MAIN, "A-F4", from, to, RouteMode.STEP_FREE, false, true).toHttpUrl()
         assertEquals("https", link.scheme)
         assertEquals(CampusMapRepository.HOST, link.host)
         assertEquals("/map/", link.encodedPath)
-        assertEquals(setOf("building", "floor", "mode", "view", "signage", "from", "to", "embed"), link.queryParameterNames)
+        assertEquals(setOf("campus", "building", "floor", "mode", "view", "signage", "from", "to", "embed"), link.queryParameterNames)
         assertEquals("4", link.queryParameter("floor"))
         assertEquals("step_free", link.queryParameter("mode"))
         assertEquals(from, link.queryParameter("from"))
         assertEquals(to, link.queryParameter("to"))
-        val empty = CampusMapRepository.webUrl("B-F2", null, null, RouteMode.FASTEST, true, false).toHttpUrl()
+        val empty = CampusMapRepository.webUrl(MapCampus.MAIN, "B-F2", null, null, RouteMode.FASTEST, true, false).toHttpUrl()
         assertNull(empty.queryParameter("embed"))
         assertNull(empty.queryParameter("to"))
     }

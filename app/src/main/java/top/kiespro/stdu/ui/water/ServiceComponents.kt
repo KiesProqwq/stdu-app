@@ -82,7 +82,7 @@ internal fun DeviceManagementHeader(title: String = "设备管理", onBack: () -
     val haptics = rememberAppHaptics()
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { haptics.tap(); onBack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回", tint = InkDark) }
-        Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkDark)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = InkDark)
     }
 }
 

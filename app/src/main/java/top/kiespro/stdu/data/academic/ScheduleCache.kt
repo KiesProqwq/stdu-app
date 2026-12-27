@@ -102,7 +102,13 @@ class ScheduleCache(directory: File) {
         latestLoaded = false
         latestCache = null
         termCache.clear()
-        runCatching { file.delete() }
-        runCatching { terms.deleteRecursively() }
+        try {
+            file.delete()
+        } catch (_: Exception) {
+        }
+        try {
+            terms.deleteRecursively()
+        } catch (_: Exception) {
+        }
     }
 }

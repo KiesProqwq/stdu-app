@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.ekta.*
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
@@ -254,8 +255,9 @@ internal fun EktaActivityDetailSheet(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(EktaChipIdleBg)
                                 .liquidPress(pressedScale = 0.98f, haptic = HapticType.TAP) {
-                                    runCatching {
+                                    try {
                                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(att.url)))
+                                    } catch (_: Exception) {
                                     }
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -415,13 +417,16 @@ internal fun EktaNoticesSheet(
                                 .background(CardWhite)
                                 .padding(14.dp),
                         ) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    item.subTypeName.ifBlank { "系统通知" },
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = InkDark,
-                                )
+                            AdaptivePair(
+                                leading = {
+                                    Text(
+                                        item.subTypeName.ifBlank { "系统通知" },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = InkDark,
+                                    )
+                                },
+                            ) {
                                 if (item.ctime > 0L) {
                                     Text(ektaFormatDateTime(item.ctime), fontSize = 11.sp, color = InkGray)
                                 }
@@ -502,7 +507,7 @@ internal fun EktaRewardApplySheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(target.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = InkDark)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (target.classifyName.isNotBlank()) {
                     val (fg, bg) = ektaClassifyPalette(target.classifyName)
                     EktaTagBadge(target.classifyName, bg, fg)

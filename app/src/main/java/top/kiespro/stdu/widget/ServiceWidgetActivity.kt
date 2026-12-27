@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import top.kiespro.stdu.TimetableApp
+import top.kiespro.stdu.data.water.Life798WaterApi
 import top.kiespro.stdu.data.water.WaterStore
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.InkGray
@@ -50,7 +53,7 @@ class ServiceWidgetActivity : ComponentActivity() {
                 LifeTheme(ServiceKind.Drinking) {
                     var bind by rememberSaveable { mutableStateOf(intent.getBooleanExtra("bind", false) || binding == null) }
                     if (bind) WidgetBindingPage(id, water, ::finish)
-                    else WidgetControlPage(id, binding!!, water, { bind = true }, ::finish)
+                    else WidgetControlPage(id, binding!!, { bind = true }, ::finish)
                 }
             }
         }
@@ -127,34 +130,52 @@ private fun WidgetBindingPage(id: Int, waterModel: WaterViewModel, close: () -> 
 private fun WidgetControlPage(
     id: Int,
     binding: ServiceWidgetBinding,
-    water: WaterViewModel,
     rebind: () -> Unit,
     close: () -> Unit,
 ) {
     val context = LocalContext.current
-    val ws by water.state.collectAsStateWithLifecycle()
-    val busy = ws.busy
-    val message = ws.message
-    val error = ws.error
+    val app = remember(context) { context.applicationContext as TimetableApp }
+    val coordinator = remember(app) { app.container.waterWidgetCoordinator }
     var launched by rememberSaveable { mutableStateOf(false) }
-    val store = remember { ServiceWidgetStore(context) }
+    var opFlow by remember(id) { mutableStateOf(if (launched) coordinator.stateOf(id) else null) }
+    val fallbackFlow = remember(launched) {
+        MutableStateFlow(
+            if (launched) WidgetUnlockState(running = false, message = "操作已中断，请返回桌面确认状态", error = true)
+            else WidgetUnlockState(running = true),
+        )
+    }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(id) {
         if (!launched) {
+            opFlow = coordinator.start(
+                widgetId = id,
+                writeStatus = { status -> ServiceWidgetStore(app).status(id, status) },
+                refreshWidget = { ServiceWidgetUpdater.updateAll(app) },
+                execute = {
+                    val outcome = WaterViewModel.executeStoredDeviceUnlock(
+                        store = WaterStore(app),
+                        api798 = Life798WaterApi(),
+                        account = binding.accountPhone,
+                        widgetDeviceId = binding.deviceId,
+                    )
+                    WidgetUnlockResult(message = outcome.message, error = outcome.error)
+                },
+            )
             launched = true
-            store.status(id, "正在解锁饮水机…")
-            ServiceWidgetUpdater.update(context, id)
-            water.startFromWidget(binding.accountPhone, binding.deviceId)
+        } else if (opFlow == null) {
+            opFlow = coordinator.stateOf(id)
         }
     }
+
+    val opState by (opFlow ?: fallbackFlow).collectAsStateWithLifecycle()
+    val busy = opState.running
+    val message = opState.message
+    val error = opState.error
+
     LaunchedEffect(launched, busy, message, error) {
-        if (launched && !busy && message != null) {
-            store.status(id, message)
-            ServiceWidgetUpdater.update(context, id)
-            if (!error) {
-                delay(900)
-                close()
-            }
+        if (launched && !busy && message != null && !error) {
+            delay(900)
+            close()
         }
     }
 

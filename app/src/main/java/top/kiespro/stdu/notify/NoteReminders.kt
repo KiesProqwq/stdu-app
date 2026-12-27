@@ -47,13 +47,14 @@ object NoteReminders {
             .filter { !it.done && it.remindAt != null && it.remindAt > now }
             .minByOrNull { it.remindAt ?: Long.MAX_VALUE } ?: return
         val target = next.remindAt ?: return
-        runCatching {
+        try {
             val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
             if (exact) {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pi)
             } else {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, target, pi)
             }
+        } catch (_: Exception) {
         }
     }
 
@@ -124,7 +125,10 @@ object NoteReminders {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFY_ID, notification) }
+        try {
+            NotificationManagerCompat.from(context).notify(NOTIFY_ID, notification)
+        } catch (_: Exception) {
+        }
     }
 
     private fun alarmIntent(context: Context): PendingIntent =

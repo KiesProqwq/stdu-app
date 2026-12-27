@@ -1,6 +1,6 @@
 [versions]
-agp = "8.13.2"
-kotlin = "2.4.10"
+agp = "9.5.3"
+kotlin = "2.5.0"
 coreKtx = "1.16.0"
 lifecycle = "2.9.1"
 activityCompose = "1.13.0"
@@ -11,7 +11,7 @@ backdrop = "1.0.6"
 kyantShapes = "1.2.0"
 okhttp = "4.12.0"
 jsoup = "1.24.1"
-kotlinxSerialization = "1.11.0"
+kotlinxSerialization = "1.13.0"
 materialIconsExtended = "1.7.8"
 camerax = "1.4.2"
 mlkitBarcode = "17.3.0"
@@ -53,6 +53,5 @@ json-test = { group = "org.json", name = "json", version.ref = "jsonTest" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

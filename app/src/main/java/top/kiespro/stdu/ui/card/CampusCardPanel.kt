@@ -209,21 +209,26 @@ private fun CardBalanceHero(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text(
-                "校园一卡通",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.92f),
-            )
-            if (cardNo.isNotBlank()) {
-                Spacer(Modifier.width(8.dp))
+            FlowRow(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    cardNo,
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.74f),
+                    "校园一卡通",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.92f),
                 )
+                if (cardNo.isNotBlank()) {
+                    Text(
+                        cardNo,
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.74f),
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
             if (state.loading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),

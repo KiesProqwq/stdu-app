@@ -33,6 +33,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -49,6 +50,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.collectLatest
 import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.model.campusById
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.campusmap.ClassroomDirections
 import top.kiespro.stdu.data.weather.CampusWeatherRepository
 import top.kiespro.stdu.data.weather.HomeBannerKind
@@ -537,11 +539,11 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                             arrange = null
                             editingCustomCourse = null
                         })
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 "第 ${state.week} 周",
@@ -549,13 +551,10 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkDark,
                             )
-                            Spacer(Modifier.width(8.dp))
                             Text(
                                 "左侧点空白格或拖色块，右侧填写课程信息",
                                 fontSize = 11.sp,
                                 color = InkGray,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -812,8 +811,7 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
             Column(Modifier.weight(1f)) {
                 Text(
                     greetingText,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge,
                     color = InkDark,
                 )
                 Spacer(Modifier.height(2.dp))
@@ -868,11 +866,11 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
         }
 
         // ---- 周次上下文（二级信息） ----
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "第 ${state.week} 周",
@@ -884,17 +882,16 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                     .liquidPress(pressedScale = 0.94f, haptic = HapticType.TICK) { showWeekSheet = true }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
-            Spacer(Modifier.width(8.dp))
             Text(term.label, fontSize = 11.sp, color = InkGray)
         }
         } else {
             // 排课模式下顶替问候与智能卡的窄条：把可视高度全部让给课表
             ArrangeTopBar(onExit = { arrange = null; editingCustomCourse = null })
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     "第 ${state.week} 周",
@@ -902,13 +899,10 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                     fontWeight = FontWeight.SemiBold,
                     color = InkDark,
                 )
-                Spacer(Modifier.width(8.dp))
                 Text(
                     "点课表空白格开始排课",
                     fontSize = 11.sp,
                     color = InkGray,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1981,21 +1975,20 @@ private fun CourseDetailSheet(
 
 @Composable
 internal fun DetailInfoRow(icon: ImageVector, label: String, value: String) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    AdaptivePair(
+        modifier = Modifier.padding(vertical = 6.dp),
+        leading = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(icon, null, Modifier.size(17.dp), tint = InkGray)
+                Text(label, fontSize = 13.sp, color = InkGray)
+            }
+        },
     ) {
-        Icon(icon, null, Modifier.size(17.dp), tint = InkGray)
-        Spacer(Modifier.width(10.dp))
-        Text(label, fontSize = 13.sp, color = InkGray, modifier = Modifier.width(44.dp))
         Text(
             value,
             fontSize = 13.sp,
             color = InkDark,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f),
         )
     }
 }

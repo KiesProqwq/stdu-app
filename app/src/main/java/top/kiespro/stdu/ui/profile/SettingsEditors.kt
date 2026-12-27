@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.local.AppSettings
@@ -303,11 +304,12 @@ internal fun PeriodEditorDialog(
                     color = InkMid,
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    PeriodQuickChip("恢复预设", Modifier.weight(1f)) {
+                    PeriodQuickChip("恢复预设") {
                         val defaults = if (initial.id == PROFILE_SHIFT_810 || periods.size == 11) {
                             longshanPeriodTimes()
                         } else {
@@ -319,8 +321,8 @@ internal fun PeriodEditorDialog(
                         }
                         error = null
                     }
-                    PeriodQuickChip("上午 +10分", Modifier.weight(1f)) { shiftMorning(10) }
-                    PeriodQuickChip("上午 -10分", Modifier.weight(1f)) { shiftMorning(-10) }
+                    PeriodQuickChip("上午 +10分") { shiftMorning(10) }
+                    PeriodQuickChip("上午 -10分") { shiftMorning(-10) }
                 }
                 Spacer(Modifier.height(10.dp))
                 periods.forEachIndexed { i, p ->
@@ -328,7 +330,7 @@ internal fun PeriodEditorDialog(
                         Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("第${p.period}节", fontSize = 13.sp, color = InkMid, modifier = Modifier.width(50.dp))
+                        Text("第${p.period}节", fontSize = 13.sp, color = InkMid, modifier = Modifier.widthIn(min = 50.dp).padding(end = 6.dp))
                         OutlinedTextField(
                             value = starts[i],
                             onValueChange = { starts[i] = it },
@@ -407,15 +409,15 @@ internal fun PeriodEditorDialog(
 }
 
 @Composable
-private fun PeriodQuickChip(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun PeriodQuickChip(label: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = Modifier.heightIn(min = 36.dp),
         shape = RoundedCornerShape(10.dp),
         color = BrandGreenSoft,
     ) {
-        Box(Modifier.padding(vertical = 7.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = BrandAccentText, maxLines = 1)
+        Box(Modifier.padding(vertical = 7.dp, horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = BrandAccentText, textAlign = TextAlign.Center)
         }
     }
 }

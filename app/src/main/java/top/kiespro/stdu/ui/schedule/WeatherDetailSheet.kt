@@ -37,6 +37,7 @@ import top.kiespro.stdu.data.model.PeriodTime
 import top.kiespro.stdu.data.model.STDU_CAMPUSES
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.data.weather.*
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
@@ -294,29 +295,26 @@ private fun WeatherTopBar(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selectedCampusId != effectiveCampusId) {
-                Text(
-                    text = "跨校区对比预览（不更改全局校区设置）",
-                    fontSize = 11.sp,
-                    color = BrandAccentText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            val timeText = formatUpdateStatus(snapshot, offlineFallback, nowMillis, today)
-            if (timeText.isNotEmpty()) {
-                Text(
-                    text = timeText,
-                    fontSize = 11.sp,
-                    color = if (offlineFallback) AlertAmber else InkGray,
-                    maxLines = 1,
-                )
+        val timeText = formatUpdateStatus(snapshot, offlineFallback, nowMillis, today)
+        if (selectedCampusId != effectiveCampusId || timeText.isNotEmpty()) {
+            AdaptivePair(
+                leading = {
+                    if (selectedCampusId != effectiveCampusId) {
+                        Text(
+                            text = "跨校区对比预览（不更改全局校区设置）",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = BrandAccentText,
+                        )
+                    }
+                },
+            ) {
+                if (timeText.isNotEmpty()) {
+                    Text(
+                        text = timeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (offlineFallback) AlertAmber else InkGray,
+                    )
+                }
             }
         }
     }
@@ -330,37 +328,36 @@ private fun WeatherHeroCard(
 ) {
     val cur = snapshot.current
     WeatherSectionCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    text = "${cur.temp}°",
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = InkDark,
-                    lineHeight = 48.sp,
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        AdaptivePair(
+            leading = {
+                FlowRow(
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
-                        text = advice.presentation.emoji,
-                        fontSize = 24.sp,
-                        fontFamily = WeatherEmojiFont,
-                    )
-                    Text(
-                        text = advice.presentation.label,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        text = "${cur.temp}°",
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Bold,
                         color = InkDark,
+                        lineHeight = 48.sp,
                     )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = advice.presentation.emoji,
+                            fontSize = 24.sp,
+                            fontFamily = WeatherEmojiFont,
+                        )
+                        Text(
+                            text = advice.presentation.label,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkDark,
+                        )
+                    }
                 }
-            }
-
+            },
+        ) {
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -537,9 +534,10 @@ private fun WeatherMetricsGrid(
             ) {
                 if (air != null && advice.aqiGrade != null) {
                     val (pillBg, pillText) = aqiColors(advice.aqiGrade)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    FlowRow(
+                        itemVerticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
                             text = "${air.displayAqi}",

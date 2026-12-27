@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +49,14 @@ object ServiceWidgetUpdater {
 
     fun requestUpdateAll(context: Context) {
         val app = context.applicationContext
-        scope.launch { runCatching { updateAll(app) } }
+        scope.launch {
+            try {
+                updateAll(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun service(context: Context, id: Int): WidgetService? {

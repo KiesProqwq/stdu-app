@@ -97,7 +97,10 @@ class CampusNetNetworkBinder(context: Context) : CampusNetNetworkProvider {
     fun reportConnectivity(network: Network? = null) {
         val cm = connectivityManager ?: return
         val target = network ?: findWifiNetwork() ?: return
-        runCatching { cm.reportNetworkConnectivity(target, true) }
+        try {
+            cm.reportNetworkConnectivity(target, true)
+        } catch (_: Exception) {
+        }
     }
 
     @Synchronized

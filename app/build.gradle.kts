@@ -1,30 +1,76 @@
+import java.io.StringReader
 import java.util.Properties
+import javax.inject.Inject
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 
 val waterProperties = Properties().apply {
-    val config = rootProject.file("water.properties")
-    if (config.exists()) config.inputStream().use { load(it) }
+    providers.fileContents(rootProject.layout.projectDirectory.file("water.properties"))
+        .asText.orNull?.let { load(StringReader(it)) }
 }
 fun waterConfig(name: String): String = "\"" +
     (waterProperties.getProperty(name) ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
-// 从仓库原文生成应用内许可，保持 assets 中的读取路径不变。
-val licenseAssets = layout.buildDirectory.dir("generated/assets/licenses")
-val syncLicenseAssets by tasks.registering(Sync::class) {
-    from(rootProject.file("LICENSE")) { rename { "LICENSE.txt" } }
-    from(rootProject.file("docs/THIRD_PARTY_NOTICES.md")) { rename { "THIRD_PARTY_NOTICES.txt" } }
-    into(licenseAssets)
+// 从仓库原文生成应用内许可，通过 AGP 9 Variant API 挂载，保持 assets 读取路径不变并兼容配置缓存。
+@CacheableTask
+abstract class SyncLicenseAssetsTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val licenseFile: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val noticesFiles: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Inject
+    abstract val fileSystemOperations: FileSystemOperations
+
+    @TaskAction
+    fun sync() {
+        fileSystemOperations.sync {
+            from(licenseFile) { rename { "LICENSE.txt" } }
+            from(noticesFiles.files.filter { it.exists() }) { rename { "THIRD_PARTY_NOTICES.txt" } }
+            into(outputDir)
+        }
+    }
 }
-tasks.named("preBuild") { dependsOn(syncLicenseAssets) }
+
+val licenseSrc = rootProject.layout.projectDirectory.file("LICENSE")
+val noticesSrc = rootProject.layout.projectDirectory.file("docs/THIRD_PARTY_NOTICES.md")
+androidComponents {
+    onVariants { variant ->
+        val taskName = "sync${variant.name.replaceFirstChar(Char::uppercase)}LicenseAssets"
+        val taskProvider = tasks.register<SyncLicenseAssetsTask>(taskName) {
+            licenseFile.set(licenseSrc)
+            noticesFiles.from(noticesSrc)
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            taskProvider,
+            SyncLicenseAssetsTask::outputDir
+        )
+    }
+}
 
 android {
-    sourceSets.getByName("main").assets.srcDir(licenseAssets)
     namespace = "top.kiespro.stdu"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
@@ -37,15 +83,6 @@ android {
         versionName = "1.1.5"
         buildConfigField("String", "WATER_API_GATEWAY", waterConfig("API_GATEWAY"))
         buildConfigField("String", "WATER_API_CID", waterConfig("API_CID"))
-
-        ndk {
-            // 教务同步已改用纯 Kotlin + OkHttp，保留主流 ABI 以减小安装包体积。
-            val isRelease = gradle.startParameter.taskNames.any { it.contains("Release") }
-            abiFilters.addAll(
-                if (isRelease) listOf("arm64-v8a")
-                else listOf("arm64-v8a", "x86_64")
-            )
-        }
     }
 
     androidResources {
@@ -76,12 +113,13 @@ android {
     // 未提供密钥时生成未签名 release，绝不使用调试签名冒充正式发布。
     signingConfigs {
         create("release") {
-            val propsFile = rootProject.file(
-                providers.gradleProperty("releaseSigningProperties").getOrElse("keystore.properties")
-            )
-            val props = Properties()
-            if (propsFile.exists()) {
-                propsFile.inputStream().use { props.load(it) }
+            val propsPath = providers.gradleProperty("releaseSigningProperties")
+                .getOrElse("keystore.properties")
+            val propsText = providers.fileContents(
+                rootProject.layout.projectDirectory.file(propsPath)
+            ).asText.orNull
+            val props = Properties().apply {
+                if (propsText != null) load(StringReader(propsText))
             }
             val sf = props.getProperty("storeFile")?.let { p -> rootProject.file(p) }
             if (sf != null && sf.exists()) {
@@ -98,11 +136,18 @@ android {
     buildTypes {
         val releaseSigning = signingConfigs.getByName("release").takeIf { it.storeFile != null }
         debug {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
             if (releaseSigning != null) {
                 signingConfig = releaseSigning
             }
         }
         release {
+            ndk {
+                // 教务同步已改用纯 Kotlin + OkHttp，正式包仅保留 arm64-v8a 以减小安装包体积。
+                abiFilters += listOf("arm64-v8a")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             // 私有签名凭据只从本机文件读取。

@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.kiespro.stdu.data.community.DirectMessageItem
 import top.kiespro.stdu.data.community.FeedbackItem
 import top.kiespro.stdu.data.community.GuestbookPost
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.profile.DangerFg
 import top.kiespro.stdu.ui.profile.LoadingHint
 import top.kiespro.stdu.ui.profile.SettingsHint
@@ -153,12 +154,9 @@ private fun DirectMessageCard(msg: DirectMessageItem, onClick: () -> Unit) {
         SelectionContainer {
             Text(msg.content, color = InkMid, fontSize = 14.sp, lineHeight = 21.sp)
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        AdaptivePair(
+            leading = { Text(shortTime(msg.createdAt), color = InkGray, fontSize = 11.sp) },
         ) {
-            Text(shortTime(msg.createdAt), color = InkGray, fontSize = 11.sp)
             Text(
                 if (msg.isRead) "已读" else "轻触标为已读",
                 color = if (msg.isRead) InkGray else BrandAccentText,
@@ -217,16 +215,15 @@ internal fun GuestbookPage(model: CommunityViewModel) {
             },
             shape = RoundedCornerShape(12.dp),
         )
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        AdaptivePair(
+            leading = {
+                TextButton(enabled = !state.guestbookLoading, onClick = { model.loadGuestbook(reset = true) }) {
+                    Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("刷新列表", fontSize = 13.sp)
+                }
+            },
         ) {
-            TextButton(enabled = !state.guestbookLoading, onClick = { model.loadGuestbook(reset = true) }) {
-                Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("刷新列表", fontSize = 13.sp)
-            }
             Button(
                 enabled = !state.guestbookSubmitting && content.isNotBlank(),
                 onClick = {
@@ -420,9 +417,10 @@ private fun GuestbookPostCard(
                 )
             }
             Column(Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
+                    itemVerticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(post.nickname, color = InkDark, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (post.isAdmin) {
@@ -505,7 +503,7 @@ internal fun FeedbackPage(model: CommunityViewModel, defaultCampusId: String, ux
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("所在校区", color = InkDark, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             campuses.forEach { (key, label) ->
                 FilterChip(
                     selected = campus == key,
@@ -519,7 +517,7 @@ internal fun FeedbackPage(model: CommunityViewModel, defaultCampusId: String, ux
             }
         }
         Text("反馈类型", color = InkDark, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             categories.forEach { (key, label) ->
                 val selected = category == key
                 FilterChip(
@@ -588,10 +586,10 @@ internal fun FeedbackPage(model: CommunityViewModel, defaultCampusId: String, ux
     if (state.feedbacks.isNotEmpty()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("我的反馈记录 (${state.feedbacks.size})", color = InkGray, fontSize = 13.sp)
+            Text("我的反馈记录 (${state.feedbacks.size})", color = InkGray, fontSize = 13.sp, modifier = Modifier.weight(1f))
             TextButton(enabled = !state.feedbacksLoading, onClick = model::loadMyFeedbacks) {
                 Text("刷新", fontSize = 12.sp)
             }

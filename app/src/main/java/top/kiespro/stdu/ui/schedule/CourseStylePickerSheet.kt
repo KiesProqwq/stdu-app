@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -193,64 +194,70 @@ fun CourseStylePickerSheet(
                     }
                 }
 
-                // 12 套马卡龙色卡（两行 × 6 列）
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CoursePalettes.chunked(6).forEachIndexed { rowIdx, rowPalettes ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            rowPalettes.forEachIndexed { colIdx, pal ->
-                                val idx = rowIdx * 6 + colIdx
-                                val selected = pickedColor == idx
-                                val swatchName = CoursePaletteNames.getOrNull(idx).orEmpty()
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .width(48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .liquidPress(pressedScale = 0.90f, haptic = HapticType.TICK) {
-                                            applyStyle(idx, pickedIcon)
-                                        }
-                                        .padding(vertical = 3.dp),
-                                ) {
-                                    Box(
+                // 色卡随可用宽度和字号调整列数，选中后不改变位置。
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val minCellWidth = with(LocalDensity.current) { (9.5.sp.toDp() * 3 + 8.dp).coerceAtLeast(42.dp) }
+                    val columns = when {
+                        maxWidth >= minCellWidth * 6 -> 6
+                        maxWidth >= minCellWidth * 4 -> 4
+                        maxWidth >= minCellWidth * 3 -> 3
+                        else -> 2
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CoursePalettes.chunked(columns).forEachIndexed { rowIdx, rowPalettes ->
+                            Row(Modifier.fillMaxWidth()) {
+                                rowPalettes.forEachIndexed { colIdx, pal ->
+                                    val idx = rowIdx * columns + colIdx
+                                    val selected = pickedColor == idx
+                                    val swatchName = CoursePaletteNames.getOrNull(idx).orEmpty()
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(pal.container)
-                                            .border(
-                                                width = if (selected) 2.2.dp else 1.dp,
-                                                color = if (selected) pal.title else pal.title.copy(alpha = 0.30f),
-                                                shape = CircleShape,
-                                            ),
-                                        contentAlignment = Alignment.Center,
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .liquidPress(pressedScale = 0.90f, haptic = HapticType.TICK) {
+                                                applyStyle(idx, pickedIcon)
+                                            }
+                                            .padding(vertical = 3.dp),
                                     ) {
-                                        if (selected) {
-                                            Icon(
-                                                Icons.Filled.Check,
-                                                contentDescription = swatchName,
-                                                tint = pal.title,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        } else {
-                                            Box(
-                                                Modifier
-                                                    .size(10.dp)
-                                                    .clip(CircleShape)
-                                                    .background(pal.dot.copy(alpha = 0.75f)),
-                                            )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(pal.container)
+                                                .border(
+                                                    width = if (selected) 2.2.dp else 1.dp,
+                                                    color = if (selected) pal.title else pal.title.copy(alpha = 0.30f),
+                                                    shape = CircleShape,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (selected) {
+                                                Icon(
+                                                    Icons.Filled.Check,
+                                                    contentDescription = swatchName,
+                                                    tint = pal.title,
+                                                    modifier = Modifier.size(17.dp),
+                                                )
+                                            } else {
+                                                Box(
+                                                    Modifier
+                                                        .size(10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(pal.dot.copy(alpha = 0.75f)),
+                                                )
+                                            }
                                         }
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            swatchName,
+                                            fontSize = 9.5.sp,
+                                            lineHeight = 13.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) InkDark else InkGray,
+                                            maxLines = 1,
+                                        )
                                     }
-                                    Spacer(Modifier.height(3.dp))
-                                    Text(
-                                        swatchName,
-                                        fontSize = 9.5.sp,
-                                        lineHeight = 11.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) InkDark else InkGray,
-                                        maxLines = 1,
-                                    )
                                 }
                             }
                         }
@@ -340,7 +347,7 @@ fun CourseStylePickerSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                             modifier = Modifier
-                                .width(58.dp)
+                                .widthIn(min = 58.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (selected) previewPalette.container else StyleChipBg.copy(alpha = 0.72f))
                                 .border(
@@ -363,7 +370,7 @@ fun CourseStylePickerSheet(
                             Text(
                                 preset.label,
                                 fontSize = 10.sp,
-                                lineHeight = 12.sp,
+                                lineHeight = 14.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (selected) previewPalette.title else InkMid,
                                 maxLines = 1,
@@ -379,7 +386,7 @@ fun CourseStylePickerSheet(
                     haptics.confirm()
                     onDismiss()
                 },
-                modifier = Modifier.fillMaxWidth().height(46.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                 shape = RoundedCornerShape(13.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BrandGreen,
@@ -425,8 +432,7 @@ private fun StyleModePill(
             fontSize = 11.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) BrandAccentText else StyleChipText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }

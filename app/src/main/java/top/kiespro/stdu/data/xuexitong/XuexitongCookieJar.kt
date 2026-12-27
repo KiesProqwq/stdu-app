@@ -64,7 +64,7 @@ class XuexitongCookieJar(
     fun load(json: String) {
         cookies.clear()
         if (json.isBlank()) return
-        runCatching {
+        try {
             val array = JSONArray(json)
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
@@ -83,6 +83,7 @@ class XuexitongCookieJar(
                 if (item.optBoolean("httpOnly", false)) builder.httpOnly()
                 cookies.add(builder.build())
             }
+        } catch (_: Exception) {
         }
     }
 

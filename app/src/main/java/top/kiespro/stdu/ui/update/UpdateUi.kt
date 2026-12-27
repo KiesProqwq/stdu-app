@@ -32,6 +32,7 @@ import top.kiespro.stdu.data.update.TmcampusUpdateInfo
 import top.kiespro.stdu.data.update.TmcampusUpdateStatus
 import top.kiespro.stdu.data.update.UpdateChecker
 import top.kiespro.stdu.data.update.UpdateInfo
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.theme.*
 
 /**
@@ -275,8 +276,9 @@ private fun InAppDownloadSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val pct = downloadState.progress?.let { "${(it * 100).toInt()}%" }.orEmpty()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("正在下载安装包…", color = InkDark, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                AdaptivePair(
+                    leading = { Text("正在下载安装包…", color = InkDark, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                ) {
                     if (pct.isNotEmpty()) {
                         Text(pct, color = BrandAccentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -652,8 +654,9 @@ fun TmcampusUpdateStrip(
 /** 打开指定下载链接：转为 ASCII 域名后交给系统浏览器处理 */
 fun openUpdateUrl(context: android.content.Context, url: String) {
     val safeUrl = UpdateChecker.toAsciiUrl(url)
-    runCatching {
+    try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
     }
 }
 

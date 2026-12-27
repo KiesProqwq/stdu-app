@@ -284,7 +284,7 @@ private fun QrScannerScreen(
                 }
             }
 
-            runCatching {
+            try {
                 provider.unbindAll()
                 val cam = provider.bindToLifecycle(
                     lifecycleOwner,
@@ -294,14 +294,21 @@ private fun QrScannerScreen(
                 )
                 cameraRef.set(cam)
                 hasFlash = cam.cameraInfo.hasFlashUnit()
+            } catch (_: Exception) {
             }
         }, mainExecutor)
 
         onDispose {
             disposed.set(true)
             cameraRef.set(null)
-            runCatching { if (providerFuture.isDone) providerFuture.get().unbindAll() }
-            runCatching { scanner.close() }
+            try {
+                if (providerFuture.isDone) providerFuture.get().unbindAll()
+            } catch (_: Exception) {
+            }
+            try {
+                scanner.close()
+            } catch (_: Exception) {
+            }
             executor.shutdownNow()
         }
     }
@@ -375,10 +382,11 @@ private fun QrScannerScreen(
                 color = Color.White.copy(alpha = 0.78f),
                 fontSize = 12.sp,
             )
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (hasFlash) {
                     ScannerActionPill(
@@ -570,7 +578,10 @@ internal suspend fun decodeQrFromUri(context: Context, uri: Uri): String? {
         }
         return null
     } finally {
-        runCatching { scanner.close() }
+        try {
+            scanner.close()
+        } catch (_: Exception) {
+        }
     }
 }
 

@@ -41,14 +41,33 @@ enum class EktaRegistrationFilter(
     val applyStatus: String = "",
     val status: String = EktaApi.ALL_ACTIVITY_STATUSES,
     val excludeCancelled: Boolean = false,
+    val parent: EktaRegistrationFilter? = null,
 ) {
     UNATTENDED("未参加", applyStatus = "2", status = "5,6,7", excludeCancelled = true),
     PENDING("待审核", applyStatus = "1"),
-    ONGOING("进行中", applyStatus = "2", status = "7", excludeCancelled = true),
-    UPCOMING("待开始", applyStatus = "2", status = "5,6", excludeCancelled = true),
+    ONGOING("进行中", applyStatus = "2", status = "7", excludeCancelled = true, parent = UNATTENDED),
+    UPCOMING("待开始", applyStatus = "2", status = "5,6", excludeCancelled = true, parent = UNATTENDED),
     ENDED("已结束", status = "8,9,10,11,12"),
-    ALL("全部"),
+    ALL("全部");
+
+    fun displayLabel(summary: EktaRegistrationSummary?): String {
+        val count = when (this) {
+            UNATTENDED -> summary?.unattendedCount
+            PENDING -> summary?.pendingCount
+            ONGOING -> summary?.ongoingCount
+            UPCOMING -> summary?.upcomingCount
+            ENDED, ALL -> null
+        }
+        return if (count == null || count == 0) label else "$label $count"
+    }
 }
+
+internal val EktaRegistrationSummary.shortcutFilter: EktaRegistrationFilter?
+    get() = when {
+        unattendedCount > 0 -> EktaRegistrationFilter.UNATTENDED
+        pendingCount > 0 -> EktaRegistrationFilter.PENDING
+        else -> null
+    }
 
 /** 已报名活动查询按筛选条件与关键词分页，默认展示当前「未参加」的活动。 */
 data class EktaRegistrationState(
@@ -218,12 +237,18 @@ data class EktaUiState(
     val registrationSummary: EktaRegistrationSummary
         get() = EktaRegistrationSummary.from(myActivities)
 
-    val creditScore: Double?
-        get() = when {
-            creditSummary == null -> profile?.credit
-            profile != null && profile.faithUpdateTime > creditSummary.faithUpdateTime -> profile.credit
-            else -> creditSummary.credit
+    // 总览与诚信管理独立刷新，以较新的诚信更新时间为准，分数和等级保持一致。
+    val currentCreditSummary: EktaCreditSummary?
+        get() {
+            val summary = creditSummary ?: return null
+            val user = profile ?: return summary
+            return if (user.faithUpdateTime > summary.faithUpdateTime) {
+                summary.copy(credit = user.credit, faithUpdateTime = user.faithUpdateTime)
+            } else summary
         }
+
+    val creditScore: Double?
+        get() = currentCreditSummary?.credit ?: profile?.credit
 
     val activeTabBusy: Boolean
         get() = when (selectedTab) {

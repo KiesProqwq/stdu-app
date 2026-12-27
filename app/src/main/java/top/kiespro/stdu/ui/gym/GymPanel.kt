@@ -35,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +62,7 @@ import top.kiespro.stdu.data.gym.GymTimePeriod
 import top.kiespro.stdu.data.gym.GymVenueEvaluation
 import top.kiespro.stdu.ui.LocalArrangeMode
 import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
@@ -119,9 +121,8 @@ fun GymBookingScreen(
             .statusBarsPadding(),
     ) {
         // 顶部栏（对齐图 1 / 图 2）
-        Row(
+        AdaptivePair(
             modifier = Modifier
-                .fillMaxWidth()
                 .heightIn(min = if (adaptive.isCompactHeight) 44.dp else 52.dp)
                 .padding(
                     start = if (onBack == null && state.subScreen == GymSubScreen.TIME_SELECT) 18.dp else 6.dp,
@@ -129,100 +130,104 @@ fun GymBookingScreen(
                     top = 4.dp,
                     bottom = 4.dp,
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null || state.subScreen != GymSubScreen.TIME_SELECT) {
-                IconButton(onClick = handleBack) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "返回",
-                        tint = InkDark,
-                        modifier = Modifier.size(23.dp),
+            leading = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null || state.subScreen != GymSubScreen.TIME_SELECT) {
+                        IconButton(onClick = handleBack) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "返回",
+                                tint = InkDark,
+                                modifier = Modifier.size(23.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = title,
+                        color = InkDark,
+                        fontSize = if (adaptive.isCompactHeight) 19.sp else 21.sp,
+                        fontWeight = FontWeight.Bold,
                     )
                 }
-            }
-            Text(
-                text = title,
-                color = InkDark,
-                fontSize = if (adaptive.isCompactHeight) 19.sp else 21.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            when (state.subScreen) {
-                GymSubScreen.TIME_SELECT -> {
-                    TextButton(
-                        onClick = { viewModel.navigateTo(GymSubScreen.RULES) },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text("预约规则", color = BrandAccentText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                    Box(
-                        Modifier
-                            .height(14.dp)
-                            .width(1.dp)
-                            .background(Hairline),
-                    )
-                    TextButton(
-                        onClick = { viewModel.navigateTo(GymSubScreen.MY_RESERVATIONS) },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (state.subScreen) {
+                    GymSubScreen.TIME_SELECT -> {
+                        TextButton(
+                            onClick = { viewModel.navigateTo(GymSubScreen.RULES) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         ) {
-                            Text("我的预约", color = BrandAccentText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            if (state.unreadNotifications > 0 || state.upcomingReservations.isNotEmpty()) {
-                                Box(
-                                    Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (state.unreadNotifications > 0) Color(0xFFE53935) else BrandGreen),
-                                )
+                            Text("预约规则", color = BrandAccentText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Box(
+                            Modifier
+                                .height(14.dp)
+                                .width(1.dp)
+                                .background(Hairline),
+                        )
+                        TextButton(
+                            onClick = { viewModel.navigateTo(GymSubScreen.MY_RESERVATIONS) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("我的预约", color = BrandAccentText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                if (state.unreadNotifications > 0 || state.upcomingReservations.isNotEmpty()) {
+                                    Box(
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (state.unreadNotifications > 0) Color(0xFFE53935) else BrandGreen),
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                GymSubScreen.VENUE_SELECT -> {
-                    TextButton(
-                        onClick = { viewModel.navigateTo(GymSubScreen.RULES) },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text("预约规则", color = BrandAccentText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    GymSubScreen.VENUE_SELECT -> {
+                        TextButton(
+                            onClick = { viewModel.navigateTo(GymSubScreen.RULES) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text("预约规则", color = BrandAccentText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
-                }
-                GymSubScreen.MY_RESERVATIONS -> {
-                    IconButton(onClick = viewModel::openNotifications) {
-                        Box {
+                    GymSubScreen.MY_RESERVATIONS -> {
+                        IconButton(onClick = viewModel::openNotifications) {
+                            Box {
+                                Icon(
+                                    Icons.Outlined.Notifications,
+                                    contentDescription = "消息通知",
+                                    tint = InkDark,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                                if (state.unreadNotifications > 0) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFE53935)),
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { viewModel.loadMyReservations() },
+                            enabled = !state.myLoading,
+                        ) {
                             Icon(
-                                Icons.Outlined.Notifications,
-                                contentDescription = "消息通知",
+                                Icons.Outlined.Refresh,
+                                contentDescription = "刷新记录",
                                 tint = InkDark,
                                 modifier = Modifier.size(21.dp),
                             )
-                            if (state.unreadNotifications > 0) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFE53935)),
-                                )
-                            }
                         }
                     }
-                    IconButton(
-                        onClick = { viewModel.loadMyReservations() },
-                        enabled = !state.myLoading,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Refresh,
-                            contentDescription = "刷新记录",
-                            tint = InkDark,
-                            modifier = Modifier.size(21.dp),
-                        )
-                    }
+                    GymSubScreen.RULES -> Unit
                 }
-                GymSubScreen.RULES -> Unit
             }
         }
 
@@ -526,17 +531,9 @@ private fun GymTimeSelectBody(
 
                     // 开始时间区块（图 1 下半区）
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
+                        AdaptivePair(
+                            leading = { Text("开始时间", color = InkDark, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
                         ) {
-                            Text(
-                                "开始时间",
-                                color = InkDark,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                            )
                             val openRange = "${state.availability?.openStart ?: state.rules.openStart}–${state.availability?.openEnd ?: state.rules.openEnd}"
                             Text("开放时间 $openRange", color = InkGray, fontSize = 12.sp)
                         }
@@ -720,9 +717,10 @@ private fun GymVenueSelectBody(
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
+                        FlowRow(
+                            itemVerticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 text = startOpt?.let { "${it.startTime} – ${it.endTime}" } ?: "--",
@@ -755,10 +753,11 @@ private fun GymVenueSelectBody(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
+                        FlowRow(
                             modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
+                            itemVerticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 text = state.selectedSport.hallName,
@@ -1098,17 +1097,14 @@ private fun ConfirmInfoRow(
     value: String,
     highlight: Boolean = false,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+    AdaptivePair(
+        leading = { Text(label, color = InkGray, fontSize = 13.sp) },
     ) {
-        Text(label, color = InkGray, fontSize = 13.sp, modifier = Modifier.width(52.dp))
         Text(
             text = value,
             color = if (highlight) BrandAccentText else InkDark,
             fontSize = 13.sp,
             fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Medium,
-            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -1540,16 +1536,14 @@ private fun VenueListCard(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     unavailable.forEach { eval ->
                         val label = eval.venue.number?.let { "$it ${sport.unitSuffix}" } ?: eval.venue.name
-                        Row(
+                        AdaptivePair(
                             modifier = Modifier
-                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (IsDark) Color(0xFF222328) else Color(0xFFF3F4F7))
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            leading = { Text(label, color = InkMid, fontSize = 13.sp, fontWeight = FontWeight.Medium) },
                         ) {
-                            Text(label, color = InkMid, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(68.dp))
-                            Text(eval.reason, color = InkGray, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text(eval.reason, color = InkGray, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -1724,7 +1718,7 @@ internal fun GymErrorRetryCard(
             lineHeight = 19.sp,
             textAlign = TextAlign.Center,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (authRequired) {
                 Button(
                     onClick = onOpenVerify,

@@ -11,6 +11,7 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -324,7 +325,14 @@ object EktaReminders {
 
     fun requestSyncIfLoggedIn(context: Context) {
         val app = context.applicationContext
-        scope.launch { runCatching { syncIfLoggedIn(app) } }
+        scope.launch {
+            try {
+                syncIfLoggedIn(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun syncIfLoggedIn(context: Context) {

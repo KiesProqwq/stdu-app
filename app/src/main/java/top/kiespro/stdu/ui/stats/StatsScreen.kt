@@ -41,6 +41,7 @@ import top.kiespro.stdu.data.model.CourseMeta
 import top.kiespro.stdu.data.model.CourseType
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.IsDark
@@ -392,17 +393,18 @@ private fun StatLine(
     valueColor: Color = TEXT_MAIN,
     dot: Color? = null,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    AdaptivePair(
+        modifier = Modifier.padding(vertical = 7.dp),
+        leading = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (dot != null) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                    Spacer(Modifier.width(7.dp))
+                }
+                Text(label, fontSize = 13.sp, color = TEXT_SUB)
+            }
+        },
     ) {
-        if (dot != null) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.width(7.dp))
-        }
-        Text(label, fontSize = 13.sp, color = TEXT_SUB, modifier = Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.End) {
             Text(
                 value,
@@ -657,9 +659,12 @@ private fun PeriodProfileCard(b: StatsCalculator.Bundle) {
     val total = b.morningLessons + b.afternoonLessons + b.eveningLessons
     StatCard(Icons.Outlined.WbTwilight, "时段分布画像", INDIGO) {
         // 趣味标签（评价胶囊）
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             EvalTag("早八受害者指数 ${b.earlyPercent}%", b.earlyLevel, degreeColor(b.earlyPercent))
-            Spacer(Modifier.width(8.dp))
             EvalTag("熬夜课等级", b.lateLevel, if ("从不" in b.lateLevel) GREEN else PURPLE)
         }
         Spacer(Modifier.height(14.dp))
@@ -890,7 +895,7 @@ private fun TypePie(
 @Composable
 private fun WeekDensityCard(b: StatsCalculator.Bundle) {
     StatCard(Icons.Outlined.Equalizer, "周度密度", INDIGO) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             b.deathDay?.let { SoftPill("死亡星期${DAY_NAMES[it]}", RED_SOFT, RED_DEEP) }
             b.happyDay?.let { SoftPill("快乐星期${DAY_NAMES[it]}", GREEN_SOFT, GREEN_DEEP) }
         }
@@ -1019,7 +1024,7 @@ private fun HealthIndexCard(h: StatsCalculator.HealthIndex) {
             Column(Modifier.weight(1f)) {
                 SoftPill(h.level, softOf(color), deepOf(color))
                 Spacer(Modifier.height(7.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SoftPill(h.breakfastTag, GREEN_SOFT, GREEN_DEEP)
                     SoftPill("熬夜${h.nightRisk}", softOf(nightTone(h.nightRiskLevel)), deepOf(nightTone(h.nightRiskLevel)))
                 }
@@ -1265,7 +1270,7 @@ private fun FreeTimeCard(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (d in 1..weekDays) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("周${DAY_NAMES[d - 1]}", fontSize = 10.sp, color = TEXT_WEAK, modifier = Modifier.width(26.dp))
+                    Text("周${DAY_NAMES[d - 1]}", fontSize = 10.sp, color = TEXT_WEAK, modifier = Modifier.widthIn(min = 26.dp).padding(end = 4.dp))
                     Canvas(Modifier.weight(1f).height(16.dp)) {
                         drawRoundRect(
                             color = BUSY_TRACK,
@@ -1563,7 +1568,7 @@ private fun MetaSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             CourseType.ALL.forEach { t ->
                                 val selected = t == type
                                 Text(

@@ -49,11 +49,12 @@ internal class SharedPrefsWeatherStore(context: Context) : WeatherSnapshotStore 
     }.getOrNull()
 
     override fun write(campusId: String, rawJson: String) {
-        runCatching {
+        try {
             app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(keyFor(campusId), rawJson)
                 .apply()
+        } catch (_: Exception) {
         }
     }
 
@@ -365,8 +366,9 @@ class CampusWeatherRepository internal constructor(
                 airFetchedAt = finalAirTs,
             )
             memoryCache[id] = merged
-            runCatching {
+            try {
                 store.write(id, json.encodeToString(CampusWeatherSnapshot.serializer(), merged))
+            } catch (_: Exception) {
             }
             WeatherFetchOutcome(merged, offlineFallback = false)
         }

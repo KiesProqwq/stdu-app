@@ -270,7 +270,10 @@ class WaterVoucherApi(
         } catch (e: Throwable) {
             throw MtopError(listOf("NETWORK_ERROR::${e.message ?: e.javaClass.simpleName}"))
         } finally {
-            runCatching { conn.disconnect() }
+            try {
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
         }
     }
 

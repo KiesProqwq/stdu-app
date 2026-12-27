@@ -7,11 +7,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NewReleases
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Visibility
@@ -122,7 +122,7 @@ internal fun LaundryAccountPage(state: LaundryUiState, model: LaundryViewModel, 
             SettingsItem("刷新余额", Icons.Outlined.Refresh, enabled = !state.busy && !state.refreshing, divider = true) {
                 model.refreshAll(silent = false)
             }
-            SettingsItem("打开一合物联 App 充值", Icons.Outlined.OpenInNew, "仅官方 App 充值可进入当前余额", enabled = !state.busy, divider = true) {
+            SettingsItem("打开一合物联 App 充值", Icons.AutoMirrored.Outlined.OpenInNew, "仅官方 App 充值可进入当前余额", enabled = !state.busy, divider = true) {
                 LaundryExternalLauncher.openYiheAppForWeChatRecharge(context)
             }
             SettingsItem("重新登录", Icons.AutoMirrored.Outlined.Login, enabled = !state.busy) {
@@ -214,6 +214,7 @@ internal fun AboutPage(
         SettingsItem("开源许可", Icons.Outlined.Description, onClick = openLicenses)
     }
     SettingsHint("铁大通由 KiesPro 独立开发，非学校官方应用。联系邮箱 1511936608@qq.com")
+    SettingsHint("校园地图的整体设计与实现借鉴了 andylumax33-glitch 的项目，特此感谢！")
     LegalLinks()
 }
 
@@ -259,9 +260,10 @@ internal fun UpdateLogPromptBanner(
             )
         }
         Column(Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = "已更新至 v$versionName",
@@ -370,10 +372,11 @@ private fun ChangelogEntryCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = "v${entry.version}",

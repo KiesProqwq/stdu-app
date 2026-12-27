@@ -1,32 +1,45 @@
 package top.kiespro.stdu.data.xuexitong
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import top.kiespro.stdu.data.local.Crypto
 
 /** 学习通账号、Cookie 与通知缓存；与教务、喝水、洗澡的凭据完全隔离。 */
-class XuexitongStore(context: Context) {
+class XuexitongStore internal constructor(
+    private val prefs: SharedPreferences,
+    private val encryptSecret: (String) -> String = Crypto::encrypt,
+    private val decryptSecret: (String) -> String = Crypto::decrypt,
+) {
+    constructor(context: Context) : this(
+        prefs = context.getSharedPreferences("xuexitong_account", Context.MODE_PRIVATE),
+    )
 
-    private val prefs = context.getSharedPreferences("xuexitong_account", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
     fun phone(): String = prefs.getString(KEY_PHONE, "").orEmpty()
 
     fun password(): String? = prefs.getString(KEY_PASSWORD, null)
-        ?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
+        ?.let { runCatching { decryptSecret(it) }.getOrNull() }
         ?.takeIf { it.isNotBlank() }
 
     fun isWebLogin(): Boolean = prefs.getBoolean(KEY_WEB_LOGIN, false)
 
     fun saveLogin(phone: String, password: String, cookiesJson: String) {
+        val passwordEnc = encryptRequired(password, "学习通密码加密失败，请重试")
+        val cookiesEnc = if (cookiesJson.isBlank()) {
+            null
+        } else {
+            encryptRequired(cookiesJson, "学习通登录态加密失败，请重试")
+        }
         val changed = phone() != phone
         val editor = prefs.edit()
             .putString(KEY_PHONE, phone)
-            .putString(KEY_PASSWORD, runCatching { Crypto.encrypt(password) }.getOrDefault(""))
-            .putString(KEY_COOKIES, runCatching { Crypto.encrypt(cookiesJson) }.getOrDefault(""))
+            .putString(KEY_PASSWORD, passwordEnc)
             .putBoolean(KEY_WEB_LOGIN, false)
             .putBoolean(KEY_SESSION_EXPIRED, false)
+        if (cookiesEnc != null) editor.putString(KEY_COOKIES, cookiesEnc) else editor.remove(KEY_COOKIES)
         if (changed) {
             editor.remove(KEY_NOTICES)
                 .remove(KEY_LOCAL_READ)
@@ -44,21 +57,41 @@ class XuexitongStore(context: Context) {
 
     /** 网页/扫码登录：仅保存分域 Cookie，不需要手机号和密码。 */
     fun saveWebLogin(cookiesJson: String) {
+        val cookiesEnc = encryptRequired(cookiesJson, "学习通登录态加密失败，请重试")
         val editor = prefs.edit()
-            .putString(KEY_COOKIES, runCatching { Crypto.encrypt(cookiesJson) }.getOrDefault(""))
+            .putString(KEY_COOKIES, cookiesEnc)
             .putBoolean(KEY_WEB_LOGIN, true)
             .putBoolean(KEY_SESSION_EXPIRED, false)
         check(editor.commit()) { "学习通登录态保存失败，请重试" }
     }
 
     fun cookies(): String = prefs.getString(KEY_COOKIES, null)
-        ?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
+        ?.let { runCatching { decryptSecret(it) }.getOrNull() }
         .orEmpty()
 
     fun saveCookies(cookiesJson: String) {
+        if (cookiesJson.isBlank()) {
+            prefs.edit().remove(KEY_COOKIES).apply()
+            return
+        }
+        // OkHttp CookieJar 回调路径：加密失败时保留原有密文，不写入空串也不中断请求
+        val cookiesEnc = runCatching { encryptSecret(cookiesJson) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: return
         prefs.edit()
-            .putString(KEY_COOKIES, runCatching { Crypto.encrypt(cookiesJson) }.getOrDefault(""))
+            .putString(KEY_COOKIES, cookiesEnc)
             .apply()
+    }
+
+    private fun encryptRequired(plain: String, failureMessage: String): String {
+        val ciphertext = try {
+            encryptSecret(plain)
+        } catch (e: Exception) {
+            throw IllegalStateException(failureMessage, e)
+        }
+        check(ciphertext.isNotBlank()) { failureMessage }
+        return ciphertext
     }
 
     fun notices(): List<XuexitongNotice> = runCatching {

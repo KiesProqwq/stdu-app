@@ -717,9 +717,10 @@ private fun BookResultCard(
                 )
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (book.callNo.isNotBlank()) {
                     Text(
@@ -792,9 +793,10 @@ private fun BookHoldingsSheet(
             Text(meta, fontSize = 13.sp, color = InkMid)
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+            itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (book.callNo.isNotBlank()) {
                 Row(
@@ -816,6 +818,7 @@ private fun BookHoldingsSheet(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = BrandAccentText,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     Icon(Icons.Outlined.ContentCopy, "复制索书号", tint = BrandAccentText, modifier = Modifier.size(13.dp))
                 }

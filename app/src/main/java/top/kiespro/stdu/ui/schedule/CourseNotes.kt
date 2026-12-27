@@ -128,17 +128,22 @@ fun CourseNotesSection(
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("课程笔记", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
-            Spacer(Modifier.width(8.dp))
-            if (notes.isNotEmpty()) {
-                Text(
-                    "${notes.count { !it.done }}/${notes.size}",
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = InkGray,
-                )
+            FlowRow(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("课程笔记", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
+                if (notes.isNotEmpty()) {
+                    Text(
+                        "${notes.count { !it.done }}/${notes.size}",
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = InkGray,
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
             if (onViewAll != null && notes.isNotEmpty()) {
                 Text(
                     "全部",
@@ -239,10 +244,13 @@ internal fun NoteRow(
         }
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 NoteKindChip(note.kind)
                 if (!courseBadge.isNullOrBlank()) {
-                    Spacer(Modifier.width(6.dp))
                     val pal = LocalCourseVisuals.current.paletteFor(courseBadge)
                     Text(
                         courseBadge,
@@ -253,7 +261,6 @@ internal fun NoteRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(5.dp))
                             .background(pal.container)
                             .then(
@@ -267,22 +274,22 @@ internal fun NoteRow(
                     )
                 }
                 if (note.remindAt != null) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Outlined.NotificationsNone, null, Modifier.size(12.dp), tint = InkGray)
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        note.remindText.ifBlank { formatRemind(note.remindAt) },
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        color = InkGray,
-                        maxLines = 1,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Icon(Icons.Outlined.NotificationsNone, null, Modifier.size(12.dp), tint = InkGray)
+                        Text(
+                            note.remindText.ifBlank { formatRemind(note.remindAt) },
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            color = InkGray,
+                            maxLines = 1,
+                        )
+                    }
                 }
                 if (note.images.isNotEmpty()) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.Outlined.Image, null, Modifier.size(12.dp), tint = InkGray)
-                    Spacer(Modifier.width(2.dp))
-                    Text("${note.images.size}", fontSize = 10.5.sp, lineHeight = 14.sp, color = InkGray)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Icon(Icons.Outlined.Image, null, Modifier.size(12.dp), tint = InkGray)
+                        Text("${note.images.size}", fontSize = 10.5.sp, lineHeight = 14.sp, color = InkGray)
+                    }
                 }
             }
             Spacer(Modifier.height(3.dp))
@@ -780,9 +787,10 @@ private fun downscaleJpeg(bytes: ByteArray, maxSide: Int = 1280, quality: Int = 
 
 /** 已删除图片的清理：笔记里不再引用的文件不该一直留着。 */
 fun pruneNoteImages(file: File, keep: Set<String>) {
-    runCatching {
+    try {
         file.listFiles()?.forEach { child ->
             if (child.absolutePath !in keep) child.delete()
         }
+    } catch (_: Exception) {
     }
 }

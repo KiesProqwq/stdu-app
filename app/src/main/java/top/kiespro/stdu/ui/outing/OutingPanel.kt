@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.outing.OutingFormDraft
 import top.kiespro.stdu.data.outing.OutingPreset
 import top.kiespro.stdu.data.outing.OutingRecord
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.rememberAppHaptics
 import top.kiespro.stdu.ui.theme.*
 import java.time.LocalTime
@@ -432,7 +433,7 @@ private fun AuthErrorBanner(
             color = if (IsDark) Color(0xFFFFB4AB) else Color(0xFFB3261E),
         )
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Button(
                 onClick = onVerify,
                 shape = RoundedCornerShape(10.dp),
@@ -672,9 +673,10 @@ private fun PrefilledStudentCard(
 @Composable
 private fun InfoRow(label: String, value: String) {
     if (value.isBlank()) return
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(label, fontSize = 12.sp, color = InkGray, modifier = Modifier.width(86.dp))
-        Text(value, fontSize = 12.sp, color = InkDark, modifier = Modifier.weight(1f))
+    AdaptivePair(
+        leading = { Text(label, style = MaterialTheme.typography.bodySmall, color = InkGray) },
+    ) {
+        Text(value, style = MaterialTheme.typography.bodySmall, color = InkDark)
     }
 }
 

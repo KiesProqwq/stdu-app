@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.AppSprings
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
@@ -352,18 +353,16 @@ fun ThemePickerSheet(
 
                     // 2) 自定义主题调色板
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        AdaptivePair(
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            leading = {
+                                Text(
+                                    text = "自定义主题色",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
                         ) {
-                            Text(
-                                text = "自定义主题色",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                             if (useDynamicColor) {
                                 Text(
                                     text = "拖动调色板将切换为自定义色",
@@ -386,10 +385,11 @@ fun ThemePickerSheet(
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 // 精选预设主题色
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     PresetThemeSwatches.forEach { (swatchArgb, label) ->
                                         val isSwatchSelected = !useDynamicColor && isCloseColorArgb(pickedArgb, swatchArgb)

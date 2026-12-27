@@ -260,10 +260,11 @@ internal fun GymLocationPreviewPlan(
 
 @Composable
 private fun GymFloorLegendRow(showStudentPriority: Boolean) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         LegendChip(label = "可选") {
             Box(

@@ -824,7 +824,10 @@ object ScheduleImageExporter {
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
             } catch (e: Throwable) {
-                runCatching { resolver.delete(uri, null, null) }
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (_: Exception) {
+                }
                 throw e
             }
             "Pictures/铁大通/$safeName"
@@ -853,7 +856,12 @@ object ScheduleImageExporter {
         val dir = File(context.cacheDir, EXPORT_DIR).apply { mkdirs() }
         val cutoff = System.currentTimeMillis() - 24 * 60 * 60_000L
         dir.listFiles()?.forEach { f ->
-            if (f.isFile && f.lastModified() < cutoff) runCatching { f.delete() }
+            if (f.isFile && f.lastModified() < cutoff) {
+                try {
+                    f.delete()
+                } catch (_: Exception) {
+                }
+            }
         }
         val file = File(dir, sanitizePngName(fileName))
         FileOutputStream(file).use { out ->

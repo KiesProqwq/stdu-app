@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +33,7 @@ import top.kiespro.stdu.data.gym.GymReservation
 import top.kiespro.stdu.data.gym.GymReservationTab
 import top.kiespro.stdu.data.gym.GymSportType
 import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.BrandAccentText
@@ -437,12 +439,10 @@ internal fun GymRulesBody(rules: GymOpeningRules) {
 
 @Composable
 private fun RuleRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
+    AdaptivePair(
+        leading = { Text(label, color = InkMid, fontSize = 13.sp) },
     ) {
-        Text(label, color = InkMid, fontSize = 13.sp, modifier = Modifier.width(74.dp))
-        Text(value, color = InkDark, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(value, color = InkDark, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -531,8 +531,9 @@ internal fun GymReservationDetailDialog(
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                Text(log.action, color = InkDark, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            AdaptivePair(
+                                leading = { Text(log.action, color = InkDark, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                            ) {
                                 Text(log.createdAt, color = InkGray, fontSize = 11.sp)
                             }
                             if (log.operator.isNotBlank()) {
@@ -551,7 +552,7 @@ internal fun GymReservationDetailDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val sport = r?.sportType
                 val num = r?.venueNumber
                 if (sport != null && num != null) {
@@ -679,12 +680,17 @@ internal fun GymNotificationsDialog(
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (!n.isRead) {
-                                    Box(Modifier.size(6.dp).clip(CircleShape).background(BrandGreen))
-                                }
-                                Text(n.title, color = InkDark, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                Text(n.createdAt, color = InkGray, fontSize = 10.sp)
+                            AdaptivePair(
+                                leading = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (!n.isRead) {
+                                            Box(Modifier.size(6.dp).clip(CircleShape).background(BrandGreen))
+                                        }
+                                        Text(n.title, color = InkDark, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                },
+                            ) {
+                                Text(n.createdAt, color = InkGray, style = MaterialTheme.typography.labelSmall)
                             }
                             Text(n.content, color = InkMid, fontSize = 12.sp, lineHeight = 17.sp)
                         }
@@ -702,9 +708,10 @@ internal fun GymNotificationsDialog(
 
 @Composable
 private fun DetailRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(label, color = InkGray, fontSize = 12.sp, modifier = Modifier.width(64.dp))
-        Text(value, color = InkDark, fontSize = 13.sp, modifier = Modifier.weight(1f))
+    AdaptivePair(
+        leading = { Text(label, color = InkGray, style = MaterialTheme.typography.bodySmall) },
+    ) {
+        Text(value, color = InkDark, fontSize = 13.sp)
     }
 }
 

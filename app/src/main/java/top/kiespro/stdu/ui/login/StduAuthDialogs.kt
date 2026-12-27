@@ -573,7 +573,10 @@ fun StduWebLoginDialog(
 
 private fun harvestStduWebCookies(currentUrl: String?): Map<String, String> {
     val manager = runCatching { CookieManager.getInstance() }.getOrNull() ?: return emptyMap()
-    runCatching { manager.flush() }
+    try {
+        manager.flush()
+    } catch (_: Exception) {
+    }
     val out = linkedMapOf<String, String>()
     val targets = (STDU_COOKIE_DOMAINS + listOfNotNull(currentUrl?.takeIf { it.startsWith("http") })).distinct()
     for (url in targets) {

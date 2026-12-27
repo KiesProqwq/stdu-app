@@ -906,7 +906,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val result = checker.check()
             val settings = container.settings.first()
             val now = System.currentTimeMillis()
-            runCatching { container.settings.setLastUpdateCheckAt(now) }
+            try {
+                container.settings.setLastUpdateCheckAt(now)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             val found = result.getOrNull()
             _state.update { st ->
                 when {
@@ -945,7 +950,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(updateAvailable = null) }
         container.apkDownloader.resetIfFinished()
         val until = System.currentTimeMillis() + UPDATE_SNOOZE_MS
-        viewModelScope.launch { runCatching { container.settings.setUpdateSnoozeUntil(until) } }
+        viewModelScope.launch {
+            try {
+                container.settings.setUpdateSnoozeUntil(until)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     /** 重新打开已发现的新版本弹窗（关于页点击「更新」时使用） */
@@ -1063,7 +1075,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (versionCode <= currentSeen) return
         _state.update { it.copy(settings = it.settings.copy(lastSeenChangelogVersionCode = versionCode)) }
         viewModelScope.launch {
-            runCatching { container.settings.setLastSeenChangelogVersionCode(versionCode) }
+            try {
+                container.settings.setLastSeenChangelogVersionCode(versionCode)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 

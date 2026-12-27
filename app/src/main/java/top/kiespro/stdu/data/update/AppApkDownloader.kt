@@ -165,7 +165,12 @@ class AppApkDownloader internal constructor(
         cleanSha: String?,
     ) {
         // 等待旧任务彻底退出后再操作共享目录与目标文件，避免旧任务误删或覆盖新任务产物
-        runCatching { previousJob?.join() }
+        try {
+            previousJob?.join()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
         if (!isCurrent(gen)) return
 
         val updatesDir = updatesDirProvider().apply { mkdirs() }
@@ -207,10 +212,18 @@ class AppApkDownloader internal constructor(
         if (!isCurrent(gen)) return
         updatesDir.listFiles()?.forEach { file ->
             if (file.name != safeName && file.name != partFile.name) {
-                runCatching { file.delete() }
+                try {
+                    file.delete()
+                } catch (_: Exception) {
+                }
             }
         }
-        if (partFile.exists()) runCatching { partFile.delete() }
+        if (partFile.exists()) {
+            try {
+                partFile.delete()
+            } catch (_: Exception) {
+            }
+        }
 
         var call: Call? = null
         try {
@@ -337,7 +350,10 @@ class AppApkDownloader internal constructor(
                 ),
             )
         } catch (ce: CancellationException) {
-            runCatching { partFile.delete() }
+            try {
+                partFile.delete()
+            } catch (_: Exception) {
+            }
             synchronized(jobLock) {
                 if (generation.get() == gen &&
                     (_state.value is ApkDownloadState.Downloading || _state.value is ApkDownloadState.Verifying)
@@ -347,7 +363,10 @@ class AppApkDownloader internal constructor(
             }
             throw ce
         } catch (t: Throwable) {
-            runCatching { partFile.delete() }
+            try {
+                partFile.delete()
+            } catch (_: Exception) {
+            }
             // 旧任务因取消打断 OkHttp Call 抛出 IOException 时，绝不覆盖新任务或 Idle 状态
             if (!isCurrent(gen)) return
             updateStateIfCurrent(
@@ -452,7 +471,10 @@ class AppApkDownloader internal constructor(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}"),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(intent) }
+            try {
+                context.startActivity(intent)
+            } catch (_: Exception) {
+            }
         }
 
         fun launchApkInstaller(context: Context, apkFile: File): Boolean = runCatching {

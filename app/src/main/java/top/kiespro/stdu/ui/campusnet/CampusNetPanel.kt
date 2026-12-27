@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,9 +31,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
@@ -59,6 +60,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -98,6 +100,7 @@ import top.kiespro.stdu.data.campusnet.CampusNetSelectionOption
 import top.kiespro.stdu.data.campusnet.CampusNetSelectionType
 import top.kiespro.stdu.data.campusnet.DEFAULT_GATEWAY_URL
 import top.kiespro.stdu.data.campusnet.formatTrafficBytes
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.glass.rememberAppHaptics
@@ -777,17 +780,9 @@ private fun TrafficAndDevicesCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+        AdaptivePair(
+            leading = { Text("流量与在线设备", style = MaterialTheme.typography.titleMedium, color = InkDark) },
         ) {
-            Text(
-                text = "流量与在线设备",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = InkDark,
-                modifier = Modifier.weight(1f),
-            )
             if (snapshot.fetchedAtMillis > 0L) {
                 Text(
                     text = if (isOfflineCache) {
@@ -1067,9 +1062,10 @@ private fun OnlineDeviceRow(
         }
 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = name,
@@ -1078,7 +1074,6 @@ private fun OnlineDeviceRow(
                     color = InkDark,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
                 if (device.isCurrent) {
                     Text(
@@ -1098,6 +1093,7 @@ private fun OnlineDeviceRow(
                         fontSize = 10.sp,
                         color = InkGray,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1154,9 +1150,10 @@ private fun AuthLogRow(log: CampusNetAuthLogItem) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            FlowRow(
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = title,
@@ -1165,7 +1162,6 @@ private fun AuthLogRow(log: CampusNetAuthLogItem) {
                     color = InkDark,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
                 if (log.ispName.isNotBlank()) {
                     Text(
@@ -1948,7 +1944,7 @@ private fun QuickAccessCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.AddToHomeScreen,
+                    imageVector = Icons.AutoMirrored.Outlined.AddToHomeScreen,
                     contentDescription = null,
                     tint = BrandIcon,
                     modifier = Modifier.size(19.dp),
@@ -2085,9 +2081,10 @@ private fun CampusNetSelectionDialog(
                             ),
                         )
                         Column(Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
+                            FlowRow(
+                                itemVerticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(
                                     text = opt.label.ifBlank { opt.ispName.ifBlank { opt.id } },

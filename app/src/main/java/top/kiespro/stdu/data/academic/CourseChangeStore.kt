@@ -16,8 +16,9 @@ class CourseChangeStore(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun save(changes: List<CourseChange>) {
-        runCatching {
+        try {
             file.writeText(json.encodeToString(ListSerializer(CourseChange.serializer()), changes))
+        } catch (_: Exception) {
         }
     }
 
@@ -27,6 +28,9 @@ class CourseChangeStore(context: Context) {
     }.getOrDefault(emptyList())
 
     fun clear() {
-        runCatching { file.delete() }
+        try {
+            file.delete()
+        } catch (_: Exception) {
+        }
     }
 }

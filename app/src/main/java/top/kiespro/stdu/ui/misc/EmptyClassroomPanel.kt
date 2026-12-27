@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -24,7 +25,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.academic.EmptyClassroom
@@ -33,11 +33,30 @@ import top.kiespro.stdu.data.academic.STDU_ROOM_TYPES
 import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.model.STDU_CAMPUSES
 import top.kiespro.stdu.data.model.campusById
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.theme.*
 
 private val DAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 private val ROOM_NUM_REGEX = Regex("""\d+""")
 private const val PERIOD_COLUMNS = 5
+
+internal fun classroomPeriodsLabel(periods: Set<Int>, maxPeriod: Int): String {
+    if (periods.isEmpty()) return "未选择"
+    if ((1..maxPeriod).all { it in periods } && periods.size == maxPeriod) return "全天"
+    if (periods.size == 1) return "第${periods.first()}节"
+
+    val sorted = periods.sorted()
+    val ranges = mutableListOf<String>()
+    var start = sorted.first()
+    sorted.forEachIndexed { index, end ->
+        val next = sorted.getOrNull(index + 1)
+        if (next != end + 1) {
+            ranges += if (start == end) "$end" else "$start-$end"
+            if (next != null) start = next
+        }
+    }
+    return ranges.joinToString("、", postfix = "节")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,12 +119,7 @@ internal fun EmptyClassroomPanel(
     val campusInfo = campusById(state.campusId)
     val dayLabel = DAY_LABELS.getOrElse(state.dayOfWeek - 1) { "周一" }
     val periodsSummary = remember(state.selectedPeriods, state.maxPeriod) {
-        val sorted = state.selectedPeriods.sorted()
-        when {
-            sorted.size == state.maxPeriod -> "全天"
-            sorted.size >= 2 && sorted.last() - sorted.first() + 1 == sorted.size -> "${sorted.first()}-${sorted.last()}节"
-            else -> "第${sorted.joinToString(",")}节"
-        }
+        classroomPeriodsLabel(state.selectedPeriods, state.maxPeriod)
     }
 
     LazyColumn(
@@ -126,49 +140,54 @@ internal fun EmptyClassroomPanel(
                 // 第一行：校区徽标 + 时间摘要 + 筛选按钮
                 Row(
                     Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(BrandGreenSoft)
-                            .clickable { filterExpanded = !filterExpanded }
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            Icons.Outlined.LocationOn,
-                            null,
-                            modifier = Modifier.size(13.dp),
-                            tint = BrandIcon,
-                        )
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(BrandGreenSoft)
+                                .clickable { filterExpanded = !filterExpanded }
+                                .heightIn(min = 32.dp)
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.LocationOn,
+                                null,
+                                modifier = Modifier.size(13.dp),
+                                tint = BrandIcon,
+                            )
+                            Text(
+                                campusInfo.shortName,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BrandAccentText,
+                            )
+                        }
+
                         Text(
-                            campusInfo.shortName,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = BrandAccentText,
+                            "第${state.week}周 · $dayLabel · $periodsSummary",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = InkDark,
+                            modifier = Modifier.clickable { filterExpanded = !filterExpanded },
                         )
                     }
-
-                    Text(
-                        "第${state.week}周 · $dayLabel · $periodsSummary",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = InkDark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { filterExpanded = !filterExpanded },
-                    )
 
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (filterExpanded) BrandGreen else if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7))
                             .clickable { filterExpanded = !filterExpanded }
+                            .heightIn(min = 34.dp)
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -222,16 +241,16 @@ internal fun EmptyClassroomPanel(
                         HorizontalDivider(thickness = 0.5.dp, color = Hairline)
 
                         // 校区临时切换
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AdaptivePair(
+                                leading = { Text("查询校区", style = MaterialTheme.typography.titleSmall, color = InkMid) },
                             ) {
-                                Text("切换查看校区", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMid)
-                                Text("${currentTerm.label} · 默认在「我的」设置", fontSize = 11.sp, color = InkGray)
+                                Text(currentTerm.label, style = MaterialTheme.typography.bodySmall, color = InkGray)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 STDU_CAMPUSES.forEach { campus ->
                                     SoftPill(
                                         label = campus.shortName,
@@ -240,15 +259,16 @@ internal fun EmptyClassroomPanel(
                                     )
                                 }
                             }
+                            FlowRow {
+                                Text("更改默认校区请前往", style = MaterialTheme.typography.bodySmall, color = InkGray)
+                                Text("「我的 → 所在校区」", style = MaterialTheme.typography.bodySmall, color = InkGray)
+                            }
                         }
 
                         // 周次与星期
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        AdaptivePair(
+                            leading = { Text("周次与星期", style = MaterialTheme.typography.titleSmall, color = InkMid) },
                         ) {
-                            Text("周次与星期", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMid)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 StepButton("−") { onSelectWeek(state.week - 1) }
                                 Text("第 ${state.week} 周", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
@@ -270,6 +290,7 @@ internal fun EmptyClassroomPanel(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(bg)
                                         .clickable { onSelectDay(day) }
+                                        .heightIn(min = 38.dp)
                                         .padding(vertical = 7.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -287,16 +308,24 @@ internal fun EmptyClassroomPanel(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("逐节自选（已选：$periodsSummary）", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMid)
+                                FlowRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("逐节自选", style = MaterialTheme.typography.titleSmall, color = InkMid)
+                                    Text("已选 $periodsSummary", style = MaterialTheme.typography.bodySmall, color = InkMid)
+                                }
                                 Text(
                                     if (expandCustomPeriods) "收起" else "展开",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = BrandAccentText,
-                                    modifier = Modifier.clickable { expandCustomPeriods = !expandCustomPeriods },
+                                    modifier = Modifier
+                                        .clickable { expandCustomPeriods = !expandCustomPeriods }
+                                        .padding(vertical = 6.dp),
                                 )
                             }
                             if (expandCustomPeriods) {
@@ -314,7 +343,7 @@ internal fun EmptyClassroomPanel(
                                                 selected = p in state.selectedPeriods,
                                                 onClick = { onTogglePeriod(p) },
                                                 modifier = Modifier.weight(1f),
-                                                horizontalPadding = 2.dp,
+                                                periodCell = true,
                                             )
                                         }
                                         repeat(PERIOD_COLUMNS - periods.size) {
@@ -327,7 +356,7 @@ internal fun EmptyClassroomPanel(
 
                         // 教室类型
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("教室类型", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMid)
+                            Text("教室类型", style = MaterialTheme.typography.titleSmall, color = InkMid)
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -438,9 +467,9 @@ internal fun EmptyClassroomPanel(
                             .clickable(onClick = onRetryFreeSpans)
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("未能获取后续节次占用，暂无法标注连续空闲", fontSize = 11.sp, color = InkMid)
+                        Text("未能获取后续节次占用，暂无法标注连续空闲", style = MaterialTheme.typography.bodySmall, color = InkMid, modifier = Modifier.weight(1f))
                         Text("重试", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = BrandAccentText)
                     }
                 }
@@ -618,6 +647,7 @@ private fun BuildingTabChip(
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
             .clickable(onClick = onClick)
+            .heightIn(min = 38.dp)
             .padding(horizontal = 13.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -633,7 +663,7 @@ private fun SoftPill(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    horizontalPadding: Dp = 11.dp,
+    periodCell: Boolean = false,
 ) {
     val bg = if (selected) BrandGreenSoft else if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7)
     val fg = if (selected) BrandAccentText else InkMid
@@ -642,15 +672,17 @@ private fun SoftPill(
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = horizontalPadding, vertical = 6.dp),
+            .heightIn(min = 36.dp)
+            .padding(horizontal = if (periodCell) 1.dp else 11.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = fg,
             maxLines = 1,
+            autoSize = if (periodCell) TextAutoSize.StepBased(9.sp, 12.sp) else null,
         )
     }
 }
@@ -659,13 +691,13 @@ private fun SoftPill(
 private fun StepButton(symbol: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(28.dp)
+            .sizeIn(minWidth = 32.dp, minHeight = 32.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(symbol, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
+        Text(symbol, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
     }
 }
 
@@ -977,13 +1009,10 @@ private fun RoomDetailSheet(
 
 @Composable
 private fun RoomDetailRow(label: String, value: String) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+    AdaptivePair(
+        leading = { Text(label, style = MaterialTheme.typography.bodyMedium, color = InkGray) },
     ) {
-        Text(label, fontSize = 14.sp, color = InkGray)
-        Text(value.ifBlank { "—" }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkDark)
+        Text(value.ifBlank { "—" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = InkDark)
     }
 }
 

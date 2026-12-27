@@ -1,5 +1,6 @@
 package top.kiespro.stdu.ui.schedule
 
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.campusmap.ClassroomDirections
 
 import androidx.compose.foundation.background
@@ -757,24 +758,23 @@ private fun DetailTabContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // 顶部定位/概览条
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        AdaptivePair(
+            leading = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(CardWhite)
+                        .border(1.dp, Hairline, RoundedCornerShape(50))
+                        .liquidPress(pressedScale = 0.95f, haptic = HapticType.TICK, onClick = onClearSelection)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                ) {
+                    Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(13.dp), tint = InkMid)
+                    Spacer(Modifier.width(4.dp))
+                    Text("今日/本周概览", fontSize = 11.sp, lineHeight = 14.sp, color = InkMid, fontWeight = FontWeight.Medium)
+                }
+            },
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(CardWhite)
-                    .border(1.dp, Hairline, RoundedCornerShape(50))
-                    .liquidPress(pressedScale = 0.95f, haptic = HapticType.TICK, onClick = onClearSelection)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            ) {
-                Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(13.dp), tint = InkMid)
-                Spacer(Modifier.width(4.dp))
-                Text("今日/本周概览", fontSize = 11.sp, lineHeight = 14.sp, color = InkMid, fontWeight = FontWeight.Medium)
-            }
             if (targetWeek != null) {
                 Text(
                     "第 ${targetWeek} 周上课 · 定位 ›",
@@ -1078,20 +1078,25 @@ private fun CourseOverviewEmptyState(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "今日课程",
-                    fontSize = 15.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = InkDark,
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    "${SCHEDULE_DAY_NAMES[(today.dayOfWeek.value - 1).coerceIn(0, 6)]} · ${today.monthValue}/${today.dayOfMonth}",
-                    fontSize = 11.5.sp,
-                    color = InkGray,
-                )
-                Spacer(Modifier.weight(1f))
+                FlowRow(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "今日课程",
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark,
+                    )
+                    Text(
+                        "${SCHEDULE_DAY_NAMES[(today.dayOfWeek.value - 1).coerceIn(0, 6)]} · ${today.monthValue}/${today.dayOfMonth}",
+                        fontSize = 11.5.sp,
+                        color = InkGray,
+                    )
+                }
                 Text(
                     "+ 记一笔",
                     fontSize = 12.sp,
@@ -1602,18 +1607,23 @@ private fun TodoTabContent(
                     Modifier.fillMaxWidth().padding(top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "课程待办笔记",
-                        fontSize = 13.5.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark,
-                    )
-                    if (todoNotes.isNotEmpty()) {
-                        Spacer(Modifier.width(6.dp))
-                        MetaTagChip("${todoNotes.size}", BrandAccentText, BrandGreenSoft)
+                    FlowRow(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "课程待办笔记",
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark,
+                        )
+                        if (todoNotes.isNotEmpty()) {
+                            MetaTagChip("${todoNotes.size}", BrandAccentText, BrandGreenSoft)
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     Text(
                         "+ 记作业",
                         fontSize = 11.5.sp,
@@ -1668,24 +1678,29 @@ private fun TodoTabContent(
                     Modifier.fillMaxWidth().padding(top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        "学习通待办与异动",
-                        fontSize = 13.5.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark,
-                    )
-                    val xxtPending = visibleTasks.count {
-                        it.status != TaskStatus.CLOSED &&
-                            it.homeworkStatus?.isCompleted != true &&
-                            it.homeworkStatus != HomeworkStatus.EXPIRED &&
-                            it.key !in xuexitong.doneTaskKeys
-                    } + visibleChanges.size
-                    if (xxtPending > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        MetaTagChip("$xxtPending", NoticeBlue, NoticeBlueSoft)
+                    FlowRow(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "学习通待办与异动",
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark,
+                        )
+                        val xxtPending = visibleTasks.count {
+                            it.status != TaskStatus.CLOSED &&
+                                it.homeworkStatus?.isCompleted != true &&
+                                it.homeworkStatus != HomeworkStatus.EXPIRED &&
+                                it.key !in xuexitong.doneTaskKeys
+                        } + visibleChanges.size
+                        if (xxtPending > 0) {
+                            MetaTagChip("$xxtPending", NoticeBlue, NoticeBlueSoft)
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     if (xuexitong.loggedIn && xuexitong.lastFetchAt > 0L) {
                         Text(
                             if (xuexitong.busy) "抓取中…" else NoticeFormat.fetchAge(xuexitong.lastFetchAt),

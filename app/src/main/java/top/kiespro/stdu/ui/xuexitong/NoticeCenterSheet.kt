@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.xuexitong.*
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.BrandGreen
 import top.kiespro.stdu.ui.theme.BrandOnColor
@@ -852,44 +853,38 @@ private fun NoticeItemCard(
             ) {
                 Box(Modifier.padding(top = 8.dp)) { DeadlineChip(notice.deadline.orEmpty()) }
             }
-            // 底部同行：左附件 / 右操作按钮，避免多占一行高度
+            // 长附件名与操作按钮分行显示
             Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            AdaptivePair(
+                leading = {
+                    val attachment = notice.attachmentName.takeIf { it.isNotBlank() }
+                    if (attachment != null) {
+                        val canOpenAtt = notice.attachmentUrl.startsWith("http://", ignoreCase = true) ||
+                            notice.attachmentUrl.startsWith("https://", ignoreCase = true)
+                        Text(
+                            buildString {
+                                append("📎 ")
+                                append(attachment)
+                                if (notice.attachmentSize.isNotBlank()) append("（${notice.attachmentSize}）")
+                            },
+                            color = NoticeBlue,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (canOpenAtt) {
+                                Modifier.clickable { onOpenDetail(attachment, notice.attachmentUrl) }
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+                },
             ) {
-                val attachment = notice.attachmentName.takeIf { it.isNotBlank() }
-                if (attachment != null) {
-                    val canOpenAtt = notice.attachmentUrl.startsWith("http://", ignoreCase = true) ||
-                        notice.attachmentUrl.startsWith("https://", ignoreCase = true)
-                    Text(
-                        buildString {
-                            append("📎 ")
-                            append(attachment)
-                            if (notice.attachmentSize.isNotBlank()) append("（${notice.attachmentSize}）")
-                        },
-                        color = NoticeBlue,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .then(
-                                if (canOpenAtt) {
-                                    Modifier.clickable { onOpenDetail(attachment, notice.attachmentUrl) }
-                                } else {
-                                    Modifier
-                                }
-                            ),
-                    )
-                } else {
-                    Spacer(Modifier.width(0.dp))
-                }
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     // 归档 / 已读是「整理」动作，用描边次级按钮；
                     // 去学习通是主操作，保持浅蓝实底，视线自然落在最右。

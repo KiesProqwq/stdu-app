@@ -33,6 +33,7 @@ import top.kiespro.stdu.data.laundry.YiheDevice
 import top.kiespro.stdu.data.laundry.YiheDeviceStatus
 import top.kiespro.stdu.data.laundry.YiheLaundryApi
 import top.kiespro.stdu.data.laundry.YiheMode
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.navigation.LocalPageActive
 import top.kiespro.stdu.ui.scanner.QrScannerContract
 import top.kiespro.stdu.ui.theme.*
@@ -158,18 +159,18 @@ private fun LaundryScreenContent(model: LaundryViewModel, embedded: Boolean) {
         }
 
         // Favorite machines header
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        AdaptivePair(
+            modifier = Modifier.padding(horizontal = 2.dp),
+            leading = {
+                Text(
+                    text = "常用洗衣机",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkMid,
+                )
+            },
         ) {
-            Text(
-                text = "常用洗衣机",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = InkMid,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (s.devices.isNotEmpty()) {
                     TextButton(
                         onClick = { model.refreshAll(silent = false) },
@@ -651,9 +652,10 @@ private fun LaundryAccountCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "¥${YiheLaundryApi.formatBalance(acc.totalBalanceLi)}",
@@ -988,16 +990,13 @@ private fun LaundryDeviceSheetContent(
             }
 
             // Balance status line
-            Row(
+            AdaptivePair(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (IsDark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.03f))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                leading = { Text("官方 App 余额", fontSize = 13.sp, color = InkMid) },
             ) {
-                Text("官方 App 余额", fontSize = 13.sp, color = InkMid)
                 val shortage = if (selectedMode != null && balanceLi < selectedMode.priceLi) {
                     "（还差 ¥${YiheLaundryApi.formatBalance(selectedMode.priceLi - balanceLi)}）"
                 } else {

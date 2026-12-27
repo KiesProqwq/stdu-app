@@ -80,7 +80,10 @@ object XuexitongNotifier {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
         NotificationManagerCompat.from(context).let { manager ->
-            runCatching { manager.notify(NOTIFICATION_ID, notification) }
+            try {
+                manager.notify(NOTIFICATION_ID, notification)
+            } catch (_: Exception) {
+            }
         }
     }
 }

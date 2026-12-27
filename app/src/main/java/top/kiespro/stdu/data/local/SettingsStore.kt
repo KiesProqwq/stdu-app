@@ -373,10 +373,21 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun saveCredentials(account: String, password: String?, baseUrl: String, remember: Boolean) {
+        val encryptedPassword = if (password != null && remember) {
+            runCatching { Crypto.encrypt(password) }.getOrNull()?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         context.dataStore.edit { p ->
+            val sameAccount = p[Keys.account] == account
             p[Keys.account] = account
             if (password != null && remember) {
-                p[Keys.passwordEnc] = runCatching { Crypto.encrypt(password) }.getOrDefault("")
+                if (encryptedPassword != null) {
+                    p[Keys.passwordEnc] = encryptedPassword
+                } else if (!sameAccount) {
+                    p.remove(Keys.passwordEnc)
+                }
+                // 加密失败且同账号时保留旧密文，避免写入空串覆盖或让未加 try/catch 的登录协程崩溃
             } else {
                 p.remove(Keys.passwordEnc)
             }
@@ -393,10 +404,21 @@ class SettingsStore(private val context: Context) {
         channel: String? = null,
         baseUrl: String? = null,
     ) {
+        val encryptedCookies = if (cookiesJson.isNotBlank()) {
+            try {
+                Crypto.encrypt(cookiesJson).also {
+                    check(it.isNotBlank()) { "会话凭据加密结果为空，请重试" }
+                }
+            } catch (e: Exception) {
+                throw IllegalStateException("会话凭据加密保存失败，请重试", e)
+            }
+        } else {
+            null
+        }
         context.dataStore.edit { p ->
             if (account.isNotBlank()) p[Keys.account] = account
-            if (cookiesJson.isNotBlank()) {
-                p[Keys.stduCookiesEnc] = runCatching { Crypto.encrypt(cookiesJson) }.getOrDefault("")
+            if (encryptedCookies != null) {
+                p[Keys.stduCookiesEnc] = encryptedCookies
             } else {
                 p.remove(Keys.stduCookiesEnc)
             }

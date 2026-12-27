@@ -97,16 +97,19 @@ internal fun NoteViewContent(
             CourseMonogram(courseName, size = 34.dp, corner = 11.dp, fontSize = 15.sp)
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     NoteKindChip(note.kind)
-                    Spacer(Modifier.width(6.dp))
                     Text(
                         courseName,
                         fontSize = 11.5.sp,
                         lineHeight = 15.sp,
                         color = if (onCourseClick != null) BrandAccentText else InkGray,
                         fontWeight = if (onCourseClick != null) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .then(

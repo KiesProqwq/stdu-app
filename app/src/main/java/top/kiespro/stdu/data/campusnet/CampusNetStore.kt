@@ -45,7 +45,7 @@ class CampusNetStore(
 
     @Synchronized
     fun loadConfig(): CampusNetConfig {
-        val stored = loadStoredConfig()
+        val stored = readStoredConfigOrDefault()
         return CampusNetConfig(
             customAccount = stored.customAccount,
             hasCustomPassword = stored.customPasswordEnc.isNotBlank(),
@@ -59,7 +59,7 @@ class CampusNetStore(
 
     @Synchronized
     fun saveConfig(config: CampusNetConfig) {
-        val existing = loadStoredConfig()
+        val existing = readStoredConfigForWrite()
         val updated = existing.copy(
             customAccount = config.customAccount,
             gatewayBaseUrl = normalizeGatewayUrl(config.gatewayBaseUrl),
@@ -73,21 +73,21 @@ class CampusNetStore(
 
     @Synchronized
     fun loadCustomPassword(): String? {
-        val enc = loadStoredConfig().customPasswordEnc
+        val enc = readStoredConfigOrDefault().customPasswordEnc
         if (enc.isBlank()) return null
         return decrypt(enc)?.takeIf { it.isNotBlank() }
     }
 
     @Synchronized
     fun saveCustomPassword(password: String) {
-        val existing = loadStoredConfig()
+        val existing = readStoredConfigForWrite()
         val enc = if (password.isBlank()) "" else encrypt(password)
         saveStoredConfig(existing.copy(customPasswordEnc = enc))
     }
 
     @Synchronized
     fun clearCustomPassword() {
-        val existing = loadStoredConfig()
+        val existing = readStoredConfigForWrite()
         if (existing.customPasswordEnc.isNotEmpty()) {
             saveStoredConfig(existing.copy(customPasswordEnc = ""))
         }
@@ -96,7 +96,7 @@ class CampusNetStore(
     @Synchronized
     fun loadUcenterToken(): String {
         if (memoryUcenterToken.isNotBlank()) return memoryUcenterToken
-        val enc = loadStoredConfig().ucenterTokenEnc
+        val enc = readStoredConfigOrDefault().ucenterTokenEnc
         if (enc.isBlank()) return ""
         val decoded = decrypt(enc).orEmpty()
         memoryUcenterToken = decoded
@@ -106,16 +106,16 @@ class CampusNetStore(
     @Synchronized
     fun saveUcenterToken(token: String) {
         val clean = token.trim()
-        memoryUcenterToken = clean
-        val existing = loadStoredConfig()
+        val existing = readStoredConfigForWrite()
         val enc = if (clean.isEmpty()) "" else encrypt(clean)
         saveStoredConfig(existing.copy(ucenterTokenEnc = enc))
+        memoryUcenterToken = clean
     }
 
     @Synchronized
     fun clearUcenterToken() {
         memoryUcenterToken = ""
-        val existing = loadStoredConfig()
+        val existing = readStoredConfigForWrite()
         if (existing.ucenterTokenEnc.isNotEmpty()) {
             saveStoredConfig(existing.copy(ucenterTokenEnc = ""))
         }
@@ -134,22 +134,43 @@ class CampusNetStore(
 
     @Synchronized
     fun clearSnapshot() {
-        runCatching { snapshotFile.delete() }
-        runCatching { File(snapshotFile.parentFile, "${snapshotFile.name}.tmp").delete() }
+        try {
+            snapshotFile.delete()
+        } catch (_: Exception) {
+        }
+        try {
+            File(snapshotFile.parentFile, "${snapshotFile.name}.tmp").delete()
+        } catch (_: Exception) {
+        }
     }
 
     @Synchronized
     fun clearAll() {
         memoryUcenterToken = ""
-        runCatching { configFile.delete() }
-        runCatching { File(configFile.parentFile, "${configFile.name}.tmp").delete() }
+        try {
+            configFile.delete()
+        } catch (_: Exception) {
+        }
+        try {
+            File(configFile.parentFile, "${configFile.name}.tmp").delete()
+        } catch (_: Exception) {
+        }
         clearSnapshot()
     }
 
-    private fun loadStoredConfig(): StoredConfig = runCatching {
+    private fun readStoredConfigOrDefault(): StoredConfig = runCatching {
         if (!configFile.exists()) return StoredConfig()
         json.decodeFromString(StoredConfig.serializer(), configFile.readText())
     }.getOrDefault(StoredConfig())
+
+    private fun readStoredConfigForWrite(): StoredConfig {
+        if (!configFile.exists()) return StoredConfig()
+        return try {
+            json.decodeFromString(StoredConfig.serializer(), configFile.readText())
+        } catch (e: Exception) {
+            throw IllegalStateException("校园网配置文件读取失败，已保留原文件未覆盖", e)
+        }
+    }
 
     private fun saveStoredConfig(stored: StoredConfig) {
         writeAtomically(configFile, json.encodeToString(StoredConfig.serializer(), stored))
@@ -157,7 +178,13 @@ class CampusNetStore(
 
     private fun encrypt(plain: String): String {
         val enc = encryptSecret ?: return plain
-        return runCatching { ENCRYPTED_PREFIX + enc(plain) }.getOrDefault("")
+        val ciphertext = try {
+            enc(plain)
+        } catch (e: Exception) {
+            throw IllegalStateException("校园网凭据加密失败，已保留原有配置", e)
+        }
+        check(ciphertext.isNotBlank()) { "校园网凭据加密结果为空，已保留原有配置" }
+        return ENCRYPTED_PREFIX + ciphertext
     }
 
     private fun decrypt(encoded: String): String? {

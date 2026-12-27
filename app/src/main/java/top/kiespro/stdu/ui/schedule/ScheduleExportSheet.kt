@@ -45,6 +45,7 @@ import top.kiespro.stdu.data.academic.SystemCalendarSync
 import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.PeriodTime
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.glass.rememberAppHaptics
@@ -790,14 +791,14 @@ fun ScheduleExportSheet(
 
                 // 卡片 A：直写 Android 系统日历
                 OptionCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    AdaptivePair(
+                        leading = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Outlined.EventAvailable, null, tint = BrandIcon, modifier = Modifier.size(19.dp))
+                                Text("写入手机系统日历", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
+                            }
+                        },
                     ) {
-                        Icon(Icons.Outlined.EventAvailable, null, tint = BrandIcon, modifier = Modifier.size(19.dp))
-                        Text("写入手机系统日历", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
-                        Spacer(Modifier.weight(1f))
                         Text("穿戴同步推荐", fontSize = 11.sp, color = BrandAccentText, fontWeight = FontWeight.Medium)
                     }
 
@@ -903,14 +904,14 @@ fun ScheduleExportSheet(
 
                 // 卡片 B：导出标准 .ics 日历文件（免权限）
                 OptionCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    AdaptivePair(
+                        leading = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Outlined.CalendarMonth, null, tint = BrandIcon, modifier = Modifier.size(19.dp))
+                                Text("导出标准 .ics 文件", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
+                            }
+                        },
                     ) {
-                        Icon(Icons.Outlined.CalendarMonth, null, tint = BrandIcon, modifier = Modifier.size(19.dp))
-                        Text("导出标准 .ics 文件", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
-                        Spacer(Modifier.weight(1f))
                         Text("免权限 · 跨设备", fontSize = 11.sp, color = InkGray)
                     }
                     Spacer(Modifier.height(4.dp))

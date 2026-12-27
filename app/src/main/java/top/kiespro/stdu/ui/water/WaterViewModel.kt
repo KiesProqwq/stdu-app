@@ -10,9 +10,12 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import top.kiespro.stdu.data.water.*
 import java.io.IOException
 import java.util.*
+import java.util.concurrent.atomic.AtomicLong
 
 data class TmallSyncStep(
     val index: Int,
@@ -110,14 +113,23 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     private val api798 by lazy { Life798WaterApi() }
     private val store by lazy { WaterStore(application) }
     private val apkDownloader get() = (getApplication<Application>() as top.kiespro.stdu.TimetableApp).container.apkDownloader
+    private val appScope
+        get() = (getApplication<Application>() as? top.kiespro.stdu.TimetableApp)?.container?.appScope ?: viewModelScope
 
     val apkDownloadState: kotlinx.coroutines.flow.StateFlow<top.kiespro.stdu.data.update.ApkDownloadState>
         get() = apkDownloader.state
 
-    private var tmallCookies: MutableMap<String, String> = LinkedHashMap()
-    private var voucherCookies: MutableMap<String, String> = LinkedHashMap()
+    private val voucherStoreMutex = Mutex()
+    private val tmallStoreMutex = Mutex()
+    private val voucherGeneration = AtomicLong(0L)
+    private val tmallGeneration = AtomicLong(0L)
+
+    // Main-thread confined immutable cookie snapshots.
+    private var tmallCookies: Map<String, String> = emptyMap()
+    private var voucherCookies: Map<String, String> = emptyMap()
     private var voucherUserId: String = ""
-    private var voucherChecking = false
+    private var voucherClaimJob: Job? = null
+    private var enterJob: Job? = null
     private var tmcampusCheckedOnce = false
     private var tmcampusChecking = false
     private var token798: String = ""
@@ -135,11 +147,11 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     // 避免构造 WaterViewModel 时在主线程同步读写加密 SharedPreferences 阻塞冷启动首帧。
     private val hydrateJob: Job = viewModelScope.launch(Dispatchers.IO) {
         val savedProvider = store.activeProvider()
-        val savedTmallCookies = LinkedHashMap(store.tmallCookies())
+        val savedTmallCookies = store.tmallCookies().toMap()
         val savedTmallAccount = store.tmallAccountId()
         val savedTmallDevices = store.devicesTmall()
         val savedTmallSelected = store.selectedIdTmall()
-        val savedVoucherCookies = LinkedHashMap(store.elemeVoucherCookies())
+        val savedVoucherCookies = store.elemeVoucherCookies().toMap()
         val savedVoucherUserId = store.elemeVoucherUserId()
         val savedVoucherDismissed = store.isVoucherDismissed()
         val savedVoucherClaimed = store.isVoucherClaimedToday()
@@ -150,21 +162,23 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         val savedSelected798 = store.selectedId798()
 
         withContext(Dispatchers.Main.immediate) {
-            if (tmallCookies.isEmpty()) tmallCookies = savedTmallCookies
-            if (voucherCookies.isEmpty()) voucherCookies = savedVoucherCookies
-            if (voucherUserId.isBlank()) voucherUserId = savedVoucherUserId
+            val tmallUntouched = tmallGeneration.get() == 0L
+            val voucherUntouched = voucherGeneration.get() == 0L
+            if (tmallUntouched && tmallCookies.isEmpty()) tmallCookies = savedTmallCookies
+            if (voucherUntouched && voucherCookies.isEmpty()) voucherCookies = savedVoucherCookies
+            if (voucherUntouched && voucherUserId.isBlank()) voucherUserId = savedVoucherUserId
             if (token798.isBlank()) token798 = savedToken798
             _state.update { cur ->
                 if (cur.busy) cur else cur.copy(
                     provider = savedProvider,
                     tmallLoggedIn = !tmallCookies["cookie2"].isNullOrBlank(),
-                    tmallAccount = cur.tmallAccount.ifBlank { savedTmallAccount },
+                    tmallAccount = cur.tmallAccount.ifBlank { if (tmallUntouched) savedTmallAccount else "" },
                     tmallDevices = cur.tmallDevices.ifEmpty { savedTmallDevices },
                     tmallSelectedId = cur.tmallSelectedId.ifBlank { savedTmallSelected },
                     voucherLoggedIn = voucherCookies.isNotEmpty(),
-                    voucherDismissed = savedVoucherDismissed,
-                    voucherClaimedToday = savedVoucherClaimed,
-                    voucherNote = cur.voucherNote.ifBlank { savedVoucherNote },
+                    voucherDismissed = if (voucherUntouched) savedVoucherDismissed else cur.voucherDismissed,
+                    voucherClaimedToday = if (voucherUntouched) savedVoucherClaimed else cur.voucherClaimedToday,
+                    voucherNote = cur.voucherNote.ifBlank { if (voucherUntouched) savedVoucherNote else "" },
                     life798LoggedIn = token798.isNotBlank(),
                     phone = cur.phone.ifBlank { savedPhone798 },
                     life798Devices = cur.life798Devices.ifEmpty { savedDevices798 },
@@ -174,8 +188,247 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private companion object {
+    internal data class StoredUnlockOutcome(
+        val provider: WaterProvider,
+        val message: String,
+        val error: Boolean = false,
+        val updatedTmallCookies: Map<String, String>? = null,
+        val tmallExpired: Boolean = false,
+        val life798Expired: Boolean = false,
+    )
+
+    private data class TmallCouponPlan(
+        val promotionDetail: Map<String, Any?>? = null,
+        val smartSelect: Boolean = false,
+        val source: String = "FAST_START",
+        val hint: String = "",
+    )
+
+    internal companion object {
         val PAYMENT_FALLBACK_CODES = setOf(-82, -88, -20)
+
+        private fun validateTmallDeviceInfo(info: WaterDeviceInfo) {
+            if (!info.online) throw IOException("饮水机当前离线，请稍后再试")
+            if (!info.inBusinessTime) throw IOException("当前不在饮水机营业时间内")
+            if (info.faultText.isNotBlank()) throw IOException("设备故障：${info.faultText}")
+            if (!info.canUse) throw IOException("饮水机当前不可用，请稍后再试")
+        }
+
+        private suspend fun resolveTmallCoupon(
+            api: TmallWaterApi,
+            info: WaterDeviceInfo?,
+            voucherClaimedToday: Boolean,
+        ): TmallCouponPlan {
+            if (info == null) return TmallCouponPlan(smartSelect = true, source = "")
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(api.fetchUsableCoupons(info))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+            return result.fold(
+                onSuccess = { list ->
+                    val chosen = list.firstOrNull { it.isExchange } ?: list.firstOrNull()
+                    if (chosen != null) {
+                        TmallCouponPlan(
+                            promotionDetail = chosen.promotionDetail,
+                            source = "",
+                            hint = "（已用券：${chosen.name}）",
+                        )
+                    } else {
+                        TmallCouponPlan(
+                            hint = if (voucherClaimedToday) "（未查到可用券）" else "",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    val code = (err as? MtopError)?.code ?: err.javaClass.simpleName
+                    TmallCouponPlan(
+                        smartSelect = true,
+                        source = "",
+                        hint = "（查券异常:$code，已尝试智能选券）",
+                    )
+                },
+            )
+        }
+
+        private suspend fun prepareTmallClient(store: WaterStore): Pair<MtopClient, Map<String, String>?> {
+            val savedCookies = withContext(Dispatchers.IO) { store.tmallCookies() }
+            if (savedCookies["cookie2"].isNullOrBlank()) throw IOException("天猫校园登录态已失效，请重新同步")
+            val activeCookies = LinkedHashMap(savedCookies)
+            var refreshed: Map<String, String>? = null
+            withContext(Dispatchers.IO) { CookiePuller.pull() }?.let { pulled ->
+                if (pulled != savedCookies && withContext(Dispatchers.IO) { TmallWaterApi(MtopClient(LinkedHashMap(pulled))).campusProbeOk() }) {
+                    activeCookies.clear()
+                    activeCookies.putAll(pulled)
+                    val snapshot = pulled.toMap()
+                    withContext(Dispatchers.IO) { store.saveTmallCookies(snapshot) }
+                    refreshed = snapshot
+                }
+            }
+            return MtopClient(activeCookies) to refreshed
+        }
+
+        private suspend fun executeTmallDeviceUnlock(
+            store: WaterStore,
+            target: WaterDevice,
+            voucherClaimedToday: Boolean,
+        ): Pair<String, Map<String, String>?> {
+            val resNo = target.id
+            val (client, pulledCookies) = prepareTmallClient(store)
+            val initialCookies = client.export().toMap()
+            var latestCookies = pulledCookies
+            val api = TmallWaterApi(client)
+            val info = withContext(Dispatchers.IO) {
+                try {
+                    api.deviceInfo(resNo)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (info != null) validateTmallDeviceInfo(info)
+            val couponPlan = resolveTmallCoupon(api, info, voucherClaimedToday)
+
+            withContext(Dispatchers.IO) { store.markTmallControlAttempt() }
+            try {
+                withContext(Dispatchers.IO) {
+                    api.start(
+                        resNo = resNo,
+                        source = couponPlan.source,
+                        smartSelectCoupon = couponPlan.smartSelect,
+                        promotionDetail = couponPlan.promotionDetail,
+                    )
+                }
+            } catch (_: java.net.SocketTimeoutException) {
+                throw IOException("解锁结果未确认，请查看饮水机状态，避免重复触发")
+            }
+            val exported = client.export().toMap()
+            if (exported != initialCookies && !exported["cookie2"].isNullOrBlank()) {
+                try {
+                    withContext(Dispatchers.IO) { store.saveTmallCookies(exported) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Unlock already succeeded; ignore secondary cookie write error.
+                }
+                latestCookies = exported
+            }
+            val label = info?.name?.takeIf { it.isNotBlank() } ?: target.name
+            return "「$label」已解锁${couponPlan.hint}，请按机器上的「出水」键接水" to latestCookies
+        }
+
+        private suspend fun execute798DeviceUnlock(
+            store: WaterStore,
+            api798: Life798WaterApi,
+            id: String,
+        ): String {
+            val currentToken = withContext(Dispatchers.IO) { store.token798() }
+            if (currentToken.isBlank()) throw WaterSessionExpired()
+            // 状态预检只用于给出更准确的提示；会话过期立即上抛，普通网络错误不阻止启动请求。
+            val status = withContext(Dispatchers.IO) {
+                try {
+                    api798.status(currentToken, id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: WaterSessionExpired) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (status?.offline == true) throw IOException("设备当前不在线，请稍后再试")
+            if (status?.disabled == true) throw IOException("设备已被禁用，请联系管理员")
+            if (status != null && !status.available) throw IOException("设备正在使用中，请稍后再试")
+
+            withContext(Dispatchers.IO) { store.markControlAttempt() }
+            try {
+                withContext(Dispatchers.IO) { api798.start(currentToken, id, ptype = 91) }
+            } catch (_: java.net.SocketTimeoutException) {
+                throw IOException("启动结果未确认，请先查看设备状态，避免重复启动")
+            } catch (e: WaterApiException) {
+                if (e.code !in PAYMENT_FALLBACK_CODES) throw e
+                try {
+                    withContext(Dispatchers.IO) { api798.start(currentToken, id, ptype = 21) }
+                } catch (_: WaterApiException) {
+                    throw e
+                } catch (_: java.net.SocketTimeoutException) {
+                    throw IOException("启动结果未确认，请先查看设备状态，避免重复启动")
+                }
+            }
+            return "设备已启动，请在饮水机上选择水温并接水"
+        }
+
+        internal suspend fun executeStoredDeviceUnlock(
+            store: WaterStore,
+            api798: Life798WaterApi,
+            account: String,
+            widgetDeviceId: String,
+        ): StoredUnlockOutcome {
+            val (fallbackProvider, _) = WaterDevice.parseWidgetDeviceId(widgetDeviceId)
+            val target = withContext(Dispatchers.IO) { store.resolveWidgetTarget(widgetDeviceId, account) }
+                ?: return StoredUnlockOutcome(
+                    provider = fallbackProvider,
+                    message = "饮水账户已退出或设备已移除，请重新选择",
+                    error = true,
+                )
+            return try {
+                when (target.provider) {
+                    WaterProvider.TMALL -> {
+                        if (withContext(Dispatchers.IO) { store.tmallCooldownRemaining() } > 0) {
+                            throw IOException("刚发送过解锁请求，请稍后再试")
+                        }
+                        val claimedToday = withContext(Dispatchers.IO) { store.isVoucherClaimedToday() }
+                        val (msg, updatedCookies) = executeTmallDeviceUnlock(store, target, claimedToday)
+                        StoredUnlockOutcome(
+                            provider = WaterProvider.TMALL,
+                            message = msg,
+                            updatedTmallCookies = updatedCookies,
+                        )
+                    }
+                    WaterProvider.LIFE798 -> {
+                        if (withContext(Dispatchers.IO) { store.controlCooldownRemaining() } > 0) {
+                            throw IOException("刚发送过启动请求，请先确认饮水机状态")
+                        }
+                        val msg = execute798DeviceUnlock(store, api798, target.id)
+                        StoredUnlockOutcome(
+                            provider = WaterProvider.LIFE798,
+                            message = msg,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WaterSessionExpired) {
+                withContext(Dispatchers.IO) { store.expire798() }
+                StoredUnlockOutcome(
+                    provider = WaterProvider.LIFE798,
+                    message = e.message ?: "慧生活798登录已过期",
+                    error = true,
+                    life798Expired = true,
+                )
+            } catch (e: MtopError) {
+                if (e.isSessionExpired) {
+                    withContext(Dispatchers.IO) { store.clearTmallSession() }
+                }
+                StoredUnlockOutcome(
+                    provider = WaterProvider.TMALL,
+                    message = e.human(),
+                    error = true,
+                    tmallExpired = e.isSessionExpired,
+                )
+            } catch (e: Exception) {
+                StoredUnlockOutcome(
+                    provider = target.provider,
+                    message = e.message ?: "网络连接失败，请重试",
+                    error = true,
+                )
+            }
+        }
     }
 
     fun switchProvider(provider: WaterProvider) {
@@ -190,63 +443,75 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun enter() {
-        viewModelScope.launch {
+        if (enterJob?.isActive == true) return
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             hydrateJob.join()
+            val voucherGen = voucherGeneration.get()
             val (claimedToday, noteText) = withContext(Dispatchers.IO) {
                 val claimed = store.isVoucherClaimedToday()
                 claimed to if (claimed) store.voucherNote() else ""
             }
-            if (_state.value.voucherClaimedToday != claimedToday) {
-                _state.update {
-                    it.copy(
-                        voucherClaimedToday = claimedToday,
-                        voucherNote = noteText,
-                    )
+            if (voucherGeneration.get() == voucherGen) {
+                if (_state.value.voucherClaimedToday != claimedToday) {
+                    _state.update {
+                        it.copy(
+                            voucherClaimedToday = claimedToday,
+                            voucherNote = noteText,
+                        )
+                    }
+                }
+                if (voucherCookies.isNotEmpty() && !claimedToday && !_state.value.voucherExpired) {
+                    claimDailyVoucher(silent = true)
                 }
             }
-            if (voucherCookies.isNotEmpty() && !claimedToday && !_state.value.voucherExpired) {
-                claimDailyVoucher(silent = true)
-            }
             if (_state.value.busy) return@launch
+            val tmallGen = tmallGeneration.get()
             // Silently sync from patched Tmall Campus if running in background.
             val pull = withContext(Dispatchers.IO) { CookiePuller.pullDetailed() }
-            if (!_state.value.busy) {
+            if (!_state.value.busy && tmallGeneration.get() == tmallGen) {
                 when (pull) {
                     is CookiePullResult.Success -> {
                         val pulled = pull.cookies
                         if (!_state.value.tmallLoggedIn || pulled != tmallCookies) {
                             val client = MtopClient(LinkedHashMap(pulled))
                             val probe = withContext(Dispatchers.IO) { TmallWaterApi(client).probeCampusSession() }
-                            if (!_state.value.busy) {
+                            if (!_state.value.busy && tmallGeneration.get() == tmallGen) {
                                 when (probe) {
                                     is CampusProbeResult.Ok -> {
-                                        runCatching { adoptTmallCookies(client.export(), "已自动同步天猫校园登录态") }
-                                            .onFailure { err ->
-                                                if (!_state.value.tmallLoggedIn) {
-                                                    val installed = withContext(Dispatchers.IO) {
-                                                        top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
-                                                    }
-                                                    _state.update {
-                                                        it.copy(
-                                                            tmallSyncDiag = TmallSyncDiagnostic(
-                                                                source = "自动同步",
-                                                                steps = listOf(
-                                                                    stepInstalled(installed),
-                                                                    TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}（${pull.elapsedMs}ms）"),
-                                                                    TmallSyncStep(3, "读取并解析 Cookie", true, "共 ${pull.keyNames.size} 项，含 cookie2"),
-                                                                    TmallSyncStep(4, "校园身份校验", true, "通过（_m_h5_tk=${if (probe.tokenPresent) "正常" else "空"}）"),
-                                                                    TmallSyncStep(5, "本机加密保存", false, "${err.javaClass.simpleName}: ${err.message ?: "保存失败"}"),
-                                                                ),
-                                                                guide = "本机加密存储写入失败，请重试或重启应用后再同步。",
-                                                                succeeded = false,
+                                        try {
+                                            adoptTmallCookies(
+                                                jar = client.export(),
+                                                notice = "已自动同步天猫校园登录态",
+                                                expectedGen = tmallGen,
+                                            )
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (err: Exception) {
+                                            if (!_state.value.tmallLoggedIn && tmallGeneration.get() == tmallGen) {
+                                                val installed = withContext(Dispatchers.IO) {
+                                                    top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
+                                                }
+                                                _state.update {
+                                                    it.copy(
+                                                        tmallSyncDiag = TmallSyncDiagnostic(
+                                                            source = "自动同步",
+                                                            steps = listOf(
+                                                                stepInstalled(installed),
+                                                                TmallSyncStep(2, "连接本地同步端口", true, "已连上 127.0.0.1:${CookiePuller.PORT}（${pull.elapsedMs}ms）"),
+                                                                TmallSyncStep(3, "读取并解析 Cookie", true, "共 ${pull.keyNames.size} 项，含 cookie2"),
+                                                                TmallSyncStep(4, "校园身份校验", true, "通过（_m_h5_tk=${if (probe.tokenPresent) "正常" else "空"}）"),
+                                                                TmallSyncStep(5, "本机加密保存", false, "${err.javaClass.simpleName}: ${err.message ?: "保存失败"}"),
                                                             ),
-                                                        )
-                                                    }
+                                                            guide = "本机加密存储写入失败，请重试或重启应用后再同步。",
+                                                            succeeded = false,
+                                                        ),
+                                                    )
                                                 }
                                             }
+                                        }
                                     }
                                     is CampusProbeResult.Failed -> {
-                                        if (!_state.value.tmallLoggedIn) {
+                                        if (!_state.value.tmallLoggedIn && tmallGeneration.get() == tmallGen) {
                                             val installed = withContext(Dispatchers.IO) {
                                                 top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
                                             }
@@ -274,7 +539,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                     is CookiePullResult.Failed -> {
                         // Only surface silent-sync diagnostics when patched Tmall Campus port was actually reachable
                         // (e.g. user opened patched Tmall Campus and switched back, but cookie wasn't ready yet).
-                        if (!_state.value.tmallLoggedIn && pull.portReachable) {
+                        if (!_state.value.tmallLoggedIn && pull.portReachable && tmallGeneration.get() == tmallGen) {
                             val installed = withContext(Dispatchers.IO) {
                                 top.kiespro.stdu.data.update.TmcampusUpdateChecker.readInstalled(getApplication())
                             }
@@ -309,6 +574,8 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 checkTmcampusUpdate()
             }
         }
+        enterJob = job
+        job.start()
     }
 
     fun message(text: String) {
@@ -320,8 +587,16 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         runAction {
             when (target) {
                 WaterProvider.TMALL -> {
-                    withContext(Dispatchers.IO) { store.clearTmallSession() }
-                    tmallCookies.clear()
+                    val clearGen = tmallGeneration.incrementAndGet()
+                    enterJob?.cancel()
+                    tmallCookies = emptyMap()
+                    withContext(Dispatchers.IO) {
+                        tmallStoreMutex.withLock {
+                            if (tmallGeneration.get() == clearGen) {
+                                store.clearTmallSession()
+                            }
+                        }
+                    }
                     _state.update {
                         it.copy(
                             tmallLoggedIn = false,
@@ -473,6 +748,8 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             adoptTmallCookies(client.export(), successMessage)
             steps += TmallSyncStep(5, "本机加密保存", true, "已写入 Keystore 加密存储")
             _state.update { it.copy(tmallSyncDiag = null) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             steps += TmallSyncStep(5, "本机加密保存", false, "${e.javaClass.simpleName}: ${e.message ?: "存储失败"}")
             _state.update {
@@ -489,10 +766,23 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun adoptTmallCookies(jar: Map<String, String>, notice: String) {
-        withContext(Dispatchers.IO) { store.saveTmallCookies(jar) }
-        tmallCookies = LinkedHashMap(jar)
-        val account = WaterSessionImport.accountId(jar)
+    private suspend fun adoptTmallCookies(
+        jar: Map<String, String>,
+        notice: String,
+        expectedGen: Long? = null,
+    ): Boolean {
+        val snapshot = jar.toMap()
+        val saved = withContext(Dispatchers.IO) {
+            tmallStoreMutex.withLock {
+                if (expectedGen != null && tmallGeneration.get() != expectedGen) return@withLock false
+                store.saveTmallCookies(snapshot)
+                true
+            }
+        }
+        if (!saved || (expectedGen != null && tmallGeneration.get() != expectedGen)) return false
+        tmallGeneration.incrementAndGet()
+        tmallCookies = snapshot
+        val account = WaterSessionImport.accountId(snapshot)
         _state.update {
             it.copy(
                 tmallLoggedIn = true,
@@ -503,6 +793,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 error = false,
             )
         }
+        return true
     }
 
     // ---------------- 天猫校园每日 0.1 元饮水券（淘宝闪购自动领取） ----------------
@@ -511,68 +802,161 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         if (harvested.isEmpty()) {
             return Result.failure(IOException("未读取到登录 Cookie，请先完成手机号登录再试"))
         }
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                val api = WaterVoucherApi(LinkedHashMap(harvested))
-                val userId = api.checkSession()
-                    ?: throw IOException("未检测到淘宝闪购登录态，请确认短信登录成功后再试")
-                val savedCookies = api.exportCookies()
-                store.saveElemeVoucherSession(savedCookies, userId)
-                voucherCookies = LinkedHashMap(savedCookies)
-                voucherUserId = userId
-
-                val outcome = runCatching { api.checkAndClaim(userId) }.getOrNull()
-                persistUpdatedVoucherCookies(api)
-                applyVoucherOutcome(outcome, silent = false)
-                when (outcome) {
-                    is VoucherOutcome.Claimed ->
-                        if (outcome.freshlyClaimed) "已开启自动领券，今日 0.1 元饮水券已领取"
-                        else "已开启自动领券，今日饮水券已领取"
-                    is VoucherOutcome.Unavailable -> "已开启自动领券（${outcome.reason}）"
-                    is VoucherOutcome.Failed -> "已开启自动领券（${outcome.reason}）"
-                    null -> "已开启自动领券"
+        return try {
+            val startGen = withContext(Dispatchers.Main.immediate) {
+                hydrateJob.join()
+                voucherGeneration.get()
+            }
+            val api = WaterVoucherApi(LinkedHashMap(harvested))
+            val userId = withContext(Dispatchers.IO) { api.checkSession() }
+                ?: throw IOException("未检测到淘宝闪购登录态，请确认短信登录成功后再试")
+            val savedCookies = api.exportCookies().toMap()
+            val saved = withContext(Dispatchers.IO) {
+                voucherStoreMutex.withLock {
+                    if (voucherGeneration.get() != startGen) return@withLock false
+                    store.saveElemeVoucherSession(savedCookies, userId)
+                    true
                 }
             }
+            if (!saved) {
+                throw IOException("登录状态已变更，请重试")
+            }
+            val sessionGen = withContext(Dispatchers.Main.immediate) {
+                if (voucherGeneration.get() != startGen) {
+                    throw IOException("登录状态已变更，请重试")
+                }
+                voucherClaimJob?.cancel()
+                voucherClaimJob = null
+                val nextGen = voucherGeneration.incrementAndGet()
+                voucherCookies = savedCookies
+                voucherUserId = userId
+                _state.update {
+                    it.copy(
+                        voucherLoggedIn = true,
+                        voucherDismissed = false,
+                        voucherExpired = false,
+                    )
+                }
+                nextGen
+            }
+            val outcome = try {
+                withContext(Dispatchers.IO) { api.checkAndClaim(userId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val updatedCookies = api.exportCookies().toMap()
+            val shouldPersistUpdated = withContext(Dispatchers.Main.immediate) {
+                if (voucherGeneration.get() != sessionGen) {
+                    throw IOException("登录状态已变更，请重试")
+                }
+                if (updatedCookies.isNotEmpty() && updatedCookies != voucherCookies) {
+                    voucherCookies = updatedCookies
+                    true
+                } else {
+                    false
+                }
+            }
+            if (shouldPersistUpdated) {
+                try {
+                    persistVoucherSessionIfCurrent(sessionGen, updatedCookies, userId)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Initial session is already persisted; ignore secondary cookie refresh failure.
+                }
+            }
+            withContext(Dispatchers.Main.immediate) {
+                if (voucherGeneration.get() != sessionGen) {
+                    throw IOException("登录状态已变更，请重试")
+                }
+                applyVoucherOutcome(outcome, silent = false, expectedGen = sessionGen)
+            }
+            val summary = when (outcome) {
+                is VoucherOutcome.Claimed ->
+                    if (outcome.freshlyClaimed) "已开启自动领券，今日 0.1 元饮水券已领取"
+                    else "已开启自动领券，今日饮水券已领取"
+                is VoucherOutcome.Unavailable -> "已开启自动领券（${outcome.reason}）"
+                is VoucherOutcome.Failed -> "已开启自动领券（${outcome.reason}）"
+                null -> "已开启自动领券"
+            }
+            Result.success(summary)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
     fun claimDailyVoucher(silent: Boolean = false) {
-        if (voucherChecking || voucherCookies.isEmpty()) return
-        voucherChecking = true
-        _state.update { it.copy(voucherBusy = true, voucherExpired = false) }
-        viewModelScope.launch {
+        if (voucherClaimJob?.isActive == true || voucherCookies.isEmpty()) return
+        val gen = voucherGeneration.get()
+        val cookieSnapshot = LinkedHashMap(voucherCookies)
+        val initialUid = voucherUserId
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            _state.update { it.copy(voucherBusy = true, voucherExpired = false) }
             try {
-                val api = WaterVoucherApi(LinkedHashMap(voucherCookies))
-                val uid = voucherUserId.ifBlank {
-                    withContext(Dispatchers.IO) { api.checkSession().orEmpty() }.also { resolved ->
-                        if (resolved.isNotBlank()) {
-                            voucherUserId = resolved
-                            withContext(Dispatchers.IO) { store.saveElemeVoucherSession(api.exportCookies(), resolved) }
-                        }
+                val api = WaterVoucherApi(cookieSnapshot)
+                val resolvedUid = if (initialUid.isBlank()) {
+                    withContext(Dispatchers.IO) { api.checkSession().orEmpty() }
+                } else {
+                    initialUid
+                }
+                if (voucherGeneration.get() != gen) return@launch
+                if (initialUid.isBlank() && resolvedUid.isNotBlank()) {
+                    voucherUserId = resolvedUid
+                    val initialExport = api.exportCookies().toMap()
+                    if (initialExport.isNotEmpty()) {
+                        voucherCookies = initialExport
+                    }
+                    try {
+                        persistVoucherSessionIfCurrent(gen, voucherCookies, resolvedUid)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Continue claim even if secondary uid persistence fails.
                     }
                 }
-                val outcome = withContext(Dispatchers.IO) { api.checkAndClaim(uid) }
-                withContext(Dispatchers.IO) { persistUpdatedVoucherCookies(api) }
-                applyVoucherOutcome(outcome, silent = silent)
+                val outcome = withContext(Dispatchers.IO) { api.checkAndClaim(resolvedUid) }
+                if (voucherGeneration.get() != gen) return@launch
+                val updatedCookies = api.exportCookies().toMap()
+                if (updatedCookies.isNotEmpty() && updatedCookies != voucherCookies) {
+                    voucherCookies = updatedCookies
+                    val uid = voucherUserId
+                    try {
+                        persistVoucherSessionIfCurrent(gen, updatedCookies, uid)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Ignore secondary cookie refresh persistence failure.
+                    }
+                }
+                applyVoucherOutcome(outcome, silent = silent, expectedGen = gen)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: VoucherSessionExpired) {
-                _state.update {
-                    it.copy(
-                        voucherExpired = true,
-                        voucherClaimedToday = false,
-                        voucherNote = "淘宝闪购登录态已过期，请重新登录",
-                    )
+                if (voucherGeneration.get() == gen) {
+                    _state.update {
+                        it.copy(
+                            voucherExpired = true,
+                            voucherClaimedToday = false,
+                            voucherNote = "淘宝闪购登录态已过期，请重新登录",
+                        )
+                    }
                 }
             } catch (e: Exception) {
-                if (!silent) {
+                if (!silent && voucherGeneration.get() == gen) {
                     _state.update { it.copy(voucherNote = e.message ?: "领券请求失败，可稍后重试") }
                 }
             } finally {
-                voucherChecking = false
-                _state.update { it.copy(voucherBusy = false) }
+                if (voucherGeneration.get() == gen) {
+                    _state.update { it.copy(voucherBusy = false) }
+                }
             }
         }
+        voucherClaimJob = job
+        job.start()
     }
 
     fun dismissVoucherPrompt() {
@@ -586,9 +970,11 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun disconnectVoucher() {
-        voucherCookies.clear()
+        val clearGen = voucherGeneration.incrementAndGet()
+        voucherClaimJob?.cancel()
+        voucherClaimJob = null
+        voucherCookies = emptyMap()
         voucherUserId = ""
-        store.clearElemeVoucherSession()
         ElemeWebCookies.clearWebViewCookies()
         _state.update {
             it.copy(
@@ -599,23 +985,43 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 voucherNote = "",
             )
         }
-    }
-
-    private fun persistUpdatedVoucherCookies(api: WaterVoucherApi) {
-        val updated = api.exportCookies()
-        if (updated.isNotEmpty() && updated != voucherCookies) {
-            voucherCookies = LinkedHashMap(updated)
-            val uid = voucherUserId
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { store.saveElemeVoucherSession(updated, uid) }
+        appScope.launch(Dispatchers.IO) {
+            voucherStoreMutex.withLock {
+                if (voucherGeneration.get() == clearGen) {
+                    store.clearElemeVoucherSession()
+                }
             }
         }
     }
 
-    private fun applyVoucherOutcome(outcome: VoucherOutcome?, silent: Boolean) {
+    private suspend fun persistVoucherSessionIfCurrent(
+        expectedGen: Long,
+        cookies: Map<String, String>,
+        userId: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        voucherStoreMutex.withLock {
+            if (voucherGeneration.get() != expectedGen) return@withLock false
+            store.saveElemeVoucherSession(cookies, userId)
+            true
+        }
+    }
+
+    private suspend fun applyVoucherOutcome(
+        outcome: VoucherOutcome?,
+        silent: Boolean,
+        expectedGen: Long,
+    ) {
+        if (voucherGeneration.get() != expectedGen) return
         when (outcome) {
             is VoucherOutcome.Claimed -> {
-                store.markVoucherClaimed(outcome.subtitle)
+                val persisted = withContext(Dispatchers.IO) {
+                    voucherStoreMutex.withLock {
+                        if (voucherGeneration.get() != expectedGen) return@withLock false
+                        store.markVoucherClaimed(outcome.subtitle)
+                        true
+                    }
+                }
+                if (!persisted || voucherGeneration.get() != expectedGen) return
                 _state.update { cur ->
                     val notice = if (outcome.freshlyClaimed && !cur.busy && cur.message == null) {
                         "已自动领取今日 0.1 元饮水券"
@@ -746,6 +1152,8 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(refreshFailed = false) }
         try {
             syncDevices798()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _state.update { it.copy(refreshFailed = true) }
             throw e
@@ -775,6 +1183,8 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         persistUpdatedTmallCookies(client)
                         _state.update { it.copy(message = "天猫校园状态正常", error = false) }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         _state.update { it.copy(refreshFailed = true) }
                         throw e
@@ -936,11 +1346,15 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             if (store.tmallCooldownRemaining() > 0) {
                 throw IOException("刚发送过解锁请求，请稍后再试")
             }
-            val client = prepareTmallClient()
+            val (client, refreshed) = prepareTmallClient(store)
+            if (refreshed != null) {
+                tmallCookies = refreshed
+                _state.update { it.copy(tmallAccount = WaterSessionImport.accountId(refreshed)) }
+            }
             val api = TmallWaterApi(client)
             val info = withContext(Dispatchers.IO) { api.deviceInfo(parsed.code) }
             validateTmallDeviceInfo(info)
-            val couponPlan = resolveTmallCoupon(api, info)
+            val couponPlan = resolveTmallCoupon(api, info, _state.value.voucherClaimedToday)
 
             store.markTmallControlAttempt()
             try {
@@ -983,13 +1397,16 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 throw IOException("刚发送过启动请求，请先确认设备状态")
             }
             val resolvedId = withContext(Dispatchers.IO) { api798.resolveQrDevice(token798, parsed) }
-            start798Device(resolvedId)
+            val msg = execute798DeviceUnlock(store, api798, resolvedId)
             val alreadyPreset = _state.value.life798Devices.any { it.id == resolvedId }
-            if (!alreadyPreset) {
-                _state.update {
-                    it.copy(lastQuickDevice = WaterDevice(resolvedId, "饮水机 $resolvedId", provider = WaterProvider.LIFE798))
-                }
+            _state.update {
+                it.copy(
+                    lastQuickDevice = if (alreadyPreset) null else WaterDevice(resolvedId, "饮水机 $resolvedId", provider = WaterProvider.LIFE798),
+                    message = msg,
+                    error = false,
+                )
             }
+            countdownProvider(WaterProvider.LIFE798, WaterStore.CONTROL_COOLDOWN_SECONDS)
         }
     }
 
@@ -1020,183 +1437,96 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     fun startFromWidget(account: String, widgetDeviceId: String) {
         val (_, rawId) = WaterDevice.parseWidgetDeviceId(widgetDeviceId)
         runAction(deviceId = rawId) {
-            val target = store.resolveWidgetTarget(widgetDeviceId, account)
-                ?: throw IOException("饮水账户已退出或设备已移除，请重新选择")
-            when (target.provider) {
-                WaterProvider.TMALL -> {
-                    if (store.tmallCooldownRemaining() > 0) {
-                        throw IOException("刚发送过解锁请求，请稍后再试")
-                    }
-                    startTmallDevice(target)
+            val outcome = executeStoredDeviceUnlock(store, api798, account, widgetDeviceId)
+            outcome.updatedTmallCookies?.let { updated ->
+                tmallCookies = updated
+                _state.update { it.copy(tmallAccount = WaterSessionImport.accountId(updated)) }
+            }
+            if (outcome.tmallExpired) {
+                tmallGeneration.incrementAndGet()
+                tmallCookies = emptyMap()
+                _state.update { it.copy(tmallLoggedIn = false, tmallAccount = "") }
+            }
+            if (outcome.life798Expired) {
+                token798 = ""
+                captchaKey = ""
+                smsPhone = ""
+                _state.update { it.copy(life798LoggedIn = false, captcha = null, graphCode = "", smsCode = "") }
+            }
+            _state.update {
+                it.copy(
+                    lastQuickDevice = null,
+                    message = outcome.message,
+                    error = outcome.error,
+                )
+            }
+            if (!outcome.error) {
+                val cooldown = if (outcome.provider == WaterProvider.TMALL) {
+                    WaterStore.TMALL_COOLDOWN_SECONDS
+                } else {
+                    WaterStore.CONTROL_COOLDOWN_SECONDS
                 }
-                WaterProvider.LIFE798 -> {
-                    if (store.controlCooldownRemaining() > 0) {
-                        throw IOException("刚发送过启动请求，请先确认饮水机状态")
-                    }
-                    start798Device(target.id)
-                }
+                countdownProvider(outcome.provider, cooldown)
             }
         }
-    }
-
-    private data class TmallCouponPlan(
-        val promotionDetail: Map<String, Any?>? = null,
-        val smartSelect: Boolean = false,
-        val source: String = "FAST_START",
-        val hint: String = "",
-    )
-
-    private suspend fun resolveTmallCoupon(api: TmallWaterApi, info: WaterDeviceInfo?): TmallCouponPlan {
-        if (info == null) return TmallCouponPlan(smartSelect = true, source = "")
-        val result = withContext(Dispatchers.IO) { runCatching { api.fetchUsableCoupons(info) } }
-        return result.fold(
-            onSuccess = { list ->
-                val chosen = list.firstOrNull { it.isExchange } ?: list.firstOrNull()
-                if (chosen != null) {
-                    TmallCouponPlan(
-                        promotionDetail = chosen.promotionDetail,
-                        source = "",
-                        hint = "（已用券：${chosen.name}）",
-                    )
-                } else {
-                    TmallCouponPlan(
-                        hint = if (_state.value.voucherClaimedToday) "（未查到可用券）" else "",
-                    )
-                }
-            },
-            onFailure = { err ->
-                val code = (err as? MtopError)?.code ?: err.javaClass.simpleName
-                TmallCouponPlan(
-                    smartSelect = true,
-                    source = "",
-                    hint = "（查券异常:$code，已尝试智能选券）",
-                )
-            },
-        )
     }
 
     private suspend fun refreshTmallSessionIfAvailable() {
+        val gen = tmallGeneration.get()
         withContext(Dispatchers.IO) { CookiePuller.pull() }?.let { pulled ->
+            if (tmallGeneration.get() != gen) return
             if (pulled != tmallCookies && withContext(Dispatchers.IO) { TmallWaterApi(MtopClient(LinkedHashMap(pulled))).campusProbeOk() }) {
-                withContext(Dispatchers.IO) { store.saveTmallCookies(pulled) }
-                tmallCookies = LinkedHashMap(pulled)
-                _state.update { it.copy(tmallAccount = WaterSessionImport.accountId(pulled)) }
+                val snapshot = pulled.toMap()
+                val saved = withContext(Dispatchers.IO) {
+                    tmallStoreMutex.withLock {
+                        if (tmallGeneration.get() != gen) return@withLock false
+                        store.saveTmallCookies(snapshot)
+                        true
+                    }
+                }
+                if (saved && tmallGeneration.get() == gen) {
+                    tmallCookies = snapshot
+                    _state.update { it.copy(tmallAccount = WaterSessionImport.accountId(snapshot)) }
+                }
             }
         }
-    }
-
-    private suspend fun prepareTmallClient(): MtopClient {
-        val savedCookies = store.tmallCookies()
-        if (savedCookies["cookie2"].isNullOrBlank()) throw IOException("天猫校园登录态已失效，请重新同步")
-        val activeCookies = LinkedHashMap(savedCookies)
-        withContext(Dispatchers.IO) { CookiePuller.pull() }?.let { pulled ->
-            if (pulled != savedCookies && withContext(Dispatchers.IO) { TmallWaterApi(MtopClient(LinkedHashMap(pulled))).campusProbeOk() }) {
-                activeCookies.clear()
-                activeCookies.putAll(pulled)
-                withContext(Dispatchers.IO) { store.saveTmallCookies(pulled) }
-                tmallCookies = LinkedHashMap(pulled)
-                _state.update { it.copy(tmallAccount = WaterSessionImport.accountId(pulled)) }
-            }
-        }
-        return MtopClient(activeCookies)
-    }
-
-    private fun validateTmallDeviceInfo(info: WaterDeviceInfo) {
-        if (!info.online) throw IOException("饮水机当前离线，请稍后再试")
-        if (!info.inBusinessTime) throw IOException("当前不在饮水机营业时间内")
-        if (info.faultText.isNotBlank()) throw IOException("设备故障：${info.faultText}")
-        if (!info.canUse) throw IOException("饮水机当前不可用，请稍后再试")
-    }
-
-    private suspend fun startTmallDevice(target: WaterDevice) {
-        val resNo = target.id
-        val client = prepareTmallClient()
-        val api = TmallWaterApi(client)
-        val info = withContext(Dispatchers.IO) { runCatching { api.deviceInfo(resNo) }.getOrNull() }
-        if (info != null) validateTmallDeviceInfo(info)
-        val couponPlan = resolveTmallCoupon(api, info)
-
-        store.markTmallControlAttempt()
-        try {
-            withContext(Dispatchers.IO) {
-                api.start(
-                    resNo = resNo,
-                    source = couponPlan.source,
-                    smartSelectCoupon = couponPlan.smartSelect,
-                    promotionDetail = couponPlan.promotionDetail,
-                )
-            }
-        } catch (_: java.net.SocketTimeoutException) {
-            throw IOException("解锁结果未确认，请查看饮水机状态，避免重复触发")
-        }
-        persistUpdatedTmallCookies(client)
-        val label = info?.name?.takeIf { it.isNotBlank() } ?: target.name
-        _state.update {
-            it.copy(
-                lastQuickDevice = null,
-                message = "「$label」已解锁${couponPlan.hint}，请按机器上的「出水」键接水",
-                error = false,
-            )
-        }
-        countdownProvider(WaterProvider.TMALL, WaterStore.TMALL_COOLDOWN_SECONDS)
-    }
-
-    private suspend fun start798Device(id: String) {
-        val currentToken = store.token798()
-        if (currentToken.isBlank()) throw WaterSessionExpired()
-        // 状态预检只用于给出更准确的提示；会话过期立即上抛，普通网络错误不阻止启动请求。
-        val status = withContext(Dispatchers.IO) {
-            try {
-                api798.status(currentToken, id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: WaterSessionExpired) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-        }
-        if (status?.offline == true) throw IOException("设备当前不在线，请稍后再试")
-        if (status?.disabled == true) throw IOException("设备已被禁用，请联系管理员")
-        if (status != null && !status.available) throw IOException("设备正在使用中，请稍后再试")
-
-        store.markControlAttempt()
-        try {
-            withContext(Dispatchers.IO) { api798.start(currentToken, id, ptype = 91) }
-        } catch (_: java.net.SocketTimeoutException) {
-            throw IOException("启动结果未确认，请先查看设备状态，避免重复启动")
-        } catch (e: WaterApiException) {
-            if (e.code !in PAYMENT_FALLBACK_CODES) throw e
-            try {
-                withContext(Dispatchers.IO) { api798.start(currentToken, id, ptype = 21) }
-            } catch (_: WaterApiException) {
-                throw e
-            } catch (_: java.net.SocketTimeoutException) {
-                throw IOException("启动结果未确认，请先查看设备状态，避免重复启动")
-            }
-        }
-        _state.update { it.copy(lastQuickDevice = null, message = "设备已启动，请在饮水机上选择水温并接水", error = false) }
-        countdownProvider(WaterProvider.LIFE798, WaterStore.CONTROL_COOLDOWN_SECONDS)
     }
 
     private fun persistUpdatedTmallCookies(client: MtopClient) {
-        val updated = client.export()
+        val updated = client.export().toMap()
         if (updated != tmallCookies && !updated["cookie2"].isNullOrBlank()) {
-            tmallCookies = LinkedHashMap(updated)
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { store.saveTmallCookies(updated) }
+            tmallCookies = updated
+            val gen = tmallGeneration.get()
+            appScope.launch(Dispatchers.IO) {
+                tmallStoreMutex.withLock {
+                    if (tmallGeneration.get() == gen) {
+                        try {
+                            store.saveTmallCookies(updated)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
             }
         }
     }
 
-    private fun handleTmallExpired() {
-        store.clearTmallSession()
-        tmallCookies.clear()
+    private suspend fun handleTmallExpired() {
+        val clearGen = tmallGeneration.incrementAndGet()
+        tmallCookies = emptyMap()
+        withContext(Dispatchers.IO) {
+            tmallStoreMutex.withLock {
+                if (tmallGeneration.get() == clearGen) {
+                    store.clearTmallSession()
+                }
+            }
+        }
         _state.update { it.copy(tmallLoggedIn = false, tmallAccount = "") }
     }
 
-    private fun handle798Expired() {
-        store.expire798()
+    private suspend fun handle798Expired() {
+        withContext(Dispatchers.IO) { store.expire798() }
         token798 = ""
         captchaKey = ""
         smsPhone = ""
@@ -1205,28 +1535,37 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun runAction(deviceId: String? = null, action: suspend () -> Unit) {
         if (_state.value.busy) return
-        if (!top.kiespro.stdu.widget.ServiceOperationGate.water.tryLock()) {
-            return message("饮水操作正在进行，请稍后再试")
-        }
-        _state.update { it.copy(busy = true, processingDeviceId = deviceId, message = null, error = false, lastQuickDevice = null) }
         viewModelScope.launch {
-            try {
-                hydrateJob.join()
-                action()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: WaterSessionExpired) {
-                handle798Expired()
-                _state.update { it.copy(message = e.message ?: "慧生活798登录已过期", error = true) }
-            } catch (e: MtopError) {
-                if (e.isSessionExpired) handleTmallExpired()
-                _state.update { it.copy(message = e.human(), error = true) }
-            } catch (e: Exception) {
-                _state.update { it.copy(message = e.message ?: "网络连接失败，请重试", error = true) }
-            } finally {
-                _state.update { it.copy(busy = false, processingDeviceId = null) }
-                top.kiespro.stdu.widget.ServiceOperationGate.water.unlock()
-                top.kiespro.stdu.widget.ServiceWidgetUpdater.updateAll(getApplication())
+            val acquired = top.kiespro.stdu.widget.ServiceOperationGate.water.tryRun {
+                _state.update {
+                    it.copy(
+                        busy = true,
+                        processingDeviceId = deviceId,
+                        message = null,
+                        error = false,
+                        lastQuickDevice = null,
+                    )
+                }
+                try {
+                    hydrateJob.join()
+                    action()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: WaterSessionExpired) {
+                    handle798Expired()
+                    _state.update { it.copy(message = e.message ?: "慧生活798登录已过期", error = true) }
+                } catch (e: MtopError) {
+                    if (e.isSessionExpired) handleTmallExpired()
+                    _state.update { it.copy(message = e.human(), error = true) }
+                } catch (e: Exception) {
+                    _state.update { it.copy(message = e.message ?: "网络连接失败，请重试", error = true) }
+                } finally {
+                    _state.update { it.copy(busy = false, processingDeviceId = null) }
+                    top.kiespro.stdu.widget.ServiceWidgetUpdater.requestUpdateAll(getApplication())
+                }
+            }
+            if (!acquired) {
+                message("饮水操作正在进行，请稍后再试")
             }
         }
     }

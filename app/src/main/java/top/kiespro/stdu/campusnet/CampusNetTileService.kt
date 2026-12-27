@@ -176,7 +176,10 @@ class CampusNetTileService : TileService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = subtitle
         }
-        runCatching { tile.updateTile() }
+        try {
+            tile.updateTile()
+        } catch (_: Exception) {
+        }
     }
 
     private fun showToast(message: String) {

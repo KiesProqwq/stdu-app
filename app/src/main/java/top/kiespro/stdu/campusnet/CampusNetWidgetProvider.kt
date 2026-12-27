@@ -350,7 +350,10 @@ object CampusNetWidgetUpdater {
             setOnClickPendingIntent(R.id.campus_net_widget_root, tapPending)
         }
         for (id in ids) {
-            runCatching { manager.updateAppWidget(id, views) }
+            try {
+                manager.updateAppWidget(id, views)
+            } catch (_: Exception) {
+            }
         }
     }
 

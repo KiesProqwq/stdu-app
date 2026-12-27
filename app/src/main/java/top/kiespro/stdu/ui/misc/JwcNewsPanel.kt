@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -145,6 +146,8 @@ internal fun JwcNewsPanel(
                         color = if (active) BrandAccentText else InkMid,
                         fontSize = 15.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f, fill = false),
+                        textAlign = TextAlign.Center,
                     )
                     if (unread > 0) {
                         Text(unread.toString(), color = BrandAccentText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

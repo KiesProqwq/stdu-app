@@ -21,7 +21,10 @@ object XuexitongWebCookies {
     /** 从 WebView CookieManager 按超星子域分别读取当前 Cookie。 */
     fun harvestFromWebView(extraUrl: String? = null): Map<String, String> {
         val manager = runCatching { CookieManager.getInstance() }.getOrNull() ?: return emptyMap()
-        runCatching { manager.flush() }
+        try {
+            manager.flush()
+        } catch (_: Exception) {
+        }
         val hosts = LinkedHashSet(COOKIE_HOSTS)
         extraUrl?.toHttpUrlOrNull()?.host?.takeIf { it.isNotBlank() }?.let { hosts += it }
 
@@ -45,7 +48,10 @@ object XuexitongWebCookies {
         if (cookies.isEmpty()) return 0
         val manager = runCatching { CookieManager.getInstance() }.getOrNull() ?: return 0
         val targetHost = targetUrl.toHttpUrlOrNull()?.host?.lowercase().orEmpty()
-        runCatching { manager.setAcceptCookie(true) }
+        try {
+            manager.setAcceptCookie(true)
+        } catch (_: Exception) {
+        }
 
         var written = 0
         for (cookie in cookies) {
@@ -69,16 +75,54 @@ object XuexitongWebCookies {
                 written++
             }
         }
-        runCatching { manager.flush() }
+        try {
+            manager.flush()
+        } catch (_: Exception) {
+        }
         return written
     }
 
-    /** 退出学习通时清理 WebView 中的历史会话，防止切号串号。 */
+    private val CLEAR_HOSTS = listOf("chaoxing.com") + COOKIE_HOSTS
+
+    private const val EXPIRED_COOKIE_ATTRS =
+        "Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+
+    /** 退出学习通时仅过期超星域下的 WebView Cookie，避免误清其他模块的 WebView 会话。 */
     fun clearWebViewCookies() {
-        runCatching {
+        try {
             val manager = CookieManager.getInstance()
-            manager.removeAllCookies(null)
+            clearChaoxingCookies(
+                getCookie = { url -> manager.getCookie(url) },
+                setCookie = { url, header -> manager.setCookie(url, header) },
+            )
             manager.flush()
+        } catch (_: Exception) {
+        }
+    }
+
+    internal fun clearChaoxingCookies(
+        getCookie: (String) -> String?,
+        setCookie: (String, String) -> Unit,
+    ) {
+        val domainNames = LinkedHashSet<String>()
+        for (host in CLEAR_HOSTS) {
+            val origin = "https://$host"
+            val raw = getCookie(origin).orEmpty()
+            if (raw.isBlank()) continue
+            val names = raw.split(';')
+                .map { it.substringBefore('=').trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            for (name in names) {
+                setCookie(origin, "$name=; $EXPIRED_COOKIE_ATTRS")
+                if (host != "chaoxing.com") {
+                    setCookie(origin, "$name=; Domain=.$host; $EXPIRED_COOKIE_ATTRS")
+                }
+                domainNames += name
+            }
+        }
+        for (name in domainNames) {
+            setCookie("https://chaoxing.com", "$name=; Domain=.chaoxing.com; $EXPIRED_COOKIE_ATTRS")
         }
     }
 }

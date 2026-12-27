@@ -389,7 +389,7 @@ object SystemCalendarSync {
         val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
 
         val rawList = mutableListOf<Pair<Int, DeviceCalendar>>()
-        runCatching {
+        try {
             context.contentResolver.query(
                 CalendarContract.Calendars.CONTENT_URI,
                 projection,
@@ -438,6 +438,7 @@ object SystemCalendarSync {
                     )
                 }
             }
+        } catch (_: Exception) {
         }
         return rawList.sortedWith(compareBy({ it.first }, { it.second.displayName })).map { it.second }
     }
@@ -677,7 +678,12 @@ object SystemCalendarSync {
     private fun pruneStaleCacheFiles(dir: File) {
         val cutoff = System.currentTimeMillis() - 24 * 60 * 60_000L
         dir.listFiles()?.forEach { f ->
-            if (f.isFile && f.lastModified() < cutoff) runCatching { f.delete() }
+            if (f.isFile && f.lastModified() < cutoff) {
+                try {
+                    f.delete()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 
@@ -744,7 +750,10 @@ object SystemCalendarSync {
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
         } catch (e: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
             throw e
         }
         "Download/铁大通/$safeName"

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import top.kiespro.stdu.data.water.WaterDevice
 import top.kiespro.stdu.data.water.WaterProvider
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.navigation.LocalPageActive
 import top.kiespro.stdu.ui.scanner.QrScannerContract
@@ -191,17 +193,17 @@ private fun WaterScreenContent(model: WaterViewModel, embedded: Boolean) {
             }
 
             // Preset devices section header
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            AdaptivePair(
+                modifier = Modifier.padding(horizontal = 2.dp),
+                leading = {
+                    Text(
+                        text = "常用饮水机",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkMid,
+                    )
+                },
             ) {
-                Text(
-                    text = "常用饮水机",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = InkMid,
-                )
                 if (s.devices.isNotEmpty() || (s.provider == WaterProvider.TMALL && !s.voucherLoggedIn && s.voucherDismissed)) {
                     TextButton(
                         onClick = { managing = !managing },
@@ -666,7 +668,7 @@ internal fun WaterProviderSelector(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp)
+                    .heightIn(min = 38.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (isSelected) ServiceKind.Drinking.soft else Color.Transparent)
                     .clickable(enabled = enabled) { onSelect(item) },
@@ -678,6 +680,8 @@ internal fun WaterProviderSelector(
                     fontSize = 14.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                     color = if (isSelected) ServiceKind.Drinking.ink else InkMid,
+                    modifier = Modifier.weight(1f, fill = false),
+                    textAlign = TextAlign.Center,
                 )
                 if (isLogged) {
                     Spacer(Modifier.width(6.dp))
@@ -759,9 +763,10 @@ private fun TmallWaterLogin(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             TextButton(onClick = { showPaste = true }, enabled = !s.busy) {
                 Text("手动导入 cookie2", fontSize = 13.sp)
@@ -823,17 +828,16 @@ private fun TmallSyncDiagnosticCard(diag: TmallSyncDiagnostic) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        AdaptivePair(
+            leading = {
+                Text(
+                    text = "导入步骤诊断（${diag.source}）",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkDark,
+                )
+            },
         ) {
-            Text(
-                text = "导入步骤诊断（${diag.source}）",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = InkDark,
-            )
             TextButton(
                 onClick = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -841,7 +845,7 @@ private fun TmallSyncDiagnosticCard(diag: TmallSyncDiagnostic) {
                     Toast.makeText(context, "已复制诊断信息（不含敏感凭证）", Toast.LENGTH_SHORT).show()
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                modifier = Modifier.height(28.dp),
+                modifier = Modifier.heightIn(min = 28.dp),
             ) {
                 Icon(Icons.Outlined.ContentCopy, null, Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))

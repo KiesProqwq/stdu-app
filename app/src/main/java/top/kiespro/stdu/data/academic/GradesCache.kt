@@ -31,7 +31,10 @@ class GradesCache(directory: File) {
 
     @Synchronized
     fun clear() {
-        runCatching { file.delete() }
+        try {
+            file.delete()
+        } catch (_: Exception) {
+        }
     }
 }
 

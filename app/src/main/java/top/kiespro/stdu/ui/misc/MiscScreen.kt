@@ -40,7 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,10 +58,12 @@ import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
 import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.campusnet.CampusNetPanel
 import top.kiespro.stdu.ui.campusmap.CampusMapPanel
+import top.kiespro.stdu.data.campusmap.MapCampus
 import top.kiespro.stdu.ui.campusnet.CampusNetUiState
 import top.kiespro.stdu.ui.campusnet.CampusNetViewModel
 import top.kiespro.stdu.ui.card.CampusCardPanel
 import top.kiespro.stdu.ui.card.CampusCardViewModel
+import top.kiespro.stdu.ui.ekta.EktaCreditScreen
 import top.kiespro.stdu.ui.ekta.EktaPanel
 import top.kiespro.stdu.ui.ekta.EktaViewModel
 import top.kiespro.stdu.ui.gym.GymBookingScreen
@@ -99,13 +100,14 @@ internal object CampusNetDeepLink {
     var panelActive by mutableStateOf(false)
 }
 
-internal enum class MiscPage(val title: String) {
+internal enum class MiscPage(val title: String, val parent: MiscPage? = null) {
     HOME("杂项"),
     CUSTOMIZE("杂项入口与排序"),
     EMPTY_CLASSROOM("空教室"),
     GRADES("成绩查询"),
     EXAMS("考试查询"),
     EKTA("第二课堂"),
+    EKTA_CREDIT("诚信管理", EKTA),
     JWC_INFO("讯息"),
     LIBRARY("图书系统"),
     CAMPUS_CARD("校园卡"),
@@ -212,7 +214,11 @@ fun MiscScreen(
         }
     }
     fun go(next: MiscPage) {
-        if (useMasterDetail) {
+        // Restore a map across rotation, but start each new visit on the user's preferred campus.
+        if (next == MiscPage.CAMPUS_MAP && currentPage != next) pageStateHolder.removeState(next.name)
+        if (currentPage.parent == next) {
+            stack = stack.dropLast(1)
+        } else if (useMasterDetail && next.parent == null) {
             stack = if (next == MiscPage.HOME) {
                 listOf(MiscPage.HOME.name)
             } else {
@@ -365,8 +371,8 @@ fun MiscScreen(
                 MiscEntryId.CAMPUS_MAP -> MiscSelectableEntryRow(
                     title = entry.title,
                     icon = miscEntryIcon(entry),
-                    subtitle = desc("基础教学楼、一教、二教楼层图与离线路线"),
-                    value = "校本部",
+                    subtitle = desc("离线查教室、看楼层图、规划路线，可切换校区"),
+                    value = MapCampus.fromId(preferredCampusId).title,
                     compact = compactMisc,
                     selected = selected,
                     divider = divider,
@@ -557,9 +563,7 @@ fun MiscScreen(
                     JwcNewsPanel(news, reminderChannels, miscViewModel::markNewsRead, refresh)
                 }
             }
-            MiscPage.CAMPUS_MAP -> MiscSubPage(page.title, backAction) {
-                CampusMapPanel()
-            }
+            MiscPage.CAMPUS_MAP -> CampusMapPanel(MapCampus.fromId(preferredCampusId), onBack = backAction)
             MiscPage.GYM_BOOKING -> {
                 LaunchedEffect(mainState.settings.account) {
                     gymViewModel.enter(mainState.settings.account)
@@ -709,7 +713,19 @@ fun MiscScreen(
                         state = ektaState,
                         viewModel = ektaViewModel,
                         onLaunchQrScan = launchEktaQr,
+                        onOpenCredit = { go(MiscPage.EKTA_CREDIT) },
                     )
+                }
+            }
+
+            MiscPage.EKTA_CREDIT -> {
+                LaunchedEffect(currentPage, ektaState.hydrated, ektaState.loggedIn) {
+                    if (currentPage == page && !ektaState.loggedIn) {
+                        if (!ektaState.hydrated) ektaViewModel.enter() else back()
+                    }
+                }
+                MiscSubPage(title = page.title, onBack = ::back) {
+                    if (ektaState.loggedIn) EktaCreditScreen(ektaState, ektaViewModel)
                 }
             }
 
@@ -903,7 +919,7 @@ fun MiscScreen(
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.width(masterWidth).fillMaxHeight()) {
                         pageStateHolder.SaveableStateProvider(MiscPage.HOME.name) {
-                            MiscHomePane(selectedPage = currentPage, twoPane = true)
+                            MiscHomePane(selectedPage = currentPage.parent ?: currentPage, twoPane = true)
                         }
                     }
                     Box(Modifier.fillMaxHeight().width(1.dp).background(Hairline))
@@ -1028,7 +1044,6 @@ private fun MiscSelectableEntryRow(
         compact -> 48.dp
         else -> 56.dp
     }
-    val maxValueWidth = if (shownSubtitle == null) 136.dp else 108.dp
     Box(
         Modifier
             .fillMaxWidth()
@@ -1077,45 +1092,22 @@ private fun MiscSelectableEntryRow(
                 tint = if (selected) BrandAccentText else BrandIcon,
                 modifier = Modifier.size(if (compact) 22.dp else 24.dp),
             )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    fontSize = 15.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = InkDark,
-                )
-                if (shownSubtitle != null) {
-                    Text(
-                        shownSubtitle,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = InkGray,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (value != null) {
-                    Text(
-                        text = value,
-                        color = if (selected) BrandAccentText else valueColor,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.widthIn(max = maxValueWidth),
-                    )
-                }
-                Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    null,
-                    tint = if (selected) BrandAccentText else InkGray,
-                    modifier = Modifier.size(if (compact) 18.dp else 20.dp),
-                )
-            }
+            SettingsRowText(
+                title = title,
+                subtitle = shownSubtitle,
+                titleColor = InkDark,
+                subtitleColor = InkGray,
+                value = value,
+                valueColor = if (selected) BrandAccentText else valueColor,
+                titleWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                null,
+                tint = if (selected) BrandAccentText else InkGray,
+                modifier = Modifier.size(if (compact) 18.dp else 20.dp),
+            )
         }
     }
     if (divider && !selected) {

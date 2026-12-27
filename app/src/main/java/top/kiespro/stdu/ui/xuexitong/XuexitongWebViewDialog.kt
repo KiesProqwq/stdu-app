@@ -126,8 +126,9 @@ fun XuexitongWebViewDialog(
                     Icon(Icons.Outlined.Refresh, "刷新", tint = NoticeInk)
                 }
                 IconButton(onClick = {
-                    runCatching {
+                    try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: Exception) {
                     }
                 }) {
                     Icon(Icons.Outlined.OpenInBrowser, "在浏览器打开", tint = NoticeInk)

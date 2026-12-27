@@ -62,6 +62,7 @@ import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.ui.MainUiState
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.adaptive.WindowWidthClass
 import top.kiespro.stdu.ui.glass.AppSprings
@@ -1240,17 +1241,16 @@ private fun WelcomeThemeSection(
 
             // 2) 主题颜色快速预览 + 自定义调色板触发
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                AdaptivePair(
+                    leading = {
+                        Text(
+                            text = "主题颜色",
+                            color = InkDark,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    },
                 ) {
-                    Text(
-                        text = "主题颜色",
-                        color = InkDark,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -1275,10 +1275,11 @@ private fun WelcomeThemeSection(
                     }
                 }
 
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PresetThemeSwatches.forEach { (swatchArgb, label) ->
                         val selected = !dynamicActive && opaqueArgb == swatchArgb
@@ -1466,7 +1467,7 @@ private fun TeachingSetup(state: MainUiState, model: MainViewModel) {
                             fontWeight = FontWeight.Medium,
                         )
                     }
-                    Row(Modifier.padding(top = 4.dp)) {
+                    FlowRow(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = model::retryFirstFetch) { Text("重试同步", color = BrandAccentText) }
                         TextButton(onClick = model::skipFirstFetch) { Text("稍后同步", color = InkMid) }
                     }
@@ -1623,11 +1624,10 @@ private fun ThemeSummaryRow(
     swatchColor: Color,
     divider: Boolean = false,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    AdaptivePair(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        leading = { Text("外观与主题", color = InkDark, fontSize = 14.sp) },
     ) {
-        Text("外观与主题", color = InkDark, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -1655,11 +1655,10 @@ private fun SummaryValueRow(
     value: String,
     divider: Boolean = false,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    AdaptivePair(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        leading = { Text(label, color = InkDark, fontSize = 14.sp) },
     ) {
-        Text(label, color = InkDark, fontSize = 14.sp, modifier = Modifier.weight(1f))
         Text(value, color = InkMid, fontSize = 13.sp)
     }
     if (divider) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 0.5.dp, color = Hairline)

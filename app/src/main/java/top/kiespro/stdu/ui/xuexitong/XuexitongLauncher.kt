@@ -15,6 +15,9 @@ object XuexitongLauncher {
         val launch = context.packageManager.getLaunchIntentForPackage(PACKAGE)
         val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse(WEB_NOTICE))
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
     }
 }

@@ -3,6 +3,9 @@ package top.kiespro.stdu
 import android.app.Application
 import android.content.Context
 import androidx.work.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import top.kiespro.stdu.data.academic.CourseChangeStore
 import top.kiespro.stdu.data.academic.CourseNoteStore
@@ -55,6 +58,13 @@ class AppContainer(context: Context) {
     val xuexitong by lazy { XuexitongRepository(appContext) }
     val apkDownloader by lazy { AppApkDownloader(appContext) }
     val communityApi by lazy { top.kiespro.stdu.data.community.CommunityApi() }
+    internal val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+    internal val waterWidgetCoordinator by lazy {
+        top.kiespro.stdu.widget.WidgetUnlockCoordinator(
+            gate = top.kiespro.stdu.widget.ServiceOperationGate.water,
+            scope = appScope,
+        )
+    }
     // 展示本进程内最近的后台同步结果，不改变原任务或持久化结构。
     val backgroundSyncError = MutableStateFlow<String?>(null)
 }
@@ -69,7 +79,12 @@ class TimetableApp : Application() {
         container = AppContainer(this)
         // 仅当存在本地笔记文件时才恢复提醒闹钟，避免冷启动白读 JSON 与调用 AlarmManager
         if (java.io.File(filesDir, "course_notes.json").exists()) {
-            Thread { runCatching { top.kiespro.stdu.notify.NoteReminders.reschedule(this) } }.start()
+            Thread {
+                try {
+                    top.kiespro.stdu.notify.NoteReminders.reschedule(this)
+                } catch (_: Exception) {
+                }
+            }.start()
         }
         if (java.io.File(applicationInfo.dataDir, "shared_prefs/ekta_account.xml").exists()) {
             top.kiespro.stdu.notify.EktaReminders.requestSyncIfLoggedIn(this)

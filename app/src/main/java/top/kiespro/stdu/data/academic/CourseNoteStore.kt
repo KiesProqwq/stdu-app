@@ -36,8 +36,9 @@ class CourseNoteStore(context: Context) {
         )
 
     fun save(notes: List<CourseNote>) {
-        runCatching {
+        try {
             file.writeText(json.encodeToString(ListSerializer(CourseNote.serializer()), notes))
+        } catch (_: Exception) {
         }
     }
 
@@ -53,7 +54,12 @@ class CourseNoteStore(context: Context) {
         val removed = next.firstOrNull { it.id == id }
         next.removeAll { it.id == id }
         save(next)
-        removed?.images?.forEach { path -> runCatching { File(path).delete() } }
+        removed?.images?.forEach { path ->
+            try {
+                File(path).delete()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun setDone(id: String, done: Boolean) {

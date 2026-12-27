@@ -48,8 +48,14 @@ class CampusCardStore(
 
     @Synchronized
     fun clearCache() {
-        runCatching { cacheFile.delete() }
-        runCatching { File(cacheFile.parentFile, "${cacheFile.name}.tmp").delete() }
+        try {
+            cacheFile.delete()
+        } catch (_: Exception) {
+        }
+        try {
+            File(cacheFile.parentFile, "${cacheFile.name}.tmp").delete()
+        } catch (_: Exception) {
+        }
     }
 
     @Synchronized
@@ -89,8 +95,14 @@ class CampusCardStore(
     }
 
     private fun deleteIdentityFiles() {
-        runCatching { identityFile.delete() }
-        runCatching { File(identityFile.parentFile, "${identityFile.name}.tmp").delete() }
+        try {
+            identityFile.delete()
+        } catch (_: Exception) {
+        }
+        try {
+            File(identityFile.parentFile, "${identityFile.name}.tmp").delete()
+        } catch (_: Exception) {
+        }
     }
 
     private fun encodeIdentityMap(map: Map<String, CampusCardIdentityProfile>): String {
@@ -114,7 +126,10 @@ class CampusCardStore(
         val legacy = runCatching { json.decodeFromString(identityMapSerializer, raw) }
             .getOrNull() ?: return emptyMap()
         if (encryptIdentity != null && legacy.isNotEmpty()) {
-            runCatching { writeAtomically(identityFile, encodeIdentityMap(legacy)) }
+            try {
+                writeAtomically(identityFile, encodeIdentityMap(legacy))
+            } catch (_: Exception) {
+            }
         }
         return legacy
     }

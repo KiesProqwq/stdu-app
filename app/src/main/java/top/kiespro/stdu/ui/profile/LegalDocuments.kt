@@ -46,7 +46,12 @@ internal fun LegalLinks(showSupport: Boolean = true) {
         }
         if (showSupport) {
             TextButton(
-                onClick = { runCatching { uriHandler.openUri(LEGAL_SUPPORT_URL) } },
+                onClick = {
+                    try {
+                        uriHandler.openUri(LEGAL_SUPPORT_URL)
+                    } catch (_: Exception) {
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("技术支持与联系（在线）")
@@ -87,7 +92,12 @@ internal fun LegalDocumentDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = { runCatching { uriHandler.openUri(doc.webUrl) } }) {
+            TextButton(onClick = {
+                try {
+                    uriHandler.openUri(doc.webUrl)
+                } catch (_: Exception) {
+                }
+            }) {
                 Text("在线网页版")
             }
         },

@@ -1,6 +1,7 @@
 package top.kiespro.stdu.data.ekta
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import top.kiespro.stdu.data.local.Crypto
@@ -9,31 +10,39 @@ import top.kiespro.stdu.data.local.Crypto
  * 第二课堂独立账号凭据、成绩单缓存、已报名活动缓存（防违约提醒闹钟用）及通知一次性消红点状态。
  * 与教务 / 学工系统的账号密码完全隔离，不做凭据复用。
  */
-class EktaStore(context: Context) {
+class EktaStore internal constructor(
+    private val prefs: SharedPreferences,
+    private val encryptSecret: (String) -> String = Crypto::encrypt,
+    private val decryptSecret: (String) -> String = Crypto::decrypt,
+) {
+    constructor(context: Context) : this(
+        prefs = context.getSharedPreferences("ekta_account", Context.MODE_PRIVATE),
+    )
 
-    private val prefs = context.getSharedPreferences("ekta_account", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
     fun account(): String = prefs.getString(KEY_ACCOUNT, "").orEmpty()
 
     fun password(): String? = prefs.getString(KEY_PASSWORD_ENC, null)
         ?.takeIf { it.isNotBlank() }
-        ?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
+        ?.let { runCatching { decryptSecret(it) }.getOrNull() }
         ?.takeIf { it.isNotBlank() }
 
     fun token(): String = prefs.getString(KEY_TOKEN_ENC, null)
         ?.takeIf { it.isNotBlank() }
-        ?.let { runCatching { Crypto.decrypt(it) }.getOrNull() }
+        ?.let { runCatching { decryptSecret(it) }.getOrNull() }
         .orEmpty()
 
     fun isLoggedIn(): Boolean = account().isNotBlank() && token().isNotBlank()
 
     fun saveLogin(account: String, password: String, token: String) {
+        val passwordEnc = encryptRequired(password, "第二课堂密码加密失败，请重试")
+        val tokenEnc = encryptRequired(token, "第二课堂登录态加密失败，请重试")
         val changed = account() != account
         val editor = prefs.edit()
             .putString(KEY_ACCOUNT, account)
-            .putString(KEY_PASSWORD_ENC, runCatching { Crypto.encrypt(password) }.getOrDefault(""))
-            .putString(KEY_TOKEN_ENC, runCatching { Crypto.encrypt(token) }.getOrDefault(""))
+            .putString(KEY_PASSWORD_ENC, passwordEnc)
+            .putString(KEY_TOKEN_ENC, tokenEnc)
         if (changed) {
             editor.remove(KEY_CACHED_TRANSCRIPT)
                 .remove(KEY_MY_ACTIVITIES)
@@ -44,13 +53,28 @@ class EktaStore(context: Context) {
                 .remove(KEY_DISMISSED_LIVE_STAGES)
                 .remove(KEY_ACTIVE_LIVE_IDS)
         }
-        editor.apply()
+        check(editor.commit()) { "第二课堂登录信息保存失败，请重试" }
     }
 
     fun updateToken(token: String) {
+        if (token.isBlank()) {
+            prefs.edit().remove(KEY_TOKEN_ENC).apply()
+            return
+        }
+        val tokenEnc = encryptRequired(token, "第二课堂登录态加密失败，请重试")
         prefs.edit()
-            .putString(KEY_TOKEN_ENC, runCatching { Crypto.encrypt(token) }.getOrDefault(""))
+            .putString(KEY_TOKEN_ENC, tokenEnc)
             .apply()
+    }
+
+    private fun encryptRequired(plain: String, failureMessage: String): String {
+        val ciphertext = try {
+            encryptSecret(plain)
+        } catch (e: Exception) {
+            throw IllegalStateException(failureMessage, e)
+        }
+        check(ciphertext.isNotBlank()) { failureMessage }
+        return ciphertext
     }
 
     fun loadTranscriptCache(): EktaCachedTranscript? {

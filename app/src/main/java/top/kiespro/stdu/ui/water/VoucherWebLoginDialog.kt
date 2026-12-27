@@ -38,7 +38,10 @@ internal object ElemeWebCookies {
 
     fun harvestFromWebView(currentUrl: String? = null): Map<String, String> {
         val manager = runCatching { CookieManager.getInstance() }.getOrNull() ?: return emptyMap()
-        runCatching { manager.flush() }
+        try {
+            manager.flush()
+        } catch (_: Exception) {
+        }
         val urls = buildList {
             addAll(COOKIE_URLS)
             if (!currentUrl.isNullOrBlank() && currentUrl.contains("ele.me", ignoreCase = true)) {
@@ -63,7 +66,7 @@ internal object ElemeWebCookies {
     }
 
     fun clearWebViewCookies() {
-        runCatching {
+        try {
             val manager = CookieManager.getInstance()
             val expired = "Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
             for (url in COOKIE_URLS) {
@@ -77,6 +80,7 @@ internal object ElemeWebCookies {
                 }
             }
             manager.flush()
+        } catch (_: Exception) {
         }
     }
 }

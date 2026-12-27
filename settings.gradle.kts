@@ -1,15 +1,36 @@
 pluginManagement {
-    // Kotlin 2.4 requires R8 >= 9.1.29 (Android's Kotlin compatibility table).
+    // Kotlin 2.5 需要新版 R8 解析最新 Kotlin metadata
     buildscript {
         repositories {
-            google()
+            if (System.getenv("CI").isNullOrBlank()) {
+                maven("https://maven.aliyun.com/repository/google") {
+                    content {
+                        includeGroupByRegex("com\\.android.*")
+                        includeGroupByRegex("com\\.google.*")
+                        includeGroupByRegex("androidx.*")
+                    }
+                }
+            }
+            google {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
+            }
             mavenCentral()
         }
-        dependencies { classpath("com.android.tools:r8:9.1.56") }
+        dependencies { classpath("com.android.tools:r8:9.6.3") }
     }
     repositories {
         if (System.getenv("CI").isNullOrBlank()) {
-            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/google") {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
+            }
             maven("https://maven.aliyun.com/repository/public")
             maven("https://maven.aliyun.com/repository/gradle-plugin")
         }
@@ -29,10 +50,22 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         if (System.getenv("CI").isNullOrBlank()) {
-            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/google") {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
+            }
             maven("https://maven.aliyun.com/repository/public")
         }
-        google()
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
         mavenCentral()
     }
 }

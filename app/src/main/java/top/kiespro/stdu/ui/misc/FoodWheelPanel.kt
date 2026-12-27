@@ -1589,9 +1589,10 @@ private fun FoodWheelEmptyCard(
                 color = InkGray,
                 fontSize = 13.sp,
             )
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (hasOpenInScope) {
                     FilledTonalButton(onClick = onClearExclusions) {
@@ -1640,27 +1641,26 @@ private fun FoodPoolBottomSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column {
-                    Text(
-                        text = "$scopeLabel · 营业中候选 (${openShops.size - activeExcluded}/${openShops.size})",
-                        color = InkDark,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "取消勾选可临时排除不想吃的店，已自动过滤休息中商户",
-                        color = InkGray,
-                        fontSize = 11.sp,
-                    )
-                }
+                Text(
+                    text = "$scopeLabel · 营业中候选 (${openShops.size - activeExcluded}/${openShops.size})",
+                    color = InkDark,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
                 if (activeExcluded > 0) {
                     TextButton(onClick = onClearExclusions) {
                         Text("恢复全部", color = BrandAccentText, fontSize = 13.sp)
                     }
                 }
             }
+            Text(
+                text = "取消勾选可临时排除不想吃的店，已自动过滤休息中商户",
+                color = InkGray,
+                style = MaterialTheme.typography.bodySmall,
+            )
 
             LazyColumn(
                 modifier = Modifier

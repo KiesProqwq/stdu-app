@@ -520,11 +520,12 @@ class StduAcademicClient(
 
         // 1) WebProxy / WebVPN（外网打通所有校内反代入口的关键票据）
         if (isStdu) {
-            runCatching {
+            try {
                 val wpResp = httpGet(http, SSO_WEBPROXY_URL)
                 if (!isCasPage(wpResp.finalUrl, wpResp.body) && !isHumanVerifyPage(wpResp.finalUrl, wpResp.body)) {
                     seeded += "WebVPN"
                 }
+            } catch (_: Exception) {
             }
         }
 
@@ -562,11 +563,12 @@ class StduAcademicClient(
                 "体育馆" to SSO_GYM_URL,
             )
             for ((label, url) in extraTargets) {
-                runCatching {
+                try {
                     val r = httpGet(quickHttp, url)
                     if (!isCasPage(r.finalUrl, r.body) && !isHumanVerifyPage(r.finalUrl, r.body)) {
                         seeded += label
                     }
+                } catch (_: Exception) {
                 }
             }
         }
@@ -577,15 +579,17 @@ class StduAcademicClient(
     /** 微信扫码或网页登录后自动从正方首页/个人信息页/课表接口反查学号。 */
     private fun discoverStudentId(http: OkHttpClient, base: String, indexHtml: String): String {
         extractStudentIdFromHtml(indexHtml)?.let { return it }
-        runCatching {
+        try {
             val infoHtml = httpGet(http, "$base/xsxxxggl/xsgrxxwh_cxXsgrxx.html?gnmkdm=N100801&layout=default").body
             extractStudentIdFromHtml(infoHtml)?.let { return it }
+        } catch (_: Exception) {
         }
-        runCatching {
+        try {
             val term = TermCalculator.autoTerm()
             val kb = postScheduleJson(http, base, term.xnm, term.term)
             val xh = kb.optJSONObject("xsxx")?.optString("XH").orEmpty().trim()
             if (xh.isNotBlank()) return xh
+        } catch (_: Exception) {
         }
         return ""
     }

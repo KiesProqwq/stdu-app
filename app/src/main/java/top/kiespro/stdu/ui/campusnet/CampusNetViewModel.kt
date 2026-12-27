@@ -80,7 +80,12 @@ class CampusNetViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             repository.configFlow.collect { config ->
                 _state.update { it.copy(config = config) }
-                runCatching { CampusNetWidgetUpdater.requestUpdateAll(getApplication()) }
+                try {
+                    CampusNetWidgetUpdater.requestUpdateAll(getApplication())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
             }
         }
         viewModelScope.launch {
@@ -94,7 +99,12 @@ class CampusNetViewModel(app: Application) : AndroidViewModel(app) {
                         captiveBannerMessage = if (shouldHideBanner) null else cur.captiveBannerMessage,
                     )
                 }
-                runCatching { CampusNetWidgetUpdater.requestUpdateAll(getApplication()) }
+                try {
+                    CampusNetWidgetUpdater.requestUpdateAll(getApplication())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
             }
         }
         viewModelScope.launch {

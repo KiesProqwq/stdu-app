@@ -283,7 +283,10 @@ fun IdentityQrDialog(
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             onDispose {
-                runCatching { appContext.unregisterReceiver(screenOffReceiver) }
+                try {
+                    appContext.unregisterReceiver(screenOffReceiver)
+                } catch (_: Exception) {
+                }
             }
         }
 
@@ -463,9 +466,10 @@ fun IdentityQrDialog(
                             ),
                         )
                         Spacer(Modifier.height(8.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        FlowRow(
+                            itemVerticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 text = displaySchool,

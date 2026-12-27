@@ -88,7 +88,10 @@ class XuexitongApi(
             val redirectUrl = safeDecodeUrl(rawRedirect)
             if (ok && redirectUrl.startsWith("http", ignoreCase = true)) {
                 // 跟一次登录落地地址，把 i.chaoxing.com / mooc1 所需的会话 Cookie 补全。
-                runCatching { getFollowing(redirectUrl, maxHops = 3) }
+                try {
+                    getFollowing(redirectUrl, maxHops = 3)
+                } catch (_: Exception) {
+                }
             }
             return XuexitongLoginResult(ok, message, redirectUrl)
         }

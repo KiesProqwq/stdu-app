@@ -144,7 +144,10 @@ object LiveUpdates {
     }
 
     fun cancel(context: Context, notifyId: Int, tag: String? = null) {
-        runCatching { NotificationManagerCompat.from(context).cancel(tag, notifyId) }
+        try {
+            NotificationManagerCompat.from(context).cancel(tag, notifyId)
+        } catch (_: Exception) {
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)

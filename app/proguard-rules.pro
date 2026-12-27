@@ -1,4 +1,4 @@
-# kotlinx.serialization 1.11.0 已自带基于 -if @Serializable 的精确 consumer rules，
+# kotlinx.serialization 1.13.0 已自带基于 -if @Serializable 的精确 consumer rules，
 # 无需通配保留全包 Companion；仅保留注解消噪。
 -dontnote kotlinx.serialization.AnnotationsKt
 
@@ -12,3 +12,9 @@
 # OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
+
+# WebView JS Bridge（仅保留 @JavascriptInterface 标注方法）
+-keepattributes *Annotation*
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

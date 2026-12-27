@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.School
@@ -16,12 +17,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.academic.GradeItem
 import top.kiespro.stdu.data.academic.summarizeGrades
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.theme.*
@@ -107,11 +111,24 @@ internal fun GradesPanel(
                 }
 
                 Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    GradeStatCell("加权绩点", summary.weightedGpa?.let { "%.2f".format(it) } ?: "—", Modifier.weight(1f))
-                    GradeStatCell("加权均分", summary.weightedAvgScore?.let { "%.1f".format(it) } ?: "—", Modifier.weight(1f))
-                    GradeStatCell("已获学分", "%.1f".format(summary.totalCredits), Modifier.weight(1f))
-                    GradeStatCell("通过门数", "${summary.passedCount}/${summary.totalCount}", Modifier.weight(1f))
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val minCellWidth = with(LocalDensity.current) { 12.sp.toDp() * 5 }
+                    val columns = if (maxWidth >= minCellWidth * 4) 4 else 2
+                    val metrics = listOf(
+                        "加权绩点" to (summary.weightedGpa?.let { "%.2f".format(it) } ?: "—"),
+                        "加权均分" to (summary.weightedAvgScore?.let { "%.1f".format(it) } ?: "—"),
+                        "已获学分" to "%.1f".format(summary.totalCredits),
+                        "通过门数" to "${summary.passedCount}/${summary.totalCount}",
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        metrics.chunked(columns).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                row.forEach { (label, value) ->
+                                    GradeStatCell(label, value, Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (termOptions.isNotEmpty()) {
@@ -214,9 +231,17 @@ internal fun GradesPanel(
 @Composable
 private fun GradeStatCell(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = InkDark)
+        Text(
+            value,
+            fontSize = 19.sp,
+            lineHeight = 26.sp,
+            fontWeight = FontWeight.Bold,
+            color = InkDark,
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(12.sp, 19.sp, 1.sp),
+        )
         Spacer(Modifier.height(2.dp))
-        Text(label, fontSize = 11.sp, color = InkGray)
+        Text(label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, color = InkGray)
     }
 }
 
@@ -290,15 +315,11 @@ private fun GradeRowCard(item: GradeItem, onClick: () -> Unit) {
 @Composable
 private fun GradeDetailLine(label: String, value: String) {
     Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 9.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        AdaptivePair(
+            modifier = Modifier.padding(vertical = 9.dp),
+            leading = { Text(label, fontSize = 13.sp, color = InkGray) },
         ) {
-            Text(label, fontSize = 13.sp, color = InkGray)
-            Text(value, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkDark)
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = InkDark)
         }
         HorizontalDivider(color = Hairline)
     }

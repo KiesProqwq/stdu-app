@@ -170,12 +170,14 @@ object XuexitongHtmlParser {
         }
         val declared = declaredCharset?.trim()?.lowercase().orEmpty()
         if (declared.isEmpty() || declared in GBK_ALIASES) {
-            runCatching {
+            try {
                 return String(bytes, Charset.forName("GB18030"))
+            } catch (_: Exception) {
             }
         } else {
-            runCatching {
+            try {
                 return String(bytes, Charset.forName(declared))
+            } catch (_: Exception) {
             }
         }
         return String(bytes, StandardCharsets.UTF_8)

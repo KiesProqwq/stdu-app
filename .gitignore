@@ -3,6 +3,11 @@
 .kotlin/
 **/build/
 .idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
 .codegraph/
 .workbuddy/
 .verify/

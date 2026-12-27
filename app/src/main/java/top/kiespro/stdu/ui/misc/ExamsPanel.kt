@@ -1,5 +1,6 @@
 package top.kiespro.stdu.ui.misc
 
+import top.kiespro.stdu.ui.adaptive.AdaptivePair
 import top.kiespro.stdu.ui.campusmap.ClassroomDirections
 
 import androidx.compose.foundation.background
@@ -166,12 +167,15 @@ private fun ExamCard(exam: ExamItem, now: LocalDateTime) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CardWhite).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                exam.courseName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                color = if (status == ExamStatus.ENDED) InkMid else InkDark,
-                modifier = Modifier.weight(1f),
-            )
+        AdaptivePair(
+            leading = {
+                Text(
+                    exam.courseName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (status == ExamStatus.ENDED) InkMid else InkDark,
+                )
+            },
+        ) {
             if (badge != null) {
                 Text(
                     badge, color = BrandAccentText, fontSize = 12.sp, fontWeight = FontWeight.Medium,

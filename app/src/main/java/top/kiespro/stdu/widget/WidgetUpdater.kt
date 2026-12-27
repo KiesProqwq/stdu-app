@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.os.PowerManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +21,14 @@ object WidgetUpdater {
 
     fun requestUpdateAll(context: Context) {
         val app = context.applicationContext
-        scope.launch { runCatching { updateAll(app) } }
+        scope.launch {
+            try {
+                updateAll(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun launchForReceiver(
@@ -31,7 +39,12 @@ object WidgetUpdater {
         val app = context.applicationContext
         scope.launch {
             try {
-                runCatching { updateAll(app, fromAlarm = fromAlarm) }
+                try {
+                    updateAll(app, fromAlarm = fromAlarm)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -62,8 +75,11 @@ object WidgetUpdater {
         if (interactive && !WidgetWeather.isFresh(app, campusId)) {
             val fresh = WidgetWeather.refresh(app, campusId)
             if (fresh != null) {
-                runCatching {
+                try {
                     AppWidgetManager.getInstance(app)?.let { pushAll(app, it, snap, fresh) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                 }
             }
         }

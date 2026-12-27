@@ -35,8 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -973,7 +971,6 @@ private fun ProfileMasterItem(
     }
     val shownSubtitle = subtitle?.takeIf { it.isNotBlank() }
     val minHeight = if (shownSubtitle != null) 72.dp else 56.dp
-    val maxValueWidth = if (shownSubtitle == null) 136.dp else 108.dp
     Box(
         Modifier
             .fillMaxWidth()
@@ -1008,40 +1005,22 @@ private fun ProfileMasterItem(
                 tint = BrandAccentText,
                 modifier = Modifier.size(24.dp),
             )
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = InkDark)
-                if (shownSubtitle != null) {
-                    Text(
-                        shownSubtitle,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = InkGray,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                }
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (value != null) {
-                    Text(
-                        text = value,
-                        color = if (valueColor == InkGray) BrandAccentText else valueColor,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.widthIn(max = maxValueWidth),
-                    )
-                }
-                Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    null,
-                    tint = BrandAccentText,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            SettingsRowText(
+                title = title,
+                subtitle = shownSubtitle,
+                titleColor = InkDark,
+                subtitleColor = InkGray,
+                value = value,
+                valueColor = if (valueColor == InkGray) BrandAccentText else valueColor,
+                titleWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                null,
+                tint = BrandAccentText,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
