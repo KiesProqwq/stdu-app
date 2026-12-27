@@ -20,14 +20,32 @@ class MiscLayoutConfigTest {
         assertTrue(MiscEntryId.CAMPUS_NET in visible)
         assertFalse(MiscEntryId.OUTING in visible)
         assertFalse(MiscEntryId.FOOD_WHEEL in visible)
-        assertEquals(8, MiscLayoutPolicy.visibleEntryCount(CAMPUS_BENBU, emptyMap()))
+        assertTrue(MiscEntryId.CAMPUS_MAP in visible)
+        assertTrue(MiscEntryId.GYM_BOOKING in visible)
+        assertEquals(11, MiscLayoutPolicy.visibleEntryCount(CAMPUS_BENBU, emptyMap()))
     }
 
-    @Test fun longshanShowsAllSectionsAndEntriesByDefault() {
+    @Test fun longshanShowsAllSectionsAndEntriesExceptBenbuOnlyByDefault() {
         val groups = MiscLayoutPolicy.groupedVisibleEntries(emptyList(), emptyList(), CAMPUS_LONGSHAN, emptyMap())
         assertEquals(MiscEntrySection.defaultOrder, groups.map { it.first })
-        assertEquals(MiscEntryId.defaultOrder, groups.flatMap { it.second })
-        assertEquals(10, MiscLayoutPolicy.visibleEntryCount(CAMPUS_LONGSHAN, emptyMap()))
+        val visible = groups.flatMap { it.second }
+        assertFalse(MiscEntryId.GYM_BOOKING in visible)
+        assertEquals(MiscEntryId.defaultOrder.filterNot { it.benbuOnly }, visible)
+        assertEquals(12, MiscLayoutPolicy.visibleEntryCount(CAMPUS_LONGSHAN, emptyMap()))
+        // 龙山编辑页同样隐藏仅校本部服务，即使覆写为 true 也不生效
+        val editorEntries = MiscLayoutPolicy.groupedEntriesForCampus(emptyList(), emptyList(), CAMPUS_LONGSHAN)
+            .flatMap { it.second }
+        assertFalse(MiscEntryId.GYM_BOOKING in editorEntries)
+        assertFalse(MiscLayoutPolicy.isVisible(MiscEntryId.GYM_BOOKING, CAMPUS_LONGSHAN, mapOf(MiscEntryId.GYM_BOOKING.id to true)))
+    }
+
+    @Test fun singleNewsEntryCanBeMovedOrHiddenUnderAcademic() {
+        val order = listOf(MiscEntryId.JWC_INFO.id)
+        val groups = MiscLayoutPolicy.groupedVisibleEntries(emptyList(), order, CAMPUS_BENBU, emptyMap()).toMap()
+        assertEquals(MiscEntryId.JWC_INFO, groups.getValue(MiscEntrySection.ACADEMIC).first())
+        val hidden = mapOf(MiscEntryId.JWC_INFO.id to false)
+        assertFalse(MiscLayoutPolicy.groupedVisibleEntries(emptyList(), order, CAMPUS_LONGSHAN, hidden)
+            .any { MiscEntryId.JWC_INFO in it.second })
     }
 
     @Test fun benbuCanManuallyEnableLongshanOnlyEntryAndToggleBack() {
@@ -42,7 +60,12 @@ class MiscLayoutConfigTest {
         assertTrue(
             groups.any {
                 it.first == MiscEntrySection.CAMPUS_LIFE &&
-                    it.second == listOf(MiscEntryId.CAMPUS_NET, MiscEntryId.FOOD_WHEEL)
+                    it.second == listOf(
+                        MiscEntryId.CAMPUS_NET,
+                        MiscEntryId.CAMPUS_MAP,
+                        MiscEntryId.GYM_BOOKING,
+                        MiscEntryId.FOOD_WHEEL,
+                    )
             },
         )
         assertTrue(MiscLayoutPolicy.hasCustomization(emptyList(), emptyList(), enabled))
@@ -70,7 +93,8 @@ class MiscLayoutConfigTest {
     }
 
     @Test fun sectionReorderingPreservesAllSectionsAndKeepsCategoriesIntact() {
-        val movedSections = MiscLayoutPolicy.moveItem(MiscEntrySection.defaultOrder, 4, 0)
+        val cardIndex = MiscEntrySection.defaultOrder.indexOf(MiscEntrySection.CAMPUS_CARD)
+        val movedSections = MiscLayoutPolicy.moveItem(MiscEntrySection.defaultOrder, cardIndex, 0)
         val encoded = MiscLayoutPolicy.encodeSectionOrder(movedSections)
         assertTrue(MiscLayoutPolicy.hasCustomSectionOrder(encoded))
         assertEquals(MiscEntrySection.CAMPUS_CARD, movedSections.first())
@@ -78,9 +102,9 @@ class MiscLayoutConfigTest {
         val groups = MiscLayoutPolicy.groupedVisibleEntries(encoded, emptyList(), CAMPUS_LONGSHAN, emptyMap())
         assertEquals(MiscEntrySection.CAMPUS_CARD, groups.first().first)
         assertEquals(listOf(MiscEntryId.CAMPUS_CARD, MiscEntryId.IDENTITY_QR), groups.first().second)
-        assertEquals(5, groups.size)
+        assertEquals(MiscEntrySection.entries.size, groups.size)
 
-        val restored = MiscLayoutPolicy.moveItem(movedSections, 0, 4)
+        val restored = MiscLayoutPolicy.moveItem(movedSections, 0, cardIndex)
         assertEquals(emptyList<String>(), MiscLayoutPolicy.encodeSectionOrder(restored))
     }
 
@@ -104,7 +128,7 @@ class MiscLayoutConfigTest {
         assertTrue(MiscLayoutPolicy.hasCustomEntryOrder(encoded))
         val groups = MiscLayoutPolicy.groupedEntries(emptyList(), encoded).toMap()
         assertEquals(
-            listOf(MiscEntryId.EKTA, MiscEntryId.EMPTY_CLASSROOM, MiscEntryId.GRADES, MiscEntryId.EXAMS),
+            listOf(MiscEntryId.EKTA, MiscEntryId.EMPTY_CLASSROOM, MiscEntryId.GRADES, MiscEntryId.EXAMS, MiscEntryId.JWC_INFO),
             groups[MiscEntrySection.ACADEMIC],
         )
         assertEquals(
@@ -124,7 +148,7 @@ class MiscLayoutConfigTest {
             listOf("unknown", MiscEntryId.CAMPUS_CARD.id, MiscEntryId.EXAMS.id, MiscEntryId.EXAMS.id),
         )
         assertEquals(
-            listOf(MiscEntryId.EXAMS, MiscEntryId.EMPTY_CLASSROOM, MiscEntryId.GRADES, MiscEntryId.EKTA),
+            listOf(MiscEntryId.EXAMS, MiscEntryId.EMPTY_CLASSROOM, MiscEntryId.GRADES, MiscEntryId.EKTA, MiscEntryId.JWC_INFO),
             academic,
         )
     }

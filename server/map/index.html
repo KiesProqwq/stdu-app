@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#f3f7f6" />
+    <title>校园室内导航 · 铁大通</title>
+    <base href="./__BUILD__/" />
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="map.css" />
+    <script type="module" src="map.js"></script>
+  </head>
+  <body>
+    <main>
+      <section id="stage" aria-label="楼层地图">
+        <div id="viewport"><canvas id="plan" hidden aria-label="平面图，点选房间设置路线"></canvas></div>
+        <div class="topbar">
+          <div class="rail" id="buildings" aria-label="教学楼"></div>
+          <div class="rail" id="views" aria-label="视图"></div>
+        </div>
+        <div id="badge"><span class="live"></span> 仅基础教学楼、一教、二教开放室内图</div>
+        <label id="quality-box" hidden>
+          <span>画质</span>
+          <select id="quality" aria-label="3D 画质">
+            <option value="fast">流畅</option>
+            <option value="hd" selected>高清</option>
+            <option value="ultra">极致</option>
+          </select>
+        </label>
+        <label id="time-box" hidden>
+          <span>光照</span>
+          <select id="lighting" aria-label="昼夜光照">
+            <option value="auto" selected>实时</option>
+            <option value="dawn">清晨</option>
+            <option value="day">白天</option>
+            <option value="dusk">黄昏</option>
+            <option value="night">夜晚</option>
+          </select>
+        </label>
+        <a id="credit" hidden href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+          >© OpenStreetMap contributors</a
+        >
+        <div class="rail" id="floors" aria-label="楼层"></div>
+        <div id="tools" class="rail">
+          <button
+            id="environment"
+            data-icon="trees"
+            title="显示或隐藏校园环境"
+            aria-label="校园环境"
+            aria-pressed="true"
+          ></button>
+          <button id="plus" aria-label="放大" data-icon="plus"></button>
+          <button id="minus" aria-label="缩小" data-icon="minus"></button>
+          <button id="reset" aria-label="复位" data-icon="reset"></button>
+          <button
+            id="wide"
+            title="放大地图"
+            aria-label="放大地图区域"
+            aria-pressed="false"
+            data-icon="wide"
+          ></button>
+        </div>
+        <div id="bottom">
+          <div id="caption"></div>
+          <label id="split" hidden
+            ><span data-icon="layers"></span> 楼层展开
+            <input type="range" id="explode" min="0" max="10" step=".5" value="0"
+          /></label>
+          <div id="legend" hidden><span>教室</span><span>楼梯</span><span>卫生间</span></div>
+        </div>
+        <div id="toast" role="status" hidden></div>
+      </section>
+      <aside>
+        <button id="handle" aria-label="展开或收起路线"></button>
+        <header>
+          <img src="mark.svg" width="42" height="42" alt="" />
+          <div>
+            <h1>铁大通 <span>校园导航</span></h1>
+            <p>石家庄铁道大学 · 校本部</p>
+          </div>
+          <button id="share" aria-label="分享链接" data-icon="share"></button>
+        </header>
+        <div id="scroll">
+          <div class="fields">
+            <div>
+              <button id="from"><i></i><span>选择起点</span></button>
+              <button id="to"><i></i><span>想去哪里？</span></button>
+            </div>
+            <button id="swap" data-icon="swap" aria-label="交换起终点"></button>
+          </div>
+          <div id="modes" class="rail"></div>
+          <div class="prefs">
+            <label><input type="checkbox" id="signage" checked /> 遵循楼内指示牌</label>
+            <button id="clear">清空</button>
+          </div>
+          <div id="result" aria-live="polite"></div>
+          <div id="nearby"></div>
+          <div id="guide">
+            <h2>从入口出发</h2>
+            <div id="gates"></div>
+            <h2>试试这些路线</h2>
+            <div id="samples"></div>
+          </div>
+          <footer>
+            周边楼群按地图轮廓生成，绿化、立面与校外远景为示意。部分房号和距离为推定值，请以现场标识及实际通行条件为准。<a
+              href="outdoor.json"
+              download
+              >室外地图数据 · ODbL 1.0</a
+            >
+          </footer>
+        </div>
+      </aside>
+    </main>
+    <dialog id="picker">
+      <form method="dialog">
+        <h2></h2>
+        <button data-icon="close" aria-label="关闭"></button>
+      </form>
+      <input
+        id="query"
+        type="search"
+        placeholder="输入一教 201、南门、卫生间…"
+        aria-label="搜索地点"
+        autocomplete="off"
+      />
+      <div id="choices"></div>
+    </dialog>
+    <noscript>请启用 JavaScript 查看地图。</noscript>
+  </body>
+</html>

@@ -179,6 +179,83 @@ object CourseIcons {
 
     /** 只是为了避免导入名过长而设的别名。 */
 
+    /** 特殊图标键：强制使用课程首字，不使用学科矢量图标。 */
+    const val ICON_MONOGRAM = "monogram"
+
+    data class CourseIconPreset(
+        val key: String,
+        val label: String,
+        val category: String,
+        val icon: ImageVector,
+    )
+
+    /** 供单门课程手动挑选的精选学科图标库 */
+    val presets: List<CourseIconPreset> = listOf(
+        // 数理实验
+        CourseIconPreset("math", "数学", "数理实验", Icons.Outlined.Calculate),
+        CourseIconPreset("functions", "代数", "数理实验", Icons.Outlined.Functions),
+        CourseIconPreset("stats", "统计", "数理实验", Icons.Outlined.QueryStats),
+        CourseIconPreset("physics", "物理", "数理实验", Icons.Outlined.Science),
+        CourseIconPreset("chem", "生化", "数理实验", Icons.Outlined.Biotech),
+        CourseIconPreset("electric", "电工", "数理实验", Icons.Outlined.ElectricBolt),
+        // 计算工程
+        CourseIconPreset("code", "编程", "计算工程", Icons.Outlined.Code),
+        CourseIconPreset("terminal", "系统", "计算工程", Icons.Outlined.Terminal),
+        CourseIconPreset("computer", "微机", "计算工程", Icons.Outlined.Computer),
+        CourseIconPreset("database", "数据", "计算工程", Icons.Outlined.Storage),
+        CourseIconPreset("ai", "智能", "计算工程", Icons.Outlined.SmartToy),
+        CourseIconPreset("network", "网络", "计算工程", Icons.Outlined.Hub),
+        CourseIconPreset("chip", "电路", "计算工程", Icons.Outlined.Memory),
+        CourseIconPreset("engineering", "机械", "计算工程", Icons.Outlined.Engineering),
+        CourseIconPreset("architecture", "建筑", "计算工程", Icons.Outlined.Architecture),
+        CourseIconPreset("civil", "土木", "计算工程", Icons.Outlined.Construction),
+        CourseIconPreset("drafting", "制图", "计算工程", Icons.Outlined.Straighten),
+        CourseIconPreset("transport", "交通", "计算工程", Icons.Outlined.LocalShipping),
+        // 经管文法
+        CourseIconPreset("finance", "财会", "经管文法", Icons.Outlined.Paid),
+        CourseIconPreset("business", "管理", "经管文法", Icons.Outlined.Business),
+        CourseIconPreset("economics", "经济", "经管文法", Icons.Outlined.Insights),
+        CourseIconPreset("politics", "思政", "经管文法", Icons.Outlined.Policy),
+        CourseIconPreset("law", "法学", "经管文法", Icons.Outlined.Balance),
+        CourseIconPreset("history", "历史", "经管文法", Icons.Outlined.History),
+        CourseIconPreset("psychology", "心理", "经管文法", Icons.Outlined.Psychology),
+        CourseIconPreset("english", "外语", "经管文法", Icons.Outlined.Translate),
+        CourseIconPreset("literature", "文学", "经管文法", Icons.Outlined.AutoStories),
+        CourseIconPreset("school", "通识", "经管文法", Icons.Outlined.School),
+        // 艺体综合
+        CourseIconPreset("art", "美术", "艺体综合", Icons.Outlined.Palette),
+        CourseIconPreset("music", "音乐", "艺体综合", Icons.Outlined.MusicNote),
+        CourseIconPreset("photo", "摄影", "艺体综合", Icons.Outlined.PhotoCamera),
+        CourseIconPreset("drama", "影视", "艺体综合", Icons.Outlined.Theaters),
+        CourseIconPreset("sports", "体育", "艺体综合", Icons.Outlined.FitnessCenter),
+        CourseIconPreset("basketball", "球类", "艺体综合", Icons.Outlined.SportsBasketball),
+        CourseIconPreset("health", "健康", "艺体综合", Icons.Outlined.MonitorHeart),
+        CourseIconPreset("eco", "环境", "艺体综合", Icons.Outlined.Eco),
+        CourseIconPreset("map", "地理", "艺体综合", Icons.Outlined.Map),
+        CourseIconPreset("idea", "创新", "艺体综合", Icons.Outlined.Lightbulb),
+        CourseIconPreset("award", "竞赛", "艺体综合", Icons.Outlined.EmojiEvents),
+        CourseIconPreset("security", "安全", "艺体综合", Icons.Outlined.Security),
+    )
+
+    private val presetMap: Map<String, CourseIconPreset> = presets.associateBy { it.key }
+
+    val presetCategories: List<Pair<String, List<CourseIconPreset>>> =
+        presets.groupBy { it.category }.entries.map { it.key to it.value }
+
+    fun presetByKey(key: String?): CourseIconPreset? = key?.let { presetMap[it] }
+
+    /**
+     * 解析课程最终展示图标：
+     * - [iconKeyOverride] == null：按课名自动匹配；
+     * - [iconKeyOverride] == [ICON_MONOGRAM]：强制返回 null（显示首字）；
+     * - 其余：优先命中手动预设图标，未知键安全回退到自动匹配。
+     */
+    fun resolveIcon(courseName: String, iconKeyOverride: String?): ImageVector? = when (iconKeyOverride) {
+        null -> iconFor(courseName)
+        ICON_MONOGRAM -> null
+        else -> presetMap[iconKeyOverride]?.icon ?: iconFor(courseName)
+    }
+
     /** 课名 → 图标；未收录返回 null（调用方降级首字）。 */
     fun iconFor(courseName: String): ImageVector? {
         val name = normalize(courseName)

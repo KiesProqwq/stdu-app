@@ -26,9 +26,12 @@ import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.LocalActivity
 import androidx.compose.material.icons.outlined.LocalLibrary
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.Newspaper
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.SportsTennis
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,17 +80,24 @@ internal fun miscEntryIcon(entry: MiscEntryId): ImageVector = when (entry) {
     MiscEntryId.GRADES -> Icons.Outlined.School
     MiscEntryId.EXAMS -> Icons.AutoMirrored.Outlined.EventNote
     MiscEntryId.EKTA -> Icons.Outlined.LocalActivity
+    MiscEntryId.JWC_INFO -> Icons.Outlined.Newspaper
     MiscEntryId.OUTING -> Icons.AutoMirrored.Outlined.DirectionsWalk
     MiscEntryId.CAMPUS_NET -> Icons.Outlined.Wifi
+    MiscEntryId.CAMPUS_MAP -> Icons.Outlined.Map
+    MiscEntryId.GYM_BOOKING -> Icons.Outlined.SportsTennis
     MiscEntryId.FOOD_WHEEL -> Icons.Outlined.Casino
     MiscEntryId.LIBRARY -> Icons.Outlined.LocalLibrary
     MiscEntryId.CAMPUS_CARD -> Icons.Outlined.CreditCard
     MiscEntryId.IDENTITY_QR -> Icons.Outlined.QrCode2
 }
 
-private fun buildEntriesBySection(customEntryOrder: List<String>): Map<MiscEntrySection, List<MiscEntryId>> =
+private fun buildEntriesBySection(
+    customEntryOrder: List<String>,
+    campusId: String,
+): Map<MiscEntrySection, List<MiscEntryId>> =
     MiscEntrySection.entries.associateWith { section ->
         MiscLayoutPolicy.orderedEntriesInSection(section, customEntryOrder)
+            .filter { MiscLayoutPolicy.isEligibleForCampus(it, campusId) }
     }
 
 @Composable
@@ -107,7 +117,7 @@ fun MiscLayoutEditorPage(
     val listState = rememberLazyListState()
 
     var workingSections by remember { mutableStateOf(MiscLayoutPolicy.orderedSections(customSectionOrder)) }
-    var workingEntriesBySection by remember { mutableStateOf(buildEntriesBySection(customEntryOrder)) }
+    var workingEntriesBySection by remember(campusId) { mutableStateOf(buildEntriesBySection(customEntryOrder, campusId)) }
 
     var draggedSection by remember { mutableStateOf<MiscEntrySection?>(null) }
     var draggedSubEntry by remember { mutableStateOf<MiscEntryId?>(null) }
@@ -120,9 +130,9 @@ fun MiscLayoutEditorPage(
             workingSections = MiscLayoutPolicy.orderedSections(customSectionOrder)
         }
     }
-    LaunchedEffect(customEntryOrder) {
+    LaunchedEffect(customEntryOrder, campusId) {
         if (draggedSubEntry == null) {
-            workingEntriesBySection = buildEntriesBySection(customEntryOrder)
+            workingEntriesBySection = buildEntriesBySection(customEntryOrder, campusId)
         }
     }
 
@@ -132,7 +142,9 @@ fun MiscLayoutEditorPage(
 
     val hasLocalSectionChange = workingSections != MiscEntrySection.defaultOrder
     val hasLocalEntryChange = MiscEntrySection.entries.any { section ->
-        workingEntriesBySection[section] != MiscLayoutPolicy.defaultEntriesInSection(section)
+        val defaultEligible = MiscLayoutPolicy.defaultEntriesInSection(section)
+            .filter { MiscLayoutPolicy.isEligibleForCampus(it, campusId) }
+        workingEntriesBySection[section] != defaultEligible
     }
     val hasCustomization = hasLocalSectionChange ||
         hasLocalEntryChange ||
@@ -140,6 +152,9 @@ fun MiscLayoutEditorPage(
 
     val visibleCount = remember(visibilityOverrides, campusId) {
         MiscLayoutPolicy.visibleEntryCount(campusId, visibilityOverrides)
+    }
+    val eligibleTotalCount = remember(campusId) {
+        MiscLayoutPolicy.eligibleEntryCount(campusId)
     }
 
     fun performSectionSwapIfNeeded() {
@@ -232,7 +247,7 @@ fun MiscLayoutEditorPage(
                 onClick = {
                     haptics.confirm()
                     workingSections = MiscEntrySection.defaultOrder
-                    workingEntriesBySection = buildEntriesBySection(emptyList())
+                    workingEntriesBySection = buildEntriesBySection(emptyList(), campusId)
                     onReset()
                 },
             ) {
@@ -345,7 +360,7 @@ fun MiscLayoutEditorPage(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "已显示 $visibleCount/${MiscEntryId.entries.size} 项 · 大分类与分类内均可拖拽排序",
+                        text = "已显示 $visibleCount/$eligibleTotalCount 项 · 大分类与分类内均可拖拽排序",
                         color = BrandAccentText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -365,7 +380,9 @@ fun MiscLayoutEditorPage(
 
             items(workingSections, key = { it.id }) { section ->
                 val isDraggingSection = draggedSection == section
-                val sectionEntries = workingEntriesBySection[section] ?: MiscLayoutPolicy.defaultEntriesInSection(section)
+                val sectionEntries = workingEntriesBySection[section]
+                    ?: MiscLayoutPolicy.defaultEntriesInSection(section)
+                        .filter { MiscLayoutPolicy.isEligibleForCampus(it, campusId) }
                 val visibleInSection = sectionEntries.count {
                     MiscLayoutPolicy.isVisible(it, campusId, visibilityOverrides)
                 }

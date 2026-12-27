@@ -20,6 +20,7 @@ import top.kiespro.stdu.data.local.AppSettings
 import top.kiespro.stdu.data.model.CachedSchedule
 import top.kiespro.stdu.data.model.CourseChange
 import top.kiespro.stdu.data.model.PeriodTime
+import top.kiespro.stdu.data.news.JwcChannel
 import top.kiespro.stdu.widget.WidgetUpdater
 import java.time.LocalDate
 
@@ -634,6 +635,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         container.settings.setCompactMiscLayout(value)
     }
 
+    fun setNewsRemindersEnabled(value: Boolean) = viewModelScope.launch {
+        container.settings.setNewsRemindersEnabled(value)
+    }
+
+    fun setNewsChannelReminder(channel: JwcChannel, enabled: Boolean) = viewModelScope.launch {
+        container.settings.setNewsChannelReminder(channel, enabled)
+    }
+
     fun setIdentityQrPreventScreenshot(value: Boolean) = viewModelScope.launch {
         container.settings.setIdentityQrPreventScreenshot(value)
     }
@@ -806,6 +815,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 统计页：设置课程标签（类型/学分/硬核） */
     fun setCourseMeta(fullName: String, meta: top.kiespro.stdu.data.model.CourseMeta) = viewModelScope.launch {
         container.settings.setCourseMeta(fullName, meta)
+        reloadSettings()
+    }
+
+    /** 课表详情：手动覆盖单门课程的色卡与学科图标（传 null 恢复自动分配/匹配） */
+    fun setCourseStyle(fullName: String, colorIndex: Int?, iconKey: String?) = viewModelScope.launch {
+        container.settings.setCourseStyle(fullName, colorIndex, iconKey)
         reloadSettings()
     }
 

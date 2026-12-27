@@ -1,5 +1,7 @@
 package top.kiespro.stdu.ui.misc
 
+import top.kiespro.stdu.ui.campusmap.ClassroomDirections
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -193,5 +195,6 @@ private fun ExamCard(exam: ExamItem, now: LocalDateTime) {
         }
         val extra = listOf(exam.examName, exam.method, exam.note).filter { it.isNotBlank() }.joinToString(" · ")
         if (extra.isNotEmpty()) Text(extra, fontSize = 12.sp, color = InkMid)
+        ClassroomDirections(exam.location, exam.campus)
     }
 }

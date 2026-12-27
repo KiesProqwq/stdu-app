@@ -111,6 +111,7 @@ internal fun EktaPanel(
     Column(Modifier.fillMaxSize()) {
         EktaTabBar(
             selected = state.selectedTab,
+            unattendedCount = state.registrationSummary.unattendedCount,
             onSelect = viewModel::selectTab,
             modifier = Modifier
                 .padding(horizontal = 20.dp)
@@ -171,8 +172,13 @@ internal fun EktaPanel(
 
         Box(Modifier.weight(1f)) {
             when (state.selectedTab) {
-                EktaTab.TRANSCRIPT -> EktaTranscriptTab(state, viewModel::refreshTranscript)
-                EktaTab.ACTIVITIES -> EktaActivitiesTab(state, viewModel)
+                EktaTab.TRANSCRIPT -> EktaTranscriptTab(
+                    state = state,
+                    onRefresh = viewModel::refreshTranscript,
+                    onOpenMyActivities = { viewModel.openMyActivitiesTab() },
+                )
+                EktaTab.ACTIVITIES -> EktaExploreList(state, viewModel)
+                EktaTab.MY_ACTIVITIES -> EktaMyActivitiesTab(state, viewModel, onLaunchQrScan)
                 EktaTab.CREDIT -> EktaCreditTab(state, viewModel)
                 EktaTab.REWARDS -> EktaRewardsTab(state, viewModel)
             }
@@ -547,11 +553,12 @@ private fun EktaLoginView(
     }
 }
 
-// ============================================================ 顶部 4 模块分段栏
+// ============================================================ 顶部 5 模块分段栏
 
 @Composable
 private fun EktaTabBar(
     selected: EktaTab,
+    unattendedCount: Int,
     onSelect: (EktaTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -561,11 +568,12 @@ private fun EktaTabBar(
             .clip(RoundedCornerShape(14.dp))
             .background(EktaChipIdleBg)
             .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         EktaTab.entries.forEach { tab ->
             val active = tab == selected
-            Box(
+            val showCount = tab == EktaTab.MY_ACTIVITIES && unattendedCount > 0
+            Row(
                 Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
@@ -575,16 +583,35 @@ private fun EktaTabBar(
                         haptic = if (active) HapticType.NONE else HapticType.TICK,
                         onClick = { onSelect(tab) },
                     )
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(vertical = 8.dp, horizontal = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     tab.label,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (active) BrandAccentText else InkMid,
                     maxLines = 1,
                 )
+                if (showCount) {
+                    Spacer(Modifier.width(3.dp))
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (active) BrandGreenSoft else EktaSoftRedBg)
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (unattendedCount > 99) "99+" else unattendedCount.toString(),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) BrandAccentText else EktaSoftRedFg,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
@@ -596,8 +623,10 @@ private fun EktaTabBar(
 private fun EktaTranscriptTab(
     state: EktaUiState,
     onRefresh: () -> Unit,
+    onOpenMyActivities: () -> Unit,
 ) {
     val profile = state.profile
+    val summary = state.registrationSummary
     val totalMinHours = remember(state.classifies) {
         state.classifies.sumOf { it.minHours }.takeIf { it > 0.0 } ?: 160.0
     }
@@ -697,6 +726,50 @@ private fun EktaTranscriptTab(
                             "更新于 ${ektaFormatDateTime(state.transcriptFetchedAt)}",
                             fontSize = 11.sp,
                             color = InkGray,
+                        )
+                    }
+                }
+
+                if (summary.unattendedCount > 0 || summary.pendingCount > 0) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (summary.unattendedCount > 0) EktaSoftAmberBg else EktaChipIdleBg)
+                            .liquidPress(pressedScale = 0.985f, haptic = HapticType.TAP, onClick = onOpenMyActivities)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.EventAvailable,
+                            null,
+                            tint = if (summary.unattendedCount > 0) EktaSoftAmberFg else BrandAccentText,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        val tip = buildString {
+                            if (summary.unattendedCount > 0) {
+                                append("当前有 ${summary.unattendedCount} 场已报名活动未参加")
+                                if (summary.pendingCount > 0) append(" · ${summary.pendingCount} 场待审核")
+                            } else {
+                                append("有 ${summary.pendingCount} 场报名待审核")
+                            }
+                        }
+                        Text(
+                            tip,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (summary.unattendedCount > 0) EktaSoftAmberFg else InkDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "查看 >",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (summary.unattendedCount > 0) EktaSoftAmberFg else BrandAccentText,
                         )
                     }
                 }
@@ -859,7 +932,7 @@ private fun ClassifyHoursCard(item: EktaClassifyHours) {
     }
 }
 
-// ============================================================ 2) 活动广场与我的报名
+// ============================================================ 2) 活动广场与独立「已报名」页
 
 private val ACTIVITY_STATUS_OPTIONS = listOf(
     "5" to "报名中",
@@ -870,32 +943,13 @@ private val ACTIVITY_STATUS_OPTIONS = listOf(
 )
 
 @Composable
-private fun EktaActivitiesTab(
+private fun EktaMyActivitiesTab(
     state: EktaUiState,
     viewModel: EktaViewModel,
+    onLaunchQrScan: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize()) {
-        EktaSubTabBar(
-            tabs = EktaActivitySubTab.entries,
-            selected = state.activitySubTab,
-            label = { it.label },
-            icon = { if (it == EktaActivitySubTab.EXPLORE) Icons.Outlined.Explore else Icons.Outlined.EventAvailable },
-            onSelect = viewModel::selectActivitySubTab,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        )
-        if (state.showingRegistrations) {
-            EktaRegistrationsList(state.registrations, viewModel)
-        } else {
-            EktaExploreList(state, viewModel)
-        }
-    }
-}
-
-@Composable
-private fun EktaRegistrationsList(
-    registrations: EktaRegistrationState,
-    viewModel: EktaViewModel,
-) {
+    val registrations = state.registrations
+    val summary = state.registrationSummary
     var keyword by rememberSaveable(registrations.search) { mutableStateOf(registrations.search) }
     val focusManager = LocalFocusManager.current
     fun search(filter: EktaRegistrationFilter = registrations.filter) {
@@ -908,10 +962,89 @@ private fun EktaRegistrationsList(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // 顶部「未参加活动概览」卡：一眼看清当前还剩几场没参加
         item {
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CardWhite).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CardWhite)
+                    .padding(16.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("当前未参加活动", fontSize = 12.sp, color = InkGray)
+                        Spacer(Modifier.height(3.dp))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                summary.unattendedCount.toString(),
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (summary.unattendedCount > 0) BrandAccentText else InkDark,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                "场",
+                                fontSize = 13.sp,
+                                color = InkGray,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                            if (summary.ongoingCount > 0) {
+                                Spacer(Modifier.width(8.dp))
+                                EktaTagBadge("${summary.ongoingCount} 场进行中", EktaSoftRedBg, EktaSoftRedFg)
+                            }
+                        }
+                    }
+                    EktaActionPill(
+                        label = if (registrations.loading && !registrations.appending) "刷新中" else "刷新",
+                        loading = registrations.loading && !registrations.appending,
+                        onClick = { viewModel.refreshCurrentTab() },
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SummaryQuickPill(
+                        label = "未参加",
+                        count = summary.unattendedCount,
+                        selected = registrations.filter == EktaRegistrationFilter.UNATTENDED,
+                        accentBg = BrandGreenSoft,
+                        accentFg = BrandAccentText,
+                        modifier = Modifier.weight(1f),
+                    ) { search(EktaRegistrationFilter.UNATTENDED) }
+                    SummaryQuickPill(
+                        label = "待开始",
+                        count = summary.upcomingCount,
+                        selected = registrations.filter == EktaRegistrationFilter.UPCOMING,
+                        accentBg = EktaSoftGreenBg,
+                        accentFg = EktaSoftGreenFg,
+                        modifier = Modifier.weight(1f),
+                    ) { search(EktaRegistrationFilter.UPCOMING) }
+                    SummaryQuickPill(
+                        label = "待审核",
+                        count = summary.pendingCount,
+                        selected = registrations.filter == EktaRegistrationFilter.PENDING,
+                        accentBg = EktaSoftAmberBg,
+                        accentFg = EktaSoftAmberFg,
+                        modifier = Modifier.weight(1f),
+                    ) { search(EktaRegistrationFilter.PENDING) }
+                }
+            }
+        }
+
+        // 搜索与状态筛选卡
+        item {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CardWhite)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 EktaCompactSearchBar(
                     value = keyword,
@@ -924,7 +1057,9 @@ private fun EktaRegistrationsList(
                     },
                 )
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     EktaRegistrationFilter.entries.forEach { filter ->
@@ -948,11 +1083,20 @@ private fun EktaRegistrationsList(
         if (registrations.items.isEmpty()) {
             if (!registrations.loading && registrations.error == null) {
                 item {
+                    val isUnattended = registrations.filter == EktaRegistrationFilter.UNATTENDED && registrations.search.isBlank()
                     val filtered = registrations.filter != EktaRegistrationFilter.ALL || registrations.search.isNotBlank()
                     EktaEmptyCard(
-                        icon = Icons.Outlined.EventBusy,
-                        title = if (filtered) "没有符合条件的报名记录" else "暂无报名记录",
-                        subtitle = if (filtered) "试试其他关键词或切换到「全部」" else "在「找活动」报名后，就可以在这里查看进度",
+                        icon = if (isUnattended) Icons.Outlined.CheckCircleOutline else Icons.Outlined.EventBusy,
+                        title = when {
+                            isUnattended -> "当前没有未参加的活动"
+                            filtered -> "没有符合条件的报名记录"
+                            else -> "暂无报名记录"
+                        },
+                        subtitle = when {
+                            isUnattended -> "已报名的活动都已结束；可切到「已结束」看历史或去「找活动」报名"
+                            filtered -> "试试其他关键词或切换到「全部」"
+                            else -> "在「找活动」报名后，就可以在这里查看进度与签到"
+                        },
                     )
                 }
             }
@@ -960,8 +1104,13 @@ private fun EktaRegistrationsList(
         }
 
         item {
+            val header = if (registrations.filter == EktaRegistrationFilter.UNATTENDED) {
+                "当前 ${registrations.total} 场未参加 · 记得按时签到签退防违约"
+            } else {
+                "共 ${registrations.total} 条「${registrations.filter.label}」记录"
+            }
             Text(
-                "共 ${registrations.total} 条报名记录",
+                header,
                 fontSize = 11.sp,
                 color = InkGray,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -969,7 +1118,11 @@ private fun EktaRegistrationsList(
         }
         items(registrations.items, key = { it.id }) { record ->
             val activity = record.toActivityItem()
-            ActivityItemCard(item = activity, registration = record) { viewModel.openActivityDetail(activity) }
+            ActivityItemCard(
+                item = activity,
+                registration = record,
+                onQuickScan = if (record.isUnattended) onLaunchQrScan else null,
+            ) { viewModel.openActivityDetail(activity) }
         }
         if (registrations.nextPage != null && (registrations.appending || !registrations.loading)) {
             item {
@@ -984,6 +1137,47 @@ private fun EktaRegistrationsList(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SummaryQuickPill(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    accentBg: Color,
+    accentFg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) accentBg else EktaChipIdleBg)
+            .then(
+                if (selected) Modifier.border(1.dp, accentFg.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                else Modifier
+            )
+            .liquidPress(pressedScale = 0.96f, haptic = HapticType.TICK, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) accentFg else InkMid,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            count.toString(),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (selected || count > 0) accentFg else InkGray,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1149,6 +1343,7 @@ private fun EktaExploreList(
 private fun ActivityItemCard(
     item: EktaActivityItem,
     registration: EktaMyActivity? = null,
+    onQuickScan: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val (clsFg, clsBg) = ektaClassifyPalette(item.classifyName)
@@ -1157,6 +1352,17 @@ private fun ActivityItemCard(
         4, 6 -> EktaSoftAmberBg to EktaSoftAmberFg
         7 -> BrandGreenSoft to BrandAccentText
         else -> EktaChipIdleBg to InkGray
+    }
+    val now = System.currentTimeMillis()
+    val countdownBadge: Pair<String, Boolean>? = remember(registration, now) {
+        if (registration == null || !registration.isUnattended) null
+        else when {
+            registration.startTime > 0L && registration.startTime <= now && registration.endTime > now ->
+                "进行中 · 距结束 ${ektaFormatDuration(registration.endTime - now)}" to true
+            registration.startTime > now ->
+                "${ektaFormatDuration(registration.startTime - now)}后开始" to false
+            else -> null
+        }
     }
 
     Column(
@@ -1205,6 +1411,15 @@ private fun ActivityItemCard(
             overflow = TextOverflow.Ellipsis,
         )
 
+        countdownBadge?.let { (text, isLive) ->
+            Spacer(Modifier.height(6.dp))
+            EktaTagBadge(
+                label = text,
+                bg = if (isLive) EktaSoftRedBg else EktaSoftAmberBg,
+                fg = if (isLive) EktaSoftRedFg else EktaSoftAmberFg,
+            )
+        }
+
         Spacer(Modifier.height(8.dp))
         val timeText = ektaFormatRange(item.startTime, item.endTime)
         if (timeText.isNotBlank()) MetaIconLine(Icons.Outlined.Schedule, timeText)
@@ -1227,6 +1442,18 @@ private fun ActivityItemCard(
             if (registration != null) {
                 Spacer(Modifier.width(8.dp))
                 EktaRegistrationBadge(registration.registrationStatus, registration.applyStatusLabel)
+                if (onQuickScan != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(BrandGreenSoft)
+                            .liquidPress(pressedScale = 0.94f, haptic = HapticType.CONFIRM, onClick = onQuickScan)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text("扫码签到", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = BrandAccentText)
+                    }
+                }
             } else if (item.peopleLimit > 0) {
                 Spacer(Modifier.width(8.dp))
                 Text(

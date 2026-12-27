@@ -24,10 +24,14 @@ object CourseType {
     }
 }
 
-/** 每门课的本地标签：类型 / 学分 / 是否硬核课 */
+/** 每门课的本地标签：类型 / 学分 / 硬核标记 / 手动覆盖色卡与学科图标 */
 @Serializable
 data class CourseMeta(
     val type: String = CourseType.MAJOR,
     val credits: Double = 0.0,
     val isHard: Boolean = false,
+    /** 手动覆盖的色卡索引（null = 自动避让分配；0..CoursePalettes.lastIndex 为马卡龙色卡） */
+    val colorIndex: Int? = null,
+    /** 手动覆盖的学科图标键（null = 按课名自动匹配；"monogram" = 强制首字；其余见 CourseIcons.presets） */
+    val iconKey: String? = null,
 )

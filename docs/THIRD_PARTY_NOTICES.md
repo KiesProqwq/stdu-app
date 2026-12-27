@@ -9,12 +9,17 @@
 - pickup-code-launcher：https://github.com/EyanLiu/pickup-code-launcher（MIT，下附许可）
 - Xuexitong-mcp：https://github.com/DanMo661/Xuexitong-mcp（MIT，下附许可）
 - TGU Campus：参考学习通网页登录与通知聚合实现思路
+- campus-twin：校本部室内导航的楼层数据、路网生成、建筑模型与路线校验。网页使用 Three.js（MIT）及 Google Draco 解码器（Apache-2.0），对应许可随静态站点一同部署。
+- 网页校园环境使用 campus-twin 的场景生成代码。室外地图数据 © OpenStreetMap contributors，遵循 ODbL 1.0（https://www.openstreetmap.org/copyright）。草地、沥青、树叶贴图来自 Poly Haven 的 grass_ground、clean_asphalt 和 ambientCG 的 Leaf001（CC0）。
+
+- 3D 校园高清贴图通过 Basis Universal（Apache-2.0）解码，天空使用 Poly Haven 的 kloofendal_48d_partly_cloudy_puresky（Greg Zaal、Jarod Guest，CC0）。极致画质使用 postprocessing 和 n8ao，许可文件随网页部署。
 
 主要依赖库：
 - AndroidX / Jetpack Compose / CameraX / DataStore / WorkManager：Apache-2.0
 - Google ML Kit Barcode Scanning（Bundled）：Google APIs Terms of Service / Android SDK
 - Kotlin / kotlinx.serialization：Apache-2.0
 - OkHttp / Okio：Apache-2.0
+- jsoup（教务处网页解析）：https://jsoup.org/（MIT，许可见下）
 - backdrop / shapes：Apache-2.0
 
 life-798: https://github.com/nocookies111/life-798
@@ -25,9 +30,12 @@ TMallKey: https://github.com/lmc2007/TMallKey
 
 The Tmall Campus drinking-water mtop client, QR parser, and session sync protocol are adapted from TMallKey.
 
+The following MIT license applies to TMallKey and jsoup.
+
 MIT License
 
-Copyright (c) 2026 Muleng
+TMallKey: Copyright (c) 2026 Muleng
+jsoup: Copyright © 2009 - 2026 Jonathan Hedley (https://jsoup.org/)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

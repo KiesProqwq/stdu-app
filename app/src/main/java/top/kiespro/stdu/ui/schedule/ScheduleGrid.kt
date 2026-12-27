@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -630,7 +631,16 @@ private fun CourseCard(
 ) {
     val course = displayCourse
     val conflicted = group.hasConflict
-    val pal = paletteMap[course.name] ?: paletteFor(course.name)
+    val visuals = LocalCourseVisuals.current
+    val pal = paletteMap[course.name] ?: visuals.paletteFor(course.name)
+    val manualIconKey = visuals.iconKeyFor(course.name)
+    val manualIcon = remember(manualIconKey) {
+        if (manualIconKey != null && manualIconKey != CourseIcons.ICON_MONOGRAM) {
+            CourseIcons.presetByKey(manualIconKey)?.icon
+        } else {
+            null
+        }
+    }
     val shape = RoundedCornerShape(5.dp)
     val selectionColor = BrandIcon
 
@@ -749,6 +759,20 @@ private fun CourseCard(
                     }
                 }
             }
+        }
+        if (manualIcon != null) {
+            Icon(
+                imageVector = manualIcon,
+                contentDescription = null,
+                tint = pal.title.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(
+                        top = if (selected) 5.dp else 3.dp,
+                        end = if (conflicted) 5.dp else 3.dp,
+                    )
+                    .size(if (narrow) 10.dp else 11.dp),
+            )
         }
     }
 }

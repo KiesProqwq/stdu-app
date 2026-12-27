@@ -1541,9 +1541,9 @@ private fun MetaSheet(
                         mutableStateOf(if (init.credits > 0.0) "%.1f".format(init.credits) else "")
                     }
 
-                    // isHard 已废弃（专业课 vs 水课按类型自动划分），提交时保留原值兼容旧数据
+                    // isHard 已废弃（专业课 vs 水课按类型自动划分），提交时基于 init.copy 保留已有配色/图标覆盖
                     fun commit(t: String = type, cr: Double = creditsText.toDoubleOrNull() ?: 0.0) {
-                        onSave(c.name, CourseMeta(t, cr, init.isHard))
+                        onSave(c.name, init.copy(type = t, credits = cr))
                     }
 
                     Column(

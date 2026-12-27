@@ -22,13 +22,17 @@ enum class MiscEntryId(
     val title: String,
     val section: MiscEntrySection,
     val longshanOnlyByDefault: Boolean = false,
+    val benbuOnly: Boolean = false,
 ) {
     EMPTY_CLASSROOM("empty_classroom", "空教室", MiscEntrySection.ACADEMIC),
     GRADES("grades", "成绩查询", MiscEntrySection.ACADEMIC),
     EXAMS("exams", "考试查询", MiscEntrySection.ACADEMIC),
     EKTA("ekta", "第二课堂", MiscEntrySection.ACADEMIC),
+    JWC_INFO("jwc_info", "讯息", MiscEntrySection.ACADEMIC),
     OUTING("outing", "龙山外出登记", MiscEntrySection.STUDENT_AFFAIRS, longshanOnlyByDefault = true),
     CAMPUS_NET("campus_net", "校园网认证", MiscEntrySection.CAMPUS_LIFE),
+    CAMPUS_MAP("campus_map", "校园室内导航", MiscEntrySection.CAMPUS_LIFE),
+    GYM_BOOKING("gym_booking", "体育馆预约", MiscEntrySection.CAMPUS_LIFE, benbuOnly = true),
     FOOD_WHEEL("food_wheel", "随机吃什么转盘", MiscEntrySection.CAMPUS_LIFE, longshanOnlyByDefault = true),
     LIBRARY("library", "馆藏检索与借阅", MiscEntrySection.LIBRARY),
     CAMPUS_CARD("campus_card", "一卡通查询", MiscEntrySection.CAMPUS_CARD),
@@ -113,15 +117,33 @@ object MiscLayoutPolicy {
             section to orderedEntriesInSection(section, customEntryOrder)
         }
 
-    /** 校区默认显隐：本部校区默认隐藏龙山专属入口，龙山校区默认全部显示。 */
+    /** 返回当前校区允许展示与编辑的条目集合（如体育馆预约仅校本部可用）。 */
+    fun isEligibleForCampus(entry: MiscEntryId, campusId: String): Boolean =
+        !entry.benbuOnly || campusId == CAMPUS_BENBU
+
+    fun eligibleEntries(campusId: String): List<MiscEntryId> =
+        MiscEntryId.entries.filter { isEligibleForCampus(it, campusId) }
+
+    /** 返回当前校区下可供编辑页展示的大分类→小分类分组结构。 */
+    fun groupedEntriesForCampus(
+        customSectionOrder: List<String>,
+        customEntryOrder: List<String>,
+        campusId: String,
+    ): List<Pair<MiscEntrySection, List<MiscEntryId>>> =
+        groupedEntries(customSectionOrder, customEntryOrder).mapNotNull { (section, entries) ->
+            val eligible = entries.filter { isEligibleForCampus(it, campusId) }
+            if (eligible.isEmpty()) null else section to eligible
+        }
+
+    /** 校区默认显隐：本部校区默认隐藏龙山专属入口；仅校本部专属入口在非校本部强制隐藏。 */
     fun defaultVisible(entry: MiscEntryId, campusId: String): Boolean =
-        !entry.longshanOnlyByDefault || campusId == CAMPUS_LONGSHAN
+        isEligibleForCampus(entry, campusId) && (!entry.longshanOnlyByDefault || campusId == CAMPUS_LONGSHAN)
 
     fun isVisible(
         entry: MiscEntryId,
         campusId: String,
         overrides: Map<String, Boolean>,
-    ): Boolean = overrides[entry.id] ?: defaultVisible(entry, campusId)
+    ): Boolean = isEligibleForCampus(entry, campusId) && (overrides[entry.id] ?: defaultVisible(entry, campusId))
 
     /** 切换单项显隐：若改回当前校区默认值则移除覆写，确保后续切校区仍能跟随默认规则。 */
     fun toggleVisibility(
@@ -154,6 +176,9 @@ object MiscLayoutPolicy {
         campusId: String,
         overrides: Map<String, Boolean>,
     ): Int = MiscEntryId.entries.count { isVisible(it, campusId, overrides) }
+
+    fun eligibleEntryCount(campusId: String): Int =
+        MiscEntryId.entries.count { isEligibleForCampus(it, campusId) }
 
     fun hasCustomization(
         customSectionOrder: List<String>,

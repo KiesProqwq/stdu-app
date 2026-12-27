@@ -238,7 +238,7 @@ sequenceDiagram
 | `zcd` | 周次位掩码：`1L shl (week - 1)`（`week ∈ 1..30`） |
 | `xqj` | 星期几（`1..7`） |
 | `jcd` | 节次位掩码：`sum(1L shl (p - 1))`（`p ∈ 1..20`） |
-| `queryModel.showCount` | `"300"`，`sortName = "cdbh"`，`sortOrder = "asc"` |
+| `queryModel.showCount` | `"500"`（按 `totalResult` 自动翻页，最多 5 页），`sortName = "cdbh"`，`sortOrder = "asc"` |
 | 其余留空字段 | `cdejlb_id`、`qszws`、`jszws`、`cdmc`、`cdjylx`、`sfbhkc` |
 
 - **响应解析（`items` 数组 → `List<EmptyClassroom>`）**：过滤空白或含 `"虚拟"` 的教室，映射 `cd_id`、`cdmc`（教室名）、`jxlmc`（教学楼）、`lch`（楼层）、`xqmc`（校区）、`cdlbmc`（类型）、`zws`（座位数）、`kszws1`（考场座位数）、`jgmc`（归属学院），按 `(building, name)` 排序。

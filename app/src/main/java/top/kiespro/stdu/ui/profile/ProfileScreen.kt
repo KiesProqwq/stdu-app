@@ -65,8 +65,11 @@ import top.kiespro.stdu.ui.laundry.LaundryViewModel
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
 import top.kiespro.stdu.ui.login.WeChatQrLoginDialog
 import top.kiespro.stdu.ui.misc.MiscLayoutEditorPage
+import top.kiespro.stdu.ui.misc.NewsReminderControls
 import top.kiespro.stdu.ui.navigation.LocalPageActive
 import top.kiespro.stdu.ui.navigation.PageStack
+import top.kiespro.stdu.ui.schedule.ScheduleExportSheet
+import top.kiespro.stdu.ui.schedule.ScheduleExportTab
 import top.kiespro.stdu.ui.theme.BrandAccentText
 import top.kiespro.stdu.ui.theme.BrandGreenSoft
 import top.kiespro.stdu.ui.theme.CardWhite
@@ -75,6 +78,8 @@ import top.kiespro.stdu.ui.theme.InkDark
 import top.kiespro.stdu.ui.theme.InkGray
 import top.kiespro.stdu.ui.theme.ThemePreference
 import top.kiespro.stdu.ui.theme.appBackground
+import top.kiespro.stdu.ui.theme.colorOverridesFromMeta
+import top.kiespro.stdu.ui.theme.paletteMapForCourses
 import top.kiespro.stdu.ui.water.WaterViewModel
 import top.kiespro.stdu.ui.xuexitong.XuexitongAccountPage
 import top.kiespro.stdu.ui.xuexitong.XuexitongViewModel
@@ -134,6 +139,7 @@ fun ProfileScreen(
     LaunchedEffect(Unit) { infoModel.loadChangelog() }
     var editor by rememberSaveable { mutableStateOf<String?>(null) }
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var scheduleExportTab by remember { mutableStateOf<ScheduleExportTab?>(null) }
     var showWeChatSso by rememberSaveable { mutableStateOf(false) }
     var showWebSso by rememberSaveable { mutableStateOf(false) }
     var showUxConsentDialog by rememberSaveable { mutableStateOf(false) }
@@ -439,6 +445,19 @@ fun ProfileScreen(
                                 SettingsSwitchItem("显示周末", Icons.Outlined.DateRange, "在课程表中显示周六 / 周日", s.showWeekend, viewModel::setShowWeekend)
                             }
                             SettingsSection { SettingsItem("管理已添加课程", Icons.AutoMirrored.Outlined.List) { go(ProfilePage.COURSES) } }
+                            SettingsSection("导出与同步") {
+                                SettingsItem(
+                                    title = "导出高清课表图",
+                                    icon = Icons.Outlined.Image,
+                                    subtitle = "保存高清长图、分享给家长或设为锁屏壁纸",
+                                    divider = true,
+                                ) { scheduleExportTab = ScheduleExportTab.IMAGE }
+                                SettingsItem(
+                                    title = "同步到系统日历 / .ics",
+                                    icon = Icons.Outlined.EventAvailable,
+                                    subtitle = "写入手机日历支持手表手环抬腕看下节课，或导出 .ics",
+                                ) { scheduleExportTab = ScheduleExportTab.CALENDAR }
+                            }
                         }
                         ProfilePage.TERM -> {
                             SettingsSection {
@@ -588,6 +607,12 @@ fun ProfileScreen(
                                 onEditName = { editor = "greeting-name" },
                             )
                             SettingsSection("杂项页") {
+                                NewsReminderControls(
+                                    settings = s,
+                                    onEnabled = viewModel::setNewsRemindersEnabled,
+                                    onChannel = viewModel::setNewsChannelReminder,
+                                )
+                                SettingsDivider()
                                 SettingsSwitchItem(
                                     title = "精简紧凑布局",
                                     icon = Icons.Outlined.DensitySmall,
@@ -599,6 +624,9 @@ fun ProfileScreen(
                                 val miscVisibleCount = remember(s.miscVisibilityOverrides, currentCampus.id) {
                                     MiscLayoutPolicy.visibleEntryCount(currentCampus.id, s.miscVisibilityOverrides)
                                 }
+                                val miscEligibleCount = remember(currentCampus.id) {
+                                    MiscLayoutPolicy.eligibleEntryCount(currentCampus.id)
+                                }
                                 val miscCustomized = MiscLayoutPolicy.hasCustomization(
                                     s.miscSectionOrder,
                                     s.miscEntryOrder,
@@ -608,7 +636,7 @@ fun ProfileScreen(
                                     title = "入口排序与隐藏",
                                     icon = Icons.Outlined.SwapVert,
                                     subtitle = "拖拽调整大分类与子入口顺序，按需显示或隐藏",
-                                    value = "${if (miscCustomized) "已自定义" else "默认"} · $miscVisibleCount/${MiscEntryId.entries.size}",
+                                    value = "${if (miscCustomized) "已自定义" else "默认"} · $miscVisibleCount/$miscEligibleCount",
                                 ) { go(ProfilePage.MISC_LAYOUT) }
                             }
                             SettingsSection("门禁身份码") {
@@ -709,6 +737,29 @@ fun ProfileScreen(
             }
         }
         ProfileEditors(editor, s, start, viewModel, currentCampus.id, student?.name.orEmpty()) { editor = null }
+        scheduleExportTab?.let { tab ->
+            val mergedCourses = remember(state.schedule, s.customCourses) {
+                (state.schedule?.courses.orEmpty()) + s.customCourses.map { it.toCourseBlock() }
+            }
+            val palettes = remember(mergedCourses, s.courseMeta) {
+                paletteMapForCourses(mergedCourses, colorOverridesFromMeta(s.courseMeta))
+            }
+            ScheduleExportSheet(
+                initialTab = tab,
+                courses = mergedCourses,
+                hiddenCourses = s.hiddenCourses,
+                paletteMap = palettes,
+                term = term,
+                termStart = start,
+                termWeeks = s.termWeeks,
+                week = state.week,
+                periodTimes = s.periodTimes(),
+                defaultShowWeekend = s.showWeekend,
+                campusName = currentCampus.shortName,
+                periodProfileName = s.activePeriodProfile().name,
+                onDismiss = { scheduleExportTab = null },
+            )
+        }
         if (showWeChatSso) {
             WeChatQrLoginDialog(
                 viewModel = viewModel,

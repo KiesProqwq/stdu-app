@@ -1,12 +1,15 @@
 package top.kiespro.stdu.demo
 
 import top.kiespro.stdu.data.academic.EmptyClassroom
+import top.kiespro.stdu.data.academic.RoomFreeSpan
+import top.kiespro.stdu.data.academic.computeContinuousFreeSpans
 import top.kiespro.stdu.data.academic.EXAM_ZONE
 import top.kiespro.stdu.data.academic.ExamItem
 import top.kiespro.stdu.data.academic.GradeItem
 import top.kiespro.stdu.data.model.CourseBlock
 import top.kiespro.stdu.data.model.CourseNote
 import top.kiespro.stdu.data.model.NoteKind
+import top.kiespro.stdu.data.model.longshanPeriodTimes
 import top.kiespro.stdu.data.xuexitong.NoticeCategory
 import top.kiespro.stdu.data.xuexitong.XuexitongNotice
 import java.time.LocalDate
@@ -44,7 +47,7 @@ object DemoFixtures {
 
     /** 土木工程 大二上（演示数据）：10 门课、19 个课时段，周二/周四各有一次三节连堂实验。 */
     val courses: List<CourseBlock> = listOf(
-        course("高等数学（上）", "九教 201", "陈立群", 1, 1, 2),
+        course("高等数学（上）", "一教 201", "陈立群", 1, 1, 2),
         course("大学英语（三）", "基础楼 305", "黄晓梅", 1, 3, 4),
         course("数据结构", "信息楼 713（机房2）", "韦国强", 1, 6, 7),
         course("大学体育（三）", "校本部田径场", "李振华", 1, 8, 9),
@@ -263,5 +266,21 @@ object DemoFixtures {
         EmptyClassroom("r2", "新教A305", "新教A", "3", "龙山校区", "多媒体", 90, 45),
         EmptyClassroom("r3", "新教B204", "新教B", "2", "龙山校区", "普通教室", 60, 30),
         EmptyClassroom("r4", "新教D504", "新教D", "5", "龙山校区", "普通教室", 25, 0),
+    )
+
+    val emptyClassroomFreeSpans: Map<String, RoomFreeSpan> = computeContinuousFreeSpans(
+        rooms = emptyClassrooms,
+        selectedPeriods = setOf(3, 4),
+        maxPeriod = 11,
+        probedFreeRoomIds = mapOf(
+            5 to setOf("r1", "r2", "r4"),
+            6 to setOf("r1", "r2", "r4"),
+            7 to setOf("r1", "r4"),
+            8 to setOf("r1", "r4"),
+            9 to setOf("r1", "r3"),
+            10 to setOf("r1", "r3"),
+            11 to setOf("r1"),
+        ),
+        periodTimes = longshanPeriodTimes(),
     )
 }

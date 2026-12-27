@@ -337,36 +337,50 @@ class StduAcademicClient(
         val base = normalizeBase(baseUrl)
 
         return withSession(cleanAccount, password, base) { http ->
-            val now = System.currentTimeMillis().toString()
-            val form = FormBody.Builder()
-                .add("fwzt", "cx")
-                .add("xqh_id", query.campusId)
-                .add("xnm", query.xnm.toString())
-                .add("xqm", termToXqm(query.term))
-                .add("cdlb_id", query.roomTypeId)
-                .add("cdejlb_id", "")
-                .add("qszws", "")
-                .add("jszws", "")
-                .add("cdmc", "")
-                .add("lh", query.buildingId)
-                .add("jyfs", "0")
-                .add("cdjylx", "")
-                .add("sfbhkc", "")
-                .add("zcd", weekBitmask(query.week).toString())
-                .add("xqj", query.dayOfWeek.coerceIn(1, 7).toString())
-                .add("jcd", periodsBitmask(query.periods).toString())
-                .add("_search", "false")
-                .add("nd", now)
-                .add("queryModel.showCount", "300")
-                .add("queryModel.currentPage", "1")
-                .add("queryModel.sortName", "cdbh")
-                .add("queryModel.sortOrder", "asc")
-                .add("time", "1")
-                .build()
-            val resp = httpPost(http, "$base/cdjy/cdjy_cxKxcdlb.html?doType=query&gnmkdm=N2155", form, ajax = true)
-            val trimmed = resp.body.trimStart()
-            if (!trimmed.startsWith("{")) throw SessionExpiredException("教务会话已失效")
-            parseEmptyClassrooms(JSONObject(trimmed))
+            val collected = LinkedHashMap<String, EmptyClassroom>()
+            var rawFetched = 0
+            var page = 1
+            while (page <= MAX_EMPTY_ROOM_PAGES) {
+                val now = System.currentTimeMillis().toString()
+                val form = FormBody.Builder()
+                    .add("fwzt", "cx")
+                    .add("xqh_id", query.campusId)
+                    .add("xnm", query.xnm.toString())
+                    .add("xqm", termToXqm(query.term))
+                    .add("cdlb_id", query.roomTypeId)
+                    .add("cdejlb_id", "")
+                    .add("qszws", "")
+                    .add("jszws", "")
+                    .add("cdmc", "")
+                    .add("lh", query.buildingId)
+                    .add("jyfs", "0")
+                    .add("cdjylx", "")
+                    .add("sfbhkc", "")
+                    .add("zcd", weekBitmask(query.week).toString())
+                    .add("xqj", query.dayOfWeek.coerceIn(1, 7).toString())
+                    .add("jcd", periodsBitmask(query.periods).toString())
+                    .add("_search", "false")
+                    .add("nd", now)
+                    .add("queryModel.showCount", EMPTY_ROOM_PAGE_SIZE.toString())
+                    .add("queryModel.currentPage", page.toString())
+                    .add("queryModel.sortName", "cdbh")
+                    .add("queryModel.sortOrder", "asc")
+                    .add("time", "1")
+                    .build()
+                val resp = httpPost(http, "$base/cdjy/cdjy_cxKxcdlb.html?doType=query&gnmkdm=N2155", form, ajax = true)
+                val trimmed = resp.body.trimStart()
+                if (!trimmed.startsWith("{")) throw SessionExpiredException("教务会话已失效")
+                val root = JSONObject(trimmed)
+                val rawCount = root.optJSONArray("items")?.length() ?: 0
+                rawFetched += rawCount
+                for (room in parseEmptyClassrooms(root)) {
+                    if (room.id !in collected) collected[room.id] = room
+                }
+                val totalResult = root.optString("totalResult").trim().toIntOrNull() ?: root.optInt("totalResult", 0)
+                if (rawCount == 0 || totalResult <= rawFetched) break
+                page++
+            }
+            collected.values.sortedWith(compareBy<EmptyClassroom> { it.building }.thenBy { it.name })
         }
     }
 
@@ -779,6 +793,9 @@ class StduAcademicClient(
     }
 
     companion object {
+        private const val EMPTY_ROOM_PAGE_SIZE = 500
+        private const val MAX_EMPTY_ROOM_PAGES = 5
+
         const val DEFAULT_STDU_BASE = "https://jw.stdu.edu.cn"
         const val CAS_LOGIN_URL = "https://cas.stdu.edu.cn/cas/login"
         const val SSO_WEBPROXY_URL = "https://webproxy.stdu.edu.cn/wengine-auth/login?cas_login=true"

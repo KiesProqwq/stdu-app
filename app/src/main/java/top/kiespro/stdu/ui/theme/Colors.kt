@@ -1,12 +1,14 @@
 package top.kiespro.stdu.ui.theme
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import top.kiespro.stdu.data.model.CourseMeta
 
 /** 主题强调色组：实心主色 / 实色上前景字 / 图标统一色 / 柔和容器底 / 高对比强调字 / 底栏折射色 */
 @Immutable
@@ -131,26 +133,82 @@ private fun macaron(h: Float) = CoursePalette(
 
 val CoursePalettes = listOf(0f, 25f, 50f, 85f, 130f, 165f, 195f, 225f, 265f, 300f, 330f, 355f).map { macaron(it) }
 
+val CoursePaletteNames = listOf(
+    "珊瑚红", "蜜橘橙", "暖阳黄", "青苹果",
+    "森野绿", "薄荷青", "晴空蓝", "矢车菊",
+    "薰衣草", "丁香紫", "樱花粉", "莓果粉",
+)
+
+fun colorOverridesFromMeta(metaMap: Map<String, CourseMeta>): Map<String, Int> = buildMap {
+    metaMap.forEach { (name, meta) ->
+        val idx = meta.colorIndex
+        if (idx != null && idx in CoursePalettes.indices) {
+            put(name, idx)
+        }
+    }
+}
+
 /**
- * 按学期课程表分配颜色：同一周内出现的两门不同课程绝不撞色（贪心选第一个不冲突色）。
+ * 按学期课程表分配颜色：
+ * 1) 优先锁定用户手动覆盖的色卡（colorOverrides）；
+ * 2) 其余课程贪心选第一个在重叠周次内未被占用的色卡（自动避开手动指定色，减少相邻撞色）。
  * 排序保证分配结果稳定，同名课跨页面/周次同色。
  */
-fun paletteMapForCourses(courses: List<top.kiespro.stdu.data.model.CourseBlock>): Map<String, CoursePalette> {
+fun paletteMapForCourses(
+    courses: List<top.kiespro.stdu.data.model.CourseBlock>,
+    colorOverrides: Map<String, Int> = emptyMap(),
+): Map<String, CoursePalette> {
     val byName = courses.groupBy { it.name }
+    val sortedNames = byName.keys.sorted()
+    val weeksByName = byName.mapValues { (_, list) ->
+        list.fold(emptySet<Int>()) { a, b -> a + b.weeks }
+    }
     val result = linkedMapOf<String, CoursePalette>()
-    byName.keys.sorted().forEach { name ->
-        val weeks = byName[name]!!.fold(emptySet<Int>()) { a, b -> a + b.weeks }
+
+    // Pass 1: 锁定手动色卡
+    sortedNames.forEach { name ->
+        val manualIdx = colorOverrides[name]
+        if (manualIdx != null && manualIdx in CoursePalettes.indices) {
+            result[name] = CoursePalettes[manualIdx]
+        }
+    }
+
+    // Pass 2: 其余课程避让同周已用色卡（含手动色卡）
+    sortedNames.forEachIndexed { nameIdx, name ->
+        if (name in result) return@forEachIndexed
+        val weeks = weeksByName[name].orEmpty()
         val used = mutableSetOf<Int>()
         result.forEach { (other, pal) ->
-            val otherWeeks = byName[other]!!.fold(emptySet<Int>()) { a, b -> a + b.weeks }
-            if (otherWeeks.intersect(weeks).isNotEmpty()) used += CoursePalettes.indexOf(pal)
+            val otherWeeks = weeksByName[other].orEmpty()
+            if (otherWeeks.intersect(weeks).isNotEmpty()) {
+                val idx = CoursePalettes.indexOf(pal)
+                if (idx >= 0) used += idx
+            }
         }
-        val fallback = ((byName.keys.sorted().indexOf(name) % CoursePalettes.size) + CoursePalettes.size) % CoursePalettes.size
+        val fallback = ((nameIdx % CoursePalettes.size) + CoursePalettes.size) % CoursePalettes.size
         val idx = (0 until CoursePalettes.size).firstOrNull { it !in used } ?: fallback
         result[name] = CoursePalettes[idx]
     }
     return result
 }
+
+/** 课表全局课程视觉样式上下文（合并手动色卡、手动图标与冲突避让色表） */
+data class CourseVisualStyleMap(
+    val paletteMap: Map<String, CoursePalette> = emptyMap(),
+    val metaMap: Map<String, CourseMeta> = emptyMap(),
+) {
+    fun paletteFor(courseName: String): CoursePalette {
+        val manualIdx = metaMap[courseName]?.colorIndex
+        if (manualIdx != null && manualIdx in CoursePalettes.indices) {
+            return CoursePalettes[manualIdx]
+        }
+        return paletteMap[courseName] ?: top.kiespro.stdu.ui.theme.paletteFor(courseName)
+    }
+
+    fun iconKeyFor(courseName: String): String? = metaMap[courseName]?.iconKey
+}
+
+val LocalCourseVisuals = compositionLocalOf { CourseVisualStyleMap() }
 
 /** 按索引直接取色（星期图例、环形图等固定顺序场景） */
 fun paletteAt(index: Int): CoursePalette {

@@ -49,6 +49,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.collectLatest
 import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.model.campusById
+import top.kiespro.stdu.ui.campusmap.ClassroomDirections
 import top.kiespro.stdu.data.weather.CampusWeatherRepository
 import top.kiespro.stdu.data.weather.HomeBannerKind
 import top.kiespro.stdu.data.weather.WeatherAdviceEngine
@@ -153,6 +154,8 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
     var showWeekSheet by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showPlusSheet by remember { mutableStateOf(false) }
+    var exportSheetTab by remember { mutableStateOf<ScheduleExportTab?>(null) }
+    var stylePickerCourseName by remember { mutableStateOf<String?>(null) }
     // 画布排课模式：复用主课表本身做编辑器（不是再弹一个填表抽屉）
     var arrange by remember { mutableStateOf<ArrangeState?>(null) }
     var editingCustomCourse by remember { mutableStateOf<CustomCourse?>(null) }
@@ -200,7 +203,12 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
     val termStart = viewModel.termStartOf(settings, term)
     // 教务课表 + 用户手动添加课程（本地）合并展示
     val courses = (state.schedule?.courses.orEmpty()) + state.settings.customCourses.map { it.toCourseBlock() }
-    val paletteMap = remember(courses) { paletteMapForCourses(courses) }
+    val colorOverrides = remember(settings.courseMeta) { colorOverridesFromMeta(settings.courseMeta) }
+    val autoPaletteMap = remember(courses) { paletteMapForCourses(courses) }
+    val paletteMap = remember(courses, colorOverrides) { paletteMapForCourses(courses, colorOverrides) }
+    val courseVisuals = remember(paletteMap, settings.courseMeta) {
+        CourseVisualStyleMap(paletteMap = paletteMap, metaMap = settings.courseMeta)
+    }
     val today = TermCalculator.today()
     val realWeek = remember(termStart, today) { TermCalculator.weekOf(termStart, today) }
     val scheduleHasLongshan = state.schedule?.courses?.takeIf { it.isNotEmpty() }?.any { "龙山" in it.campus }
@@ -452,6 +460,7 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
         activeNoteId = null
     }
 
+    CompositionLocalProvider(LocalCourseVisuals provides courseVisuals) {
     if (useTwoPane) {
         BoxWithConstraints(
             Modifier
@@ -750,6 +759,9 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                                     hasAutoSelected = true
                                 }
                                 Toast.makeText(context, "已隐藏《${course.name}》，可在设置中恢复", Toast.LENGTH_SHORT).show()
+                            },
+                            onEditCourseStyle = { course ->
+                                stylePickerCourseName = course.name
                             },
                             onSaveNote = { saved ->
                                 viewModel.saveCourseNote(saved)
@@ -1081,6 +1093,14 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                 PlusAction(Icons.Outlined.CalendarMonth, "切换学期 / 周次") { showPlusSheet = false; showWeekSheet = true }
                 PlusAction(Icons.Filled.Refresh, "立即刷新") { showPlusSheet = false; viewModel.refresh() }
                 PlusAction(Icons.Filled.Today, "回到本周") { showPlusSheet = false; viewModel.jumpToday() }
+                PlusAction(Icons.Outlined.Image, "导出高清课表图") {
+                    showPlusSheet = false
+                    exportSheetTab = ScheduleExportTab.IMAGE
+                }
+                PlusAction(Icons.Outlined.EventAvailable, "同步日历 / 导出 .ics") {
+                    showPlusSheet = false
+                    exportSheetTab = ScheduleExportTab.CALENDAR
+                }
                 PlusAction(Icons.Outlined.Palette, "外观与主题", haptic = HapticType.CONFIRM) {
                     showPlusSheet = false
                     openThemePicker()
@@ -1092,6 +1112,25 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                 }
             }
         }
+    }
+
+    // ---- 导出高清课表图 / 系统日历同步 ----
+    exportSheetTab?.let { tab ->
+        ScheduleExportSheet(
+            initialTab = tab,
+            courses = courses,
+            hiddenCourses = settings.hiddenCourses,
+            paletteMap = paletteMap,
+            term = term,
+            termStart = termStart,
+            termWeeks = settings.termWeeks,
+            week = state.week,
+            periodTimes = periodTimes,
+            defaultShowWeekend = settings.showWeekend,
+            campusName = campusById(effectiveCampusId).shortName,
+            periodProfileName = settings.activePeriodProfile().name,
+            onDismiss = { exportSheetTab = null },
+        )
     }
 
     // ---- 学期 / 周次选择 ----
@@ -1237,14 +1276,15 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
         // 查看与编辑分两层：点笔记先看（大图/全文），要改再点笔进编辑器
         var noteView by remember(course.stableKey) { mutableStateOf<CourseNote?>(null) }
         val courseNotes = state.courseNotes.filter { it.course == course.name }
-        // 详情页在「查看/编辑」开着时收起：两层 BottomSheet 叠在一起，下层卡片会透上来，
+        // 详情页在「查看/编辑/配色选择」开着时收起：两层 BottomSheet 叠在一起，下层卡片会透上来，
         // 看起来像渲染错位；关掉上层（保存/返回）详情页会原样回来
-        if (!noteEditorOpen && noteView == null) {
+        if (!noteEditorOpen && noteView == null && stylePickerCourseName == null) {
             CourseDetailSheet(
                 course = course,
                 periodTimes = settings.periodTimes(),
                 notes = courseNotes,
                 onDismiss = { detailCourse = null },
+                onEditStyle = { stylePickerCourseName = course.name },
                 onAddNote = {
                     noteEditor = null
                     noteEditorOpen = true
@@ -1288,6 +1328,23 @@ fun ScheduleScreen(viewModel: MainViewModel, xuexitongModel: XuexitongViewModel)
                 onImportImage = { bytes -> viewModel.importNoteImage(bytes) },
             )
         }
+    }
+    }
+
+    // ---- 单门课程色卡与学科图标自定义 ----
+    stylePickerCourseName?.let { targetName ->
+        val meta = settings.courseMeta[targetName]
+        val autoPal = autoPaletteMap[targetName] ?: paletteFor(targetName)
+        CourseStylePickerSheet(
+            courseName = targetName,
+            autoPalette = autoPal,
+            currentColorIndex = meta?.colorIndex,
+            currentIconKey = meta?.iconKey,
+            onSave = { colorIdx, iconKey ->
+                viewModel.setCourseStyle(targetName, colorIdx, iconKey)
+            },
+            onDismiss = { stylePickerCourseName = null },
+        )
     }
     }
 }
@@ -1823,6 +1880,7 @@ private fun CourseDetailSheet(
     periodTimes: List<PeriodTime>,
     notes: List<CourseNote>,
     onDismiss: () -> Unit,
+    onEditStyle: () -> Unit,
     onAddNote: () -> Unit,
     onOpenNote: (CourseNote) -> Unit,
     onToggleNoteDone: (CourseNote) -> Unit,
@@ -1839,9 +1897,30 @@ private fun CourseDetailSheet(
                 .verticalScroll(rememberScrollState())
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // 用课程自己的配色和首字做图标：与课表网格里的色块对得上，
-                // 比所有课共用一个蓝色书本更能让人确认「点对了哪门课」
-                CourseMonogram(course.name, size = 58.dp, corner = 17.dp, fontSize = 23.sp)
+                // 用课程自己的配色与学科图标：点头像或右侧胶囊可手动覆盖色卡与图标
+                Box(
+                    modifier = Modifier
+                        .liquidPress(pressedScale = 0.94f, haptic = HapticType.TICK, onClick = onEditStyle),
+                ) {
+                    CourseMonogram(course.name, size = 58.dp, corner = 17.dp, fontSize = 23.sp)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 3.dp, y = 3.dp)
+                            .size(21.dp)
+                            .clip(CircleShape)
+                            .background(CardWhite)
+                            .border(1.dp, Hairline, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Palette,
+                            contentDescription = "自定义配色与图标",
+                            tint = BrandIcon,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -1863,6 +1942,19 @@ private fun CourseDetailSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(BrandGreenSoft)
+                        .liquidPress(pressedScale = 0.94f, haptic = HapticType.TICK, onClick = onEditStyle)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Icon(Icons.Outlined.Palette, null, Modifier.size(14.dp), tint = BrandAccentText)
+                    Spacer(Modifier.width(4.dp))
+                    Text("色卡图标", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = BrandAccentText)
+                }
             }
             Spacer(Modifier.height(16.dp))
             DetailInfoRow(
@@ -1871,6 +1963,7 @@ private fun CourseDetailSheet(
             )
             DetailInfoRow(Icons.AutoMirrored.Outlined.Notes, "周次", course.weeksText.ifBlank { course.weeks.joinToString("、") })
             DetailInfoRow(Icons.Outlined.LocationOn, "地点", course.place.ifBlank { "—" })
+            ClassroomDirections(course.place, course.campus)
             DetailInfoRow(Icons.Outlined.Person, "教师", course.teacher.ifBlank { "—" })
             DetailInfoRow(Icons.Outlined.LocationCity, "校区", course.campus.ifBlank { "—" })
             DetailInfoRow(Icons.Outlined.School, "教学班", course.className.ifBlank { "—" })

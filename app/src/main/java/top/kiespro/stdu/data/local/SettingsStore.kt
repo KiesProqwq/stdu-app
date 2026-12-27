@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.model.*
+import top.kiespro.stdu.data.news.JwcChannel
 import java.time.LocalDate
 
 const val DEFAULT_BASE_URL = "https://jw.stdu.edu.cn"
@@ -62,6 +63,8 @@ data class AppSettings(
     val greetingName: String = "",
     /** 杂项页精简紧凑布局：隐藏各项描述文字并收紧间距（默认关） */
     val compactMiscLayout: Boolean = false,
+    val newsRemindersEnabled: Boolean = true,
+    val mutedNewsChannels: Set<String> = emptySet(),
     /** 门禁身份码防截屏保护（FLAG_SECURE）：默认开启，防止长期卡号模板截屏泄露 */
     val identityQrPreventScreenshot: Boolean = true,
     /** 杂项页大分类顺序（分类 ID 列表；空列表表示默认顺序） */
@@ -167,6 +170,11 @@ data class AppSettings(
                     periods.any { it.period == 11 && it.startHour == 20 && it.startMinute == 45 })
             )
 
+    fun newsReminderChannels(): Set<JwcChannel> {
+        if (!newsRemindersEnabled || miscVisibilityOverrides[MiscEntryId.JWC_INFO.id] == false) return emptySet()
+        return JwcChannel.entries.filterTo(mutableSetOf()) { it.id !in mutedNewsChannels }
+    }
+
     private fun padPeriods(saved: List<PeriodTime>, fallback: List<PeriodTime>): List<PeriodTime> {
         if (saved.size >= fallback.size) return saved.sortedBy { it.period }
         val existing = saved.mapTo(HashSet()) { it.period }
@@ -216,6 +224,8 @@ class SettingsStore(private val context: Context) {
         val showGreetingName = booleanPreferencesKey("show_greeting_name")
         val greetingName = stringPreferencesKey("greeting_name")
         val compactMiscLayout = booleanPreferencesKey("compact_misc_layout")
+        val newsRemindersEnabled = booleanPreferencesKey("news_reminders_enabled")
+        val mutedNewsChannels = stringSetPreferencesKey("muted_news_channels")
         val identityQrPreventScreenshot = booleanPreferencesKey("identity_qr_prevent_screenshot")
         val miscSectionOrder = stringPreferencesKey("misc_section_order_json")
         val miscEntryOrder = stringPreferencesKey("misc_entry_order_json")
@@ -270,6 +280,8 @@ class SettingsStore(private val context: Context) {
             showGreetingName = p[Keys.showGreetingName] ?: false,
             greetingName = p[Keys.greetingName].orEmpty(),
             compactMiscLayout = p[Keys.compactMiscLayout] ?: false,
+            newsRemindersEnabled = p[Keys.newsRemindersEnabled] ?: true,
+            mutedNewsChannels = p[Keys.mutedNewsChannels].orEmpty(),
             identityQrPreventScreenshot = p[Keys.identityQrPreventScreenshot] ?: true,
             miscSectionOrder = p[Keys.miscSectionOrder]
                 ?.let { raw -> runCatching { json.decodeFromString(HIDDEN_SERIALIZER, raw) }.getOrNull() }
@@ -287,7 +299,7 @@ class SettingsStore(private val context: Context) {
             courseMeta = p[Keys.courseMeta]
                 ?.let { raw ->
                     runCatching {
-                        Json.decodeFromString(metaMapSerializer, raw)
+                        json.decodeFromString(metaMapSerializer, raw)
                     }.getOrNull()
                 }
                 ?: emptyMap(),
@@ -414,6 +426,13 @@ class SettingsStore(private val context: Context) {
     }
     suspend fun setCompactMiscLayout(value: Boolean) = context.dataStore.edit {
         it[Keys.compactMiscLayout] = value
+    }
+    suspend fun setNewsRemindersEnabled(value: Boolean) = context.dataStore.edit {
+        it[Keys.newsRemindersEnabled] = value
+    }
+    suspend fun setNewsChannelReminder(channel: JwcChannel, enabled: Boolean) = context.dataStore.edit {
+        val muted = it[Keys.mutedNewsChannels].orEmpty()
+        it[Keys.mutedNewsChannels] = if (enabled) muted - channel.id else muted + channel.id
     }
     suspend fun setIdentityQrPreventScreenshot(value: Boolean) = context.dataStore.edit {
         it[Keys.identityQrPreventScreenshot] = value
@@ -549,9 +568,22 @@ class SettingsStore(private val context: Context) {
     /** 设置课程标签（类型/学分/硬核） */
     suspend fun setCourseMeta(fullName: String, meta: CourseMeta) = context.dataStore.edit { p ->
         val cur = runCatching {
-            Json.decodeFromString(metaMapSerializer, p[Keys.courseMeta] ?: "{}")
+            json.decodeFromString(metaMapSerializer, p[Keys.courseMeta] ?: "{}")
         }.getOrNull() ?: emptyMap()
         p[Keys.courseMeta] = json.encodeToString(metaMapSerializer, cur + (fullName to meta))
+    }
+
+    /** 仅更新单门课程的手动色卡与图标覆盖，保留已有类型/学分等元数据 */
+    suspend fun setCourseStyle(fullName: String, colorIndex: Int?, iconKey: String?) = context.dataStore.edit { p ->
+        val cur = runCatching {
+            json.decodeFromString(metaMapSerializer, p[Keys.courseMeta] ?: "{}")
+        }.getOrNull() ?: emptyMap()
+        val existing = cur[fullName]
+        val updated = (existing ?: CourseMeta(type = CourseType.infer(fullName))).copy(
+            colorIndex = colorIndex,
+            iconKey = iconKey,
+        )
+        p[Keys.courseMeta] = json.encodeToString(metaMapSerializer, cur + (fullName to updated))
     }
 
     /** 添加/删除用户手动课程 */

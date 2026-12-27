@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
@@ -48,6 +49,7 @@ import top.kiespro.stdu.data.academic.TermCalculator
 import top.kiespro.stdu.data.campusnet.CampusNetConnectionStatus
 import top.kiespro.stdu.data.food.FoodWheelScope
 import top.kiespro.stdu.data.food.LongshanFoodRules
+import top.kiespro.stdu.data.gym.StduGymClient
 import top.kiespro.stdu.data.model.MiscEntryId
 import top.kiespro.stdu.data.model.MiscLayoutPolicy
 import top.kiespro.stdu.data.model.campusById
@@ -56,12 +58,15 @@ import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
 import top.kiespro.stdu.ui.adaptive.LocalAdaptiveLayout
 import top.kiespro.stdu.ui.campusnet.CampusNetPanel
+import top.kiespro.stdu.ui.campusmap.CampusMapPanel
 import top.kiespro.stdu.ui.campusnet.CampusNetUiState
 import top.kiespro.stdu.ui.campusnet.CampusNetViewModel
 import top.kiespro.stdu.ui.card.CampusCardPanel
 import top.kiespro.stdu.ui.card.CampusCardViewModel
 import top.kiespro.stdu.ui.ekta.EktaPanel
 import top.kiespro.stdu.ui.ekta.EktaViewModel
+import top.kiespro.stdu.ui.gym.GymBookingScreen
+import top.kiespro.stdu.ui.gym.GymViewModel
 import top.kiespro.stdu.ui.glass.HapticType
 import top.kiespro.stdu.ui.glass.liquidPress
 import top.kiespro.stdu.ui.login.StduWebLoginDialog
@@ -101,10 +106,13 @@ internal enum class MiscPage(val title: String) {
     GRADES("成绩查询"),
     EXAMS("考试查询"),
     EKTA("第二课堂"),
+    JWC_INFO("讯息"),
     LIBRARY("图书系统"),
     CAMPUS_CARD("校园卡"),
     OUTING("龙山外出登记"),
     CAMPUS_NET("校园网认证"),
+    CAMPUS_MAP("校园室内导航"),
+    GYM_BOOKING("体育馆预约"),
     FOOD_WHEEL("随机吃什么"),
 }
 
@@ -113,8 +121,11 @@ private fun MiscEntryId.toMiscPageOrNull(): MiscPage? = when (this) {
     MiscEntryId.GRADES -> MiscPage.GRADES
     MiscEntryId.EXAMS -> MiscPage.EXAMS
     MiscEntryId.EKTA -> MiscPage.EKTA
+    MiscEntryId.JWC_INFO -> MiscPage.JWC_INFO
     MiscEntryId.OUTING -> MiscPage.OUTING
     MiscEntryId.CAMPUS_NET -> MiscPage.CAMPUS_NET
+    MiscEntryId.CAMPUS_MAP -> MiscPage.CAMPUS_MAP
+    MiscEntryId.GYM_BOOKING -> MiscPage.GYM_BOOKING
     MiscEntryId.FOOD_WHEEL -> MiscPage.FOOD_WHEEL
     MiscEntryId.LIBRARY -> MiscPage.LIBRARY
     MiscEntryId.CAMPUS_CARD -> MiscPage.CAMPUS_CARD
@@ -129,18 +140,24 @@ fun MiscScreen(
     outingViewModel: OutingViewModel,
     ektaViewModel: EktaViewModel,
     campusNetViewModel: CampusNetViewModel,
+    gymViewModel: GymViewModel,
 ) {
     val adaptive = LocalAdaptiveLayout.current
     val useMasterDetail = adaptive.useMasterDetail
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val mainState by mainViewModel.state.collectAsStateWithLifecycle()
     val miscState by miscViewModel.state.collectAsStateWithLifecycle()
+    val news by miscViewModel.news.collectAsStateWithLifecycle()
+    val reminderChannels = mainState.settings.newsReminderChannels()
+    var showNewsSettings by rememberSaveable { mutableStateOf(false) }
     val cardState by cardViewModel.state.collectAsStateWithLifecycle()
     val outingState by outingViewModel.state.collectAsStateWithLifecycle()
     val ektaState by ektaViewModel.state.collectAsStateWithLifecycle()
     val campusNetState by campusNetViewModel.state.collectAsStateWithLifecycle()
+    val gymState by gymViewModel.state.collectAsStateWithLifecycle()
     val openIdentityQr = LocalOpenIdentityQr.current
     var showPortalVerify by rememberSaveable { mutableStateOf(false) }
+    var showGymVerify by rememberSaveable { mutableStateOf(false) }
     var xgxtVerifyUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var showEktaLogoutConfirm by rememberSaveable { mutableStateOf(false) }
     val ektaQrLauncher = rememberLauncherForActivityResult(QrScannerContract()) { raw ->
@@ -166,6 +183,9 @@ fun MiscScreen(
     LaunchedEffect(account, currentTerm) {
         miscViewModel.loadExams(account, currentTerm)
     }
+    LaunchedEffect(reminderChannels.isNotEmpty()) {
+        if (reminderChannels.isNotEmpty() && mainState.settings.legalAccepted) miscViewModel.refreshNews()
+    }
 
     val pageStateHolder = rememberSaveableStateHolder()
     var stack by rememberSaveable { mutableStateOf(listOf(MiscPage.HOME.name)) }
@@ -178,6 +198,17 @@ fun MiscScreen(
     LaunchedEffect(foodWheelVisible) {
         if (!foodWheelVisible && MiscPage.FOOD_WHEEL.name in stack) {
             stack = stack.filterNot { it == MiscPage.FOOD_WHEEL.name }.ifEmpty { listOf(MiscPage.HOME.name) }
+        }
+    }
+    val gymVisible = remember(mainState.settings.miscVisibilityOverrides, preferredCampusId) {
+        MiscLayoutPolicy.isVisible(MiscEntryId.GYM_BOOKING, preferredCampusId, mainState.settings.miscVisibilityOverrides)
+    }
+    LaunchedEffect(gymVisible) {
+        if (!gymVisible) {
+            if (MiscPage.GYM_BOOKING.name in stack) {
+                stack = stack.filterNot { it == MiscPage.GYM_BOOKING.name }.ifEmpty { listOf(MiscPage.HOME.name) }
+            }
+            gymViewModel.resetSelectionOnLeave()
         }
     }
     fun go(next: MiscPage) {
@@ -211,6 +242,9 @@ fun MiscScreen(
     val sectionOrder = mainState.settings.miscSectionOrder
     val entryOrder = mainState.settings.miscEntryOrder
     val visibilityOverrides = mainState.settings.miscVisibilityOverrides
+    LaunchedEffect(visibilityOverrides, currentPage) {
+        if (currentPage == MiscPage.JWC_INFO && visibilityOverrides[MiscEntryId.JWC_INFO.id] == false) back()
+    }
     val openCanteenCount = remember(miscState.foodWheelAllShops) {
         LongshanFoodRules.countOpenShops(
             miscState.foodWheelAllShops,
@@ -264,24 +298,43 @@ fun MiscScreen(
                     divider = divider,
                 ) { go(MiscPage.EXAMS) }
 
-                MiscEntryId.EKTA -> MiscSelectableEntryRow(
-                    title = entry.title,
-                    icon = miscEntryIcon(entry),
-                    subtitle = desc("五育学时成绩单、活动报名、扫码签到、诚信申诉与奖励申报"),
-                    value = when {
-                        ektaState.showNoticeRedDot && ektaState.serverUnreadNotices > 0 ->
-                            "${ektaState.serverUnreadNotices} 条新通知"
-                        ektaState.profile != null -> {
-                            val h = "%.2f".format(Locale.US, ektaState.profile!!.hours).trimEnd('0').trimEnd('.')
-                            "$h 学时"
-                        }
-                        ektaState.loggedIn -> "已登录"
-                        else -> null
-                    },
-                    compact = compactMisc,
-                    selected = selected,
-                    divider = divider,
-                ) { go(MiscPage.EKTA) }
+                MiscEntryId.EKTA -> {
+                    val unattended = ektaState.registrationSummary.unattendedCount
+                    MiscSelectableEntryRow(
+                        title = entry.title,
+                        icon = miscEntryIcon(entry),
+                        subtitle = desc("五育学时成绩单、已报名活动、扫码签到、诚信申诉与奖励申报"),
+                        value = when {
+                            ektaState.showNoticeRedDot && ektaState.serverUnreadNotices > 0 ->
+                                "${ektaState.serverUnreadNotices} 条新通知"
+                            unattended > 0 -> "$unattended 场未参加"
+                            ektaState.profile != null -> {
+                                val h = "%.2f".format(Locale.US, ektaState.profile!!.hours).trimEnd('0').trimEnd('.')
+                                "$h 学时"
+                            }
+                            ektaState.loggedIn -> "已登录"
+                            else -> null
+                        },
+                        valueColor = if (unattended > 0 || ektaState.showNoticeRedDot) BrandAccentText else InkGray,
+                        compact = compactMisc,
+                        selected = selected,
+                        divider = divider,
+                    ) { go(MiscPage.EKTA) }
+                }
+
+                MiscEntryId.JWC_INFO -> {
+                    val count = news.feed.unreadCount(reminderChannels)
+                    MiscSelectableEntryRow(
+                        title = entry.title,
+                        icon = miscEntryIcon(entry),
+                        subtitle = desc("新闻动态、教学相关"),
+                        value = if (count > 0) "$count 条待读" else null,
+                        valueColor = BrandAccentText,
+                        compact = compactMisc,
+                        selected = selected,
+                        divider = divider,
+                    ) { go(MiscPage.JWC_INFO) }
+                }
 
                 MiscEntryId.OUTING -> MiscSelectableEntryRow(
                     title = entry.title,
@@ -308,6 +361,31 @@ fun MiscScreen(
                     selected = selected,
                     divider = divider,
                 ) { go(MiscPage.CAMPUS_NET) }
+
+                MiscEntryId.CAMPUS_MAP -> MiscSelectableEntryRow(
+                    title = entry.title,
+                    icon = miscEntryIcon(entry),
+                    subtitle = desc("基础教学楼、一教、二教楼层图与离线路线"),
+                    value = "校本部",
+                    compact = compactMisc,
+                    selected = selected,
+                    divider = divider,
+                ) { go(MiscPage.CAMPUS_MAP) }
+
+                MiscEntryId.GYM_BOOKING -> MiscSelectableEntryRow(
+                    title = entry.title,
+                    icon = miscEntryIcon(entry),
+                    subtitle = desc("查空闲时段，按平面图预约羽毛球与乒乓球场地"),
+                    value = if (gymState.upcomingReservations.isNotEmpty()) {
+                        "待到场 ${gymState.upcomingReservations.size} 场"
+                    } else {
+                        "校本部"
+                    },
+                    valueColor = if (gymState.upcomingReservations.isNotEmpty()) BrandAccentText else InkGray,
+                    compact = compactMisc,
+                    selected = selected,
+                    divider = divider,
+                ) { go(MiscPage.GYM_BOOKING) }
 
                 MiscEntryId.FOOD_WHEEL -> MiscSelectableEntryRow(
                     title = entry.title,
@@ -458,6 +536,41 @@ fun MiscScreen(
         val backAction: (() -> Unit)? = if (showBack) ::back else null
         when (page) {
             MiscPage.HOME -> Unit
+            MiscPage.JWC_INFO -> {
+                LaunchedEffect(Unit) { miscViewModel.refreshNews() }
+                val refresh: () -> Unit = { miscViewModel.refreshNews(force = true) }
+                MiscSubPage(
+                    title = page.title,
+                    onBack = backAction,
+                    trailing = {
+                        IconButton(onClick = { showNewsSettings = true }) {
+                            Icon(
+                                if (reminderChannels.isEmpty()) Icons.Outlined.NotificationsOff else Icons.Outlined.Notifications,
+                                "设置讯息待读提醒", tint = InkDark, modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        IconButton(onClick = refresh, enabled = !news.refreshing) {
+                            Icon(Icons.Outlined.Refresh, "刷新讯息", tint = InkDark, modifier = Modifier.size(22.dp))
+                        }
+                    },
+                ) {
+                    JwcNewsPanel(news, reminderChannels, miscViewModel::markNewsRead, refresh)
+                }
+            }
+            MiscPage.CAMPUS_MAP -> MiscSubPage(page.title, backAction) {
+                CampusMapPanel()
+            }
+            MiscPage.GYM_BOOKING -> {
+                LaunchedEffect(mainState.settings.account) {
+                    gymViewModel.enter(mainState.settings.account)
+                }
+                GymBookingScreen(
+                    state = gymState,
+                    viewModel = gymViewModel,
+                    onBack = backAction,
+                    onOpenGymVerify = { showGymVerify = true },
+                )
+            }
             MiscPage.CUSTOMIZE -> {
                 MiscLayoutEditorPage(
                     customSectionOrder = mainState.settings.miscSectionOrder,
@@ -483,7 +596,7 @@ fun MiscScreen(
                     onBack = backAction,
                     trailing = {
                         IconButton(
-                            onClick = { miscViewModel.queryEmptyClassrooms(currentTerm) },
+                            onClick = { miscViewModel.queryEmptyClassrooms(currentTerm, forceRefresh = true) },
                             enabled = !miscState.roomsLoading,
                         ) {
                             Icon(Icons.Outlined.Refresh, "刷新", tint = InkDark, modifier = Modifier.size(22.dp))
@@ -502,6 +615,8 @@ fun MiscScreen(
                         onTogglePeriod = { miscViewModel.togglePeriod(it, currentTerm) },
                         onSetPeriods = { miscViewModel.setPeriods(it, currentTerm) },
                         onKeywordChange = miscViewModel::setRoomKeyword,
+                        onToggleSortByFreeDuration = miscViewModel::toggleSortRoomsByFreeDuration,
+                        onRetryFreeSpans = { miscViewModel.queryEmptyClassrooms(currentTerm) },
                     )
                 }
             }
@@ -834,6 +949,14 @@ fun MiscScreen(
         }
     }
 
+    if (showNewsSettings) {
+        NewsReminderDialog(
+            settings = mainState.settings,
+            onEnabled = mainViewModel::setNewsRemindersEnabled,
+            onChannel = mainViewModel::setNewsChannelReminder,
+            onDismiss = { showNewsSettings = false },
+        )
+    }
     if (showPortalVerify) {
         StduWebLoginDialog(
             initialEntryUrl = StduAcademicClient.SSO_PORTAL_URL,
@@ -841,6 +964,16 @@ fun MiscScreen(
             onConfirmCookies = { cookies ->
                 mainViewModel.completeWebViewLogin(cookies, mainState.settings.baseUrl, syncAfter = false)
                     .onSuccess { cardViewModel.refreshAll() }
+            },
+        )
+    }
+    if (showGymVerify) {
+        StduWebLoginDialog(
+            initialEntryUrl = "${StduGymClient.DEFAULT_GYM_BASE}/api/cas/login",
+            onDismiss = { showGymVerify = false },
+            onConfirmCookies = { cookies ->
+                mainViewModel.completeWebViewLogin(cookies, mainState.settings.baseUrl, syncAfter = false)
+                    .onSuccess { gymViewModel.refreshAll(forceReauth = true) }
             },
         )
     }

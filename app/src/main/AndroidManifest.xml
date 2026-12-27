@@ -13,6 +13,11 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- 应用内下载安装包后拉起系统安装器（Android 8+ 需用户在系统设置授权允许安装未知应用） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 课表写入系统日历（穿戴设备抬腕看下节课；仅用户主动触发同步时按需申请） -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Android 8–9 保存高清课表图到公共相册所需；Android 10+ 使用 MediaStore 免权限 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <!-- Android 11+ 包可见性：用于「去学习通」、快递取件跳转、洗衣支付宝/官方App跳转及检测天猫校园配套版版本号 -->
     <queries>

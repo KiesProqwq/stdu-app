@@ -16,9 +16,11 @@ import top.kiespro.stdu.data.campusnet.CampusNetStore
 import top.kiespro.stdu.data.card.CampusCardStore
 import top.kiespro.stdu.data.card.StduCardClient
 import top.kiespro.stdu.data.food.LongshanFoodCache
+import top.kiespro.stdu.data.gym.StduGymClient
 import top.kiespro.stdu.data.library.LibraryStatsCache
 import top.kiespro.stdu.data.library.StduLibraryClient
 import top.kiespro.stdu.data.local.SettingsStore
+import top.kiespro.stdu.data.news.JwcRepository
 import top.kiespro.stdu.data.outing.OutingStore
 import top.kiespro.stdu.data.outing.StduOutingClient
 import top.kiespro.stdu.data.update.AppApkDownloader
@@ -29,6 +31,7 @@ import java.time.Duration
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     val settings by lazy { SettingsStore(appContext) }
+    internal val jwcNews by lazy { JwcRepository(appContext) }
     val cache by lazy { ScheduleCache(appContext) }
     val gradesCache by lazy { GradesCache(appContext) }
     val examCache by lazy { ExamCache(appContext.filesDir) }
@@ -45,6 +48,7 @@ class AppContainer(context: Context) {
     val libraryClient by lazy { StduLibraryClient(sharedClientProvider = academicClient::sessionClientFor) }
     val cardClient by lazy { StduCardClient(sharedClientProvider = academicClient::sessionClientFor) }
     val outingClient by lazy { StduOutingClient(sharedClientProvider = academicClient::sessionClientFor) }
+    val gymClient by lazy { StduGymClient(sharedClientProvider = academicClient::sessionClientFor) }
     val longshanFoodApi by lazy { top.kiespro.stdu.data.food.LongshanFoodApi() }
     val ektaApi by lazy { top.kiespro.stdu.data.ekta.EktaApi() }
     val repository by lazy { ScheduleRepository(appContext, settings, cache, changes, academicClient) }

@@ -1,5 +1,7 @@
 package top.kiespro.stdu.ui.misc
 
+import top.kiespro.stdu.ui.campusmap.ClassroomDirections
+
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,9 +24,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.kiespro.stdu.data.academic.EmptyClassroom
+import top.kiespro.stdu.data.academic.RoomFreeSpan
 import top.kiespro.stdu.data.academic.STDU_ROOM_TYPES
 import top.kiespro.stdu.data.academic.TermSpec
 import top.kiespro.stdu.data.model.STDU_CAMPUSES
@@ -33,8 +37,9 @@ import top.kiespro.stdu.ui.theme.*
 
 private val DAY_LABELS = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 private val ROOM_NUM_REGEX = Regex("""\d+""")
+private const val PERIOD_COLUMNS = 5
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EmptyClassroomPanel(
     state: MiscUiState,
@@ -48,6 +53,8 @@ internal fun EmptyClassroomPanel(
     onTogglePeriod: (Int) -> Unit,
     onSetPeriods: (Set<Int>) -> Unit,
     onKeywordChange: (String) -> Unit,
+    onToggleSortByFreeDuration: () -> Unit,
+    onRetryFreeSpans: () -> Unit,
 ) {
     var filterExpanded by remember { mutableStateOf(false) }
     var expandCustomPeriods by remember { mutableStateOf(false) }
@@ -71,10 +78,23 @@ internal fun EmptyClassroomPanel(
             matchBuilding && matchKw
         }
     }
-    val grouped = remember(filteredRooms) {
+    val grouped = remember(filteredRooms, state.roomFreeSpans, state.sortRoomsByFreeDuration) {
+        val comparator = if (state.sortRoomsByFreeDuration && state.roomFreeSpans.isNotEmpty()) {
+            Comparator<EmptyClassroom> { a, b ->
+                val sa = state.roomFreeSpans[a.id]
+                val sb = state.roomFreeSpans[b.id]
+                val countCmp = (sb?.periodCount ?: -1).compareTo(sa?.periodCount ?: -1)
+                if (countCmp != 0) return@Comparator countCmp
+                val exactCmp = (if (sb?.exact == true) 1 else 0).compareTo(if (sa?.exact == true) 1 else 0)
+                if (exactCmp != 0) return@Comparator exactCmp
+                ROOM_NATURAL_COMPARATOR.compare(a, b)
+            }
+        } else {
+            ROOM_NATURAL_COMPARATOR
+        }
         filteredRooms
             .groupBy { it.building }
-            .mapValues { (_, list) -> list.sortedWith(ROOM_NATURAL_COMPARATOR) }
+            .mapValues { (_, list) -> list.sortedWith(comparator) }
     }
 
     val campusInfo = campusById(state.campusId)
@@ -280,16 +300,26 @@ internal fun EmptyClassroomPanel(
                                 )
                             }
                             if (expandCustomPeriods) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    for (p in 1..state.maxPeriod) {
-                                        SoftPill(
-                                            label = "${p}节",
-                                            selected = p in state.selectedPeriods,
-                                            onClick = { onTogglePeriod(p) },
-                                        )
+                                val rows = remember(state.maxPeriod) {
+                                    (1..state.maxPeriod).chunked(PERIOD_COLUMNS)
+                                }
+                                rows.forEach { periods ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        periods.forEach { p ->
+                                            SoftPill(
+                                                label = "${p}节",
+                                                selected = p in state.selectedPeriods,
+                                                onClick = { onTogglePeriod(p) },
+                                                modifier = Modifier.weight(1f),
+                                                horizontalPadding = 2.dp,
+                                            )
+                                        }
+                                        repeat(PERIOD_COLUMNS - periods.size) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
@@ -360,14 +390,60 @@ internal fun EmptyClassroomPanel(
                 )
             }
         } else if (state.rooms.isNotEmpty()) {
-            // 轻盈胶囊搜索栏（带总数显示，无笨重外框）
+            // 轻盈胶囊搜索栏 + 久空优先排序切换
             item {
-                SearchCapsuleBar(
-                    keyword = state.roomKeyword,
-                    onKeywordChange = onKeywordChange,
-                    totalCount = filteredRooms.size,
-                    loading = state.roomsLoading,
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SearchCapsuleBar(
+                        keyword = state.roomKeyword,
+                        onKeywordChange = onKeywordChange,
+                        totalCount = filteredRooms.size,
+                        loading = state.roomsLoading,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DurationSortChip(
+                        active = state.sortRoomsByFreeDuration,
+                        onClick = onToggleSortByFreeDuration,
+                    )
+                }
+            }
+
+            if (state.roomFreeSpansLoading) {
+                item(key = "free-spans-loading") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            strokeWidth = 1.8.dp,
+                            color = BrandGreen,
+                        )
+                        Text("正在计算各教室连续空闲时段…", fontSize = 11.sp, color = InkGray)
+                    }
+                }
+            } else if (state.roomFreeSpansError) {
+                item(key = "free-spans-error") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (IsDark) Color(0xFF28282F) else Color(0xFFF0F1F5))
+                            .clickable(onClick = onRetryFreeSpans)
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("未能获取后续节次占用，暂无法标注连续空闲", fontSize = 11.sp, color = InkMid)
+                        Text("重试", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = BrandAccentText)
+                    }
+                }
             }
 
             // 教学楼快捷筛选条（高对比胶囊，本地即时筛选）
@@ -411,6 +487,8 @@ internal fun EmptyClassroomPanel(
                         BuildingGridCard(
                             building = building,
                             rooms = list,
+                            freeSpans = state.roomFreeSpans,
+                            spansLoading = state.roomFreeSpansLoading,
                             collapsed = collapsed,
                             onToggleCollapse = { collapsedBuildings[building] = !collapsed },
                             onRoomClick = { detailRoom = it },
@@ -431,6 +509,9 @@ internal fun EmptyClassroomPanel(
             RoomDetailSheet(
                 room = room,
                 timeSummary = "第${state.week}周 · $dayLabel · $periodsSummary",
+                span = state.roomFreeSpans[room.id],
+                spansLoading = state.roomFreeSpansLoading,
+                maxPeriod = state.maxPeriod,
             )
         }
     }
@@ -442,10 +523,10 @@ private fun SearchCapsuleBar(
     onKeywordChange: (String) -> Unit,
     totalCount: Int,
     loading: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        Modifier
-            .fillMaxWidth()
+        modifier
             .height(42.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(CardWhite)
@@ -493,6 +574,36 @@ private fun SearchCapsuleBar(
 }
 
 @Composable
+private fun DurationSortChip(active: Boolean, onClick: () -> Unit) {
+    val bg = if (active) BrandGreen else CardWhite
+    val fg = if (active) BrandOnColor else InkMid
+    Row(
+        Modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            Icons.Outlined.Schedule,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            "久空优先",
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun BuildingTabChip(
     label: String,
     count: Int,
@@ -517,17 +628,30 @@ private fun BuildingTabChip(
 }
 
 @Composable
-private fun SoftPill(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SoftPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 11.dp,
+) {
     val bg = if (selected) BrandGreenSoft else if (IsDark) Color(0xFF28282F) else Color(0xFFF2F3F7)
     val fg = if (selected) BrandAccentText else InkMid
     Box(
-        Modifier
+        modifier
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = horizontalPadding, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = fg)
+        Text(
+            label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = fg,
+            maxLines = 1,
+        )
     }
 }
 
@@ -549,6 +673,8 @@ private fun StepButton(symbol: String, onClick: () -> Unit) {
 private fun BuildingGridCard(
     building: String,
     rooms: List<EmptyClassroom>,
+    freeSpans: Map<String, RoomFreeSpan>,
+    spansLoading: Boolean,
     collapsed: Boolean,
     onToggleCollapse: () -> Unit,
     onRoomClick: (EmptyClassroom) -> Unit,
@@ -621,6 +747,8 @@ private fun BuildingGridCard(
                             RoomGridCell(
                                 room = room,
                                 building = building,
+                                span = freeSpans[room.id],
+                                spansLoading = spansLoading,
                                 onClick = { onRoomClick(room) },
                                 modifier = Modifier.weight(1f),
                             )
@@ -639,10 +767,22 @@ private fun BuildingGridCard(
 private fun RoomGridCell(
     room: EmptyClassroom,
     building: String,
+    span: RoomFreeSpan?,
+    spansLoading: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (IsDark) Color(0xFF24242B) else Color(0xFFF6F7FA)
+    val isLongFree = span != null && (span.untilDayEnd || span.periodCount >= 4)
+    val isShortFree = span != null && span.exact && !span.untilDayEnd && span.periodCount <= 1
+    val bg = when {
+        isLongFree -> BrandGreenSoft.copy(alpha = if (IsDark) 0.52f else 0.55f)
+        else -> if (IsDark) Color(0xFF24242B) else Color(0xFFF6F7FA)
+    }
+    val spanColor = when {
+        isLongFree -> BrandAccentText
+        isShortFree -> if (IsDark) Color(0xFFE8B46A) else Color(0xFFB36B00)
+        else -> InkMid
+    }
     val displayName = remember(room.name, building) {
         if (room.name.length > 7 && room.name.startsWith(building)) {
             val trimmed = room.name.removePrefix(building).trimStart('-', ' ')
@@ -658,15 +798,28 @@ private fun RoomGridCell(
             if (typeShort.isNotBlank()) add(typeShort)
         }.joinToString(" · ")
     }
+    val spanSubMeta = remember(span, room.seats, room.roomType) {
+        if (span == null) ""
+        else buildList {
+            add(span.compactCountLabel())
+            when {
+                room.seats > 0 -> add("${room.seats}座")
+                else -> {
+                    val typeShort = room.roomType.removeSuffix("教室").trim()
+                    if (typeShort.isNotBlank()) add(typeShort)
+                }
+            }
+        }.joinToString(" · ")
+    }
 
     Column(
         modifier
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
             displayName,
@@ -676,18 +829,62 @@ private fun RoomGridCell(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            metaText.ifBlank { "空闲" },
-            fontSize = 11.sp,
-            color = InkGray,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        when {
+            span != null -> {
+                Text(
+                    span.compactUntilLabel(),
+                    fontSize = 11.sp,
+                    fontWeight = if (isLongFree) FontWeight.SemiBold else FontWeight.Medium,
+                    color = spanColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    spanSubMeta,
+                    fontSize = 10.5.sp,
+                    color = InkGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            spansLoading -> {
+                Text(
+                    "计算空闲…",
+                    fontSize = 11.sp,
+                    color = InkGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    metaText.ifBlank { "空闲" },
+                    fontSize = 10.5.sp,
+                    color = InkGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            else -> {
+                Text(
+                    metaText.ifBlank { "空闲" },
+                    fontSize = 11.sp,
+                    color = InkGray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RoomDetailSheet(room: EmptyClassroom, timeSummary: String) {
+private fun RoomDetailSheet(
+    room: EmptyClassroom,
+    timeSummary: String,
+    span: RoomFreeSpan?,
+    spansLoading: Boolean,
+    maxPeriod: Int,
+) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -696,10 +893,80 @@ private fun RoomDetailSheet(room: EmptyClassroom, timeSummary: String) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(room.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = InkDark)
-        Text("当前空闲：$timeSummary", fontSize = 13.sp, color = BrandAccentText, fontWeight = FontWeight.Medium)
+        if (span != null) {
+            val effectiveMax = maxOf(maxPeriod, span.endPeriod)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(BrandGreenSoft)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    span.fullSummaryLabel(),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrandAccentText,
+                )
+                Text(
+                    span.detailSubtitle(),
+                    fontSize = 12.sp,
+                    color = InkMid,
+                )
+                Spacer(Modifier.height(2.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (p in span.startPeriod..effectiveMax) {
+                        val inContinuous = p in span.startPeriod..span.endPeriod
+                        val isLaterFree = !inContinuous && p in span.freePeriodsInRest
+                        val isUnknown = p in span.unknownPeriodsInRest
+                        val pillBg = when {
+                            inContinuous -> BrandGreen
+                            isLaterFree -> CardWhite
+                            else -> if (IsDark) Color(0xFF282830) else Color(0xFFE7E8EE)
+                        }
+                        val pillFg = when {
+                            inContinuous -> BrandOnColor
+                            isLaterFree -> BrandAccentText
+                            else -> InkGray
+                        }
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(pillBg)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                if (isUnknown) "${p}?" else "${p}节",
+                                fontSize = 11.sp,
+                                fontWeight = if (inContinuous || isLaterFree) FontWeight.SemiBold else FontWeight.Normal,
+                                color = pillFg,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    "深色为当前连续空闲，亮色为后续仍空，灰色为有课",
+                    fontSize = 11.sp,
+                    color = InkGray,
+                )
+            }
+        } else {
+            Text(
+                if (spansLoading) "当前空闲：$timeSummary · 正在计算连续空闲…" else "当前空闲：$timeSummary",
+                fontSize = 13.sp,
+                color = BrandAccentText,
+                fontWeight = FontWeight.Medium,
+            )
+        }
         HorizontalDivider(thickness = 0.5.dp, color = Hairline)
+        RoomDetailRow("查询时段", timeSummary)
         RoomDetailRow("所属校区", room.campus)
         RoomDetailRow("教学楼", room.building)
+        ClassroomDirections(room.name, room.campus, room.building)
         if (room.floor.isNotBlank()) RoomDetailRow("楼层", "${room.floor} 楼")
         if (room.roomType.isNotBlank()) RoomDetailRow("教室类型", room.roomType)
         if (room.seats > 0) RoomDetailRow("座位数", "${room.seats} 座")

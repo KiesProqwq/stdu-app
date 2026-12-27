@@ -64,11 +64,15 @@ fun CourseMonogram(
     size: androidx.compose.ui.unit.Dp = 56.dp,
     corner: androidx.compose.ui.unit.Dp = 16.dp,
     fontSize: androidx.compose.ui.unit.TextUnit = 22.sp,
+    paletteOverride: CoursePalette? = null,
+    iconKeyOverride: String? = null,
+    useOverrideIconKey: Boolean = false,
 ) {
-    val palette = remember(name) { paletteFor(name) }
-    // 先尝试「这门课是什么学科」的矢量图标（高数=计算器、英语=翻译、体育=哑铃……），
-    // 学科库覆盖不到的冷门课（比如某一门校本选修）再退回首字，保证任何课名都有图标可画
-    val icon = remember(name) { CourseIcons.iconFor(name) }
+    val visuals = LocalCourseVisuals.current
+    val palette = paletteOverride ?: visuals.paletteFor(name)
+    val effectiveIconKey = if (useOverrideIconKey) iconKeyOverride else visuals.iconKeyFor(name)
+    // 优先使用用户手动指定的图标/首字，未指定时按学科关键词自动匹配，匹配不到降级首字
+    val icon = remember(name, effectiveIconKey) { CourseIcons.resolveIcon(name, effectiveIconKey) }
     Box(
         modifier
             .size(size)
@@ -239,7 +243,7 @@ internal fun NoteRow(
                 NoteKindChip(note.kind)
                 if (!courseBadge.isNullOrBlank()) {
                     Spacer(Modifier.width(6.dp))
-                    val pal = remember(courseBadge) { paletteFor(courseBadge) }
+                    val pal = LocalCourseVisuals.current.paletteFor(courseBadge)
                     Text(
                         courseBadge,
                         fontSize = 10.5.sp,

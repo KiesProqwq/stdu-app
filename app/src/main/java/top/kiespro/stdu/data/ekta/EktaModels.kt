@@ -224,7 +224,53 @@ data class EktaMyActivity(
     val eligibleForSignReminder: Boolean
         get() = applyStatus == 2 && cancelStatus != 2 && status in 5..7
 
+    /** 已通过报名、未取消且活动尚未结束（待开始或进行中） */
+    val isUnattended: Boolean
+        get() = eligibleForSignReminder
+
+    val isOngoing: Boolean
+        get() = isUnattended && status == 7
+
+    val isUpcoming: Boolean
+        get() = isUnattended && status in 5..6
+
+    /** 报名待审核且尚未结束 */
+    val isPendingApproval: Boolean
+        get() = applyStatus == 1 && cancelStatus != 2 && status in 5..7
+
     fun needsSignReminder(nowMs: Long): Boolean = eligibleForSignReminder && endTime > nowMs
+}
+
+/** 已报名活动概览计数，用于顶部角标、杂项入口和「已报名」页概览卡 */
+data class EktaRegistrationSummary(
+    val unattendedCount: Int = 0,
+    val ongoingCount: Int = 0,
+    val upcomingCount: Int = 0,
+    val pendingCount: Int = 0,
+) {
+    companion object {
+        fun from(activities: List<EktaMyActivity>): EktaRegistrationSummary {
+            var unattended = 0
+            var ongoing = 0
+            var upcoming = 0
+            var pending = 0
+            activities.forEach { act ->
+                when {
+                    act.isUnattended -> {
+                        unattended++
+                        if (act.isOngoing) ongoing++ else if (act.isUpcoming) upcoming++
+                    }
+                    act.isPendingApproval -> pending++
+                }
+            }
+            return EktaRegistrationSummary(
+                unattendedCount = unattended,
+                ongoingCount = ongoing,
+                upcomingCount = upcoming,
+                pendingCount = pending,
+            )
+        }
+    }
 }
 
 data class EktaAttachment(

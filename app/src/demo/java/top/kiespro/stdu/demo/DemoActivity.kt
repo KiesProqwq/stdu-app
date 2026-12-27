@@ -98,8 +98,10 @@ class DemoActivity : ComponentActivity() {
                 gradesLoaded = true,
                 gradesFetchedAt = now,
                 grades = DemoFixtures.grades,
+                selectedPeriods = setOf(3, 4),
                 roomsQueried = true,
                 rooms = DemoFixtures.emptyClassrooms,
+                roomFreeSpans = DemoFixtures.emptyClassroomFreeSpans,
             ))
             main.setTab(
                 when (screen) {

@@ -4,11 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import top.kiespro.stdu.TimetableApp
 import top.kiespro.stdu.data.academic.*
@@ -18,6 +22,7 @@ import top.kiespro.stdu.data.food.FoodWheelScope
 import top.kiespro.stdu.data.library.*
 import top.kiespro.stdu.data.local.Crypto
 import top.kiespro.stdu.data.model.*
+import top.kiespro.stdu.data.news.JwcState
 import top.kiespro.stdu.data.network.PortalHumanVerifyException
 import java.io.IOException
 import java.time.LocalTime
@@ -53,6 +58,11 @@ data class MiscUiState(
     val roomsQueried: Boolean = false,
     val roomsError: String? = null,
     val rooms: List<EmptyClassroom> = emptyList(),
+    val roomFreeSpans: Map<String, RoomFreeSpan> = emptyMap(),
+    val roomFreeSpansLoading: Boolean = false,
+    val roomFreeSpansError: Boolean = false,
+    val sortRoomsByFreeDuration: Boolean = false,
+    val roomPeriodTimes: List<PeriodTime> = longshanPeriodTimes(),
     val roomKeyword: String = "",
 
     // 图书系统：门户借阅统计（带本地缓存）
@@ -114,6 +124,16 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(MiscUiState())
     val state: StateFlow<MiscUiState> = _state.asStateFlow()
 
+    val news = container.jwcNews.state.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JwcState())
+
+    fun refreshNews(force: Boolean = false) = viewModelScope.launch(Dispatchers.IO) {
+        container.jwcNews.refresh(force)
+    }
+
+    fun markNewsRead(urls: List<String>) = viewModelScope.launch(Dispatchers.IO) {
+        container.jwcNews.markRead(urls)
+    }
+
     private var initializedAccount: String? = null
     private var syncedPreferredCampusId: String? = null
     private var roomsQueryJob: Job? = null
@@ -121,6 +141,82 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
     private var libraryHoldingsJob: Job? = null
     private var foodWheelJob: Job? = null
     private val examScope = viewModelScope + SupervisorJob(viewModelScope.coroutineContext.job)
+
+    private data class RoomDayCacheKey(
+        val account: String,
+        val campusId: String,
+        val xnm: Int,
+        val term: Int,
+        val week: Int,
+        val dayOfWeek: Int,
+        val roomTypeId: String,
+    )
+
+    private class RoomDayCacheEntry(
+        val periods: MutableMap<Int, Set<String>> = LinkedHashMap(),
+        var updatedAt: Long = System.currentTimeMillis(),
+    )
+
+    private val roomDayCacheLock = Any()
+    private val roomDayFreeCache = LinkedHashMap<RoomDayCacheKey, RoomDayCacheEntry>(16, 0.75f, true)
+
+    private fun clearRoomDayCache(key: RoomDayCacheKey? = null) {
+        synchronized(roomDayCacheLock) {
+            if (key == null) {
+                roomDayFreeCache.clear()
+            } else {
+                roomDayFreeCache.remove(key)
+                if (key.roomTypeId.isNotBlank()) {
+                    roomDayFreeCache.remove(key.copy(roomTypeId = ""))
+                }
+            }
+        }
+    }
+
+    private fun getCachedPeriodFreeIds(
+        key: RoomDayCacheKey,
+        periods: Collection<Int>,
+        now: Long = System.currentTimeMillis(),
+    ): Map<Int, Set<String>> = synchronized(roomDayCacheLock) {
+        fun freshEntry(k: RoomDayCacheKey): RoomDayCacheEntry? {
+            val e = roomDayFreeCache[k] ?: return null
+            if (now - e.updatedAt >= ROOM_PERIOD_CACHE_TTL_MS) {
+                roomDayFreeCache.remove(k)
+                return null
+            }
+            return e
+        }
+        val direct = freshEntry(key)
+        val allTypes = if (key.roomTypeId.isNotBlank()) freshEntry(key.copy(roomTypeId = "")) else null
+        val out = LinkedHashMap<Int, Set<String>>()
+        for (p in periods) {
+            val ids = direct?.periods?.get(p) ?: allTypes?.periods?.get(p)
+            if (ids != null) out[p] = ids
+        }
+        out
+    }
+
+    private fun putCachedPeriodFreeIds(
+        key: RoomDayCacheKey,
+        period: Int,
+        ids: Set<String>,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        synchronized(roomDayCacheLock) {
+            val existing = roomDayFreeCache[key]
+            val entry = if (existing != null && now - existing.updatedAt < ROOM_PERIOD_CACHE_TTL_MS) {
+                existing
+            } else {
+                RoomDayCacheEntry(updatedAt = now).also { roomDayFreeCache[key] = it }
+            }
+            entry.periods[period] = ids
+            entry.updatedAt = now
+            while (roomDayFreeCache.size > ROOM_DAY_CACHE_MAX_KEYS) {
+                val eldest = roomDayFreeCache.keys.firstOrNull() ?: break
+                roomDayFreeCache.remove(eldest)
+            }
+        }
+    }
 
     init {
         // 退出登录时杂项页可能不在屏幕上，但 ViewModel 仍由 Activity 持有。
@@ -148,10 +244,12 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
             if (accountChanged) {
                 initializedAccount = s.account
                 syncedPreferredCampusId = preferredCampusId
+                clearRoomDayCache()
                 val cachedGrades = withContext(Dispatchers.IO) { container.gradesCache.load(s.account) }
                 val cachedLibrary = withContext(Dispatchers.IO) { container.libraryStatsCache.load(s.account) }
                 val cachedFood = withContext(Dispatchers.IO) { container.longshanFoodCache.load() }
                 val maxP = defaultMaxPeriodForCampus(preferredCampusId)
+                val periodTimes = resolveEmptyRoomPeriodTimes(preferredCampusId, s.periodProfiles(), maxP)
                 val defaultLibraryScope = campusScopeFromCampusId(preferredCampusId)
                 _state.update {
                     it.copy(
@@ -166,6 +264,10 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                         selectedPeriods = it.selectedPeriods.filterTo(linkedSetOf()) { p -> p <= maxP }.ifEmpty { defaultCurrentPeriods() },
                         week = currentWeek.coerceIn(1, s.termWeeks.coerceAtLeast(1)),
                         rooms = emptyList(),
+                        roomFreeSpans = emptyMap(),
+                        roomFreeSpansLoading = false,
+                        roomFreeSpansError = false,
+                        roomPeriodTimes = periodTimes,
                         roomsQueried = false,
                         roomsError = null,
                         libraryStats = cachedLibrary?.stats,
@@ -330,6 +432,7 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyCampusSwitch(campusId: String, currentTerm: TermSpec, autoQuery: Boolean) {
         val maxP = defaultMaxPeriodForCampus(campusId)
+        val fallbackTimes = if (campusId == CAMPUS_LONGSHAN) longshanPeriodTimes() else benbuPeriodTimes()
         _state.update {
             val trimmedPeriods = it.selectedPeriods.filterTo(linkedSetOf()) { p -> p <= maxP }.ifEmpty { setOf(1, 2) }
             it.copy(
@@ -339,6 +442,10 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 selectedBuildingName = "",
                 selectedPeriods = trimmedPeriods,
                 rooms = emptyList(),
+                roomFreeSpans = emptyMap(),
+                roomFreeSpansLoading = false,
+                roomFreeSpansError = false,
+                roomPeriodTimes = fallbackTimes,
                 roomsQueried = false,
                 roomsError = null,
             )
@@ -367,14 +474,19 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }.getOrNull() ?: return@launch
 
+            var maxPeriodChanged = false
             _state.update { cur ->
                 if (cur.campusId != campusId) cur
-                else cur.copy(
-                    buildings = meta.buildings,
-                    maxPeriod = meta.maxPeriod,
-                    selectedPeriods = cur.selectedPeriods.filterTo(linkedSetOf()) { p -> p <= meta.maxPeriod }.ifEmpty { setOf(1, 2) },
-                )
+                else {
+                    maxPeriodChanged = cur.maxPeriod != meta.maxPeriod && cur.roomsQueried
+                    cur.copy(
+                        buildings = meta.buildings,
+                        maxPeriod = meta.maxPeriod,
+                        selectedPeriods = cur.selectedPeriods.filterTo(linkedSetOf()) { p -> p <= meta.maxPeriod }.ifEmpty { setOf(1, 2) },
+                    )
+                }
             }
+            if (maxPeriodChanged) queryEmptyClassrooms(currentTerm)
         }
     }
 
@@ -437,21 +549,27 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(roomKeyword = keyword) }
     }
 
-    fun queryEmptyClassrooms(currentTerm: TermSpec) {
+    fun toggleSortRoomsByFreeDuration() {
+        _state.update { it.copy(sortRoomsByFreeDuration = !it.sortRoomsByFreeDuration) }
+    }
+
+    fun queryEmptyClassrooms(currentTerm: TermSpec, forceRefresh: Boolean = false) {
         roomsQueryJob?.cancel()
         roomsQueryJob = viewModelScope.launch {
             val s = container.settings.first()
             if (s.account.isBlank()) {
-                _state.update { it.copy(roomsLoading = false, roomsError = "请先登录教务账号") }
+                _state.update { it.copy(roomsLoading = false, roomFreeSpansLoading = false, roomsError = "请先登录教务账号") }
                 return@launch
             }
             val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull().orEmpty()
             val hasSession = hydrateSessionCookies(s.account, s.stduCookiesEnc)
             if (password.isBlank() && !hasSession) {
-                _state.update { it.copy(roomsLoading = false, roomsError = "登录凭据已失效，请重新登录后使用") }
+                _state.update { it.copy(roomsLoading = false, roomFreeSpansLoading = false, roomsError = "登录凭据已失效，请重新登录后使用") }
                 return@launch
             }
             val snap = _state.value
+            val maxP = maxOf(snap.maxPeriod, snap.selectedPeriods.maxOrNull() ?: 1)
+            val periodTimes = resolveEmptyRoomPeriodTimes(snap.campusId, s.periodProfiles(), maxP)
             // 始终拉取整个校区的空闲教室，教学楼在本地即时筛选
             val query = EmptyClassroomQuery(
                 campusId = snap.campusId,
@@ -463,7 +581,25 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 buildingId = "",
                 roomTypeId = snap.roomTypeId,
             )
-            _state.update { it.copy(roomsLoading = true, roomsError = null) }
+            val cacheKey = RoomDayCacheKey(
+                account = s.account,
+                campusId = query.campusId,
+                xnm = query.xnm,
+                term = query.term,
+                week = query.week,
+                dayOfWeek = query.dayOfWeek,
+                roomTypeId = query.roomTypeId,
+            )
+            if (forceRefresh) clearRoomDayCache(cacheKey)
+            _state.update {
+                it.copy(
+                    roomsLoading = true,
+                    roomsError = null,
+                    roomFreeSpansLoading = false,
+                    roomFreeSpansError = false,
+                    roomPeriodTimes = periodTimes,
+                )
+            }
             try {
                 val list = withContext(Dispatchers.IO) {
                     container.academicClient.fetchEmptyClassrooms(
@@ -473,6 +609,26 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                         baseUrl = s.baseUrl,
                     )
                 }
+                if (query.periods.size == 1) {
+                    putCachedPeriodFreeIds(cacheKey, query.periods.first(), list.mapTo(HashSet()) { it.id })
+                }
+
+                val probePeriods = periodsToProbeForContinuity(query.periods, maxP)
+                val cachedProbes = getCachedPeriodFreeIds(cacheKey, probePeriods)
+                val missingPeriods = probePeriods.filter { it !in cachedProbes }
+
+                val immediateSpans = if (list.isNotEmpty() && missingPeriods.isEmpty()) {
+                    computeContinuousFreeSpans(
+                        rooms = list,
+                        selectedPeriods = query.periods,
+                        maxPeriod = maxP,
+                        probedFreeRoomIds = cachedProbes,
+                        periodTimes = periodTimes,
+                    )
+                } else {
+                    emptyMap()
+                }
+
                 _state.update { cur ->
                     val validBuilding = if (cur.selectedBuildingName.isNotBlank() && list.none { it.building == cur.selectedBuildingName }) {
                         ""
@@ -483,7 +639,60 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                         roomsError = null,
                         rooms = list,
                         selectedBuildingName = validBuilding,
+                        roomFreeSpans = immediateSpans,
+                        roomFreeSpansLoading = list.isNotEmpty() && missingPeriods.isNotEmpty(),
+                        roomFreeSpansError = false,
+                        roomPeriodTimes = periodTimes,
                     )
+                }
+
+                if (list.isNotEmpty() && missingPeriods.isNotEmpty()) {
+                    val mergedProbes = LinkedHashMap<Int, Set<String>>(cachedProbes)
+                    val semaphore = Semaphore(ROOM_PROBE_CONCURRENCY)
+                    val probeResults = coroutineScope {
+                        missingPeriods.map { period ->
+                            async(Dispatchers.IO) {
+                                semaphore.withPermit {
+                                    try {
+                                        val ids = container.academicClient.fetchEmptyClassrooms(
+                                            account = s.account,
+                                            password = password,
+                                            query = query.copy(periods = setOf(period)),
+                                            baseUrl = s.baseUrl,
+                                        ).mapTo(HashSet()) { it.id }
+                                        putCachedPeriodFreeIds(cacheKey, period, ids)
+                                        period to ids
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (_: Throwable) {
+                                        period to null
+                                    }
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                    for ((period, ids) in probeResults) {
+                        if (ids != null) mergedProbes[period] = ids
+                    }
+                    val hasAnyProbe = mergedProbes.isNotEmpty()
+                    val spans = if (hasAnyProbe) {
+                        computeContinuousFreeSpans(
+                            rooms = list,
+                            selectedPeriods = query.periods,
+                            maxPeriod = maxP,
+                            probedFreeRoomIds = mergedProbes,
+                            periodTimes = periodTimes,
+                        )
+                    } else {
+                        emptyMap()
+                    }
+                    _state.update { cur ->
+                        cur.copy(
+                            roomFreeSpans = spans,
+                            roomFreeSpansLoading = false,
+                            roomFreeSpansError = !hasAnyProbe,
+                        )
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -491,6 +700,7 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         roomsLoading = false,
+                        roomFreeSpansLoading = false,
                         roomsQueried = true,
                         roomsError = e.message?.takeIf { m -> m.isNotBlank() } ?: "空教室获取失败，请检查校园网连接后重试",
                     )
@@ -882,5 +1092,8 @@ class MiscViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val LIBRARY_PAGE_SIZE = 20
         private const val EXAM_CACHE_TTL_MS = 15 * 60_000L
+        private const val ROOM_PERIOD_CACHE_TTL_MS = 10 * 60_000L
+        private const val ROOM_DAY_CACHE_MAX_KEYS = 12
+        private const val ROOM_PROBE_CONCURRENCY = 3
     }
 }

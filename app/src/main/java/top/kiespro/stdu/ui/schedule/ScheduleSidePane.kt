@@ -1,5 +1,7 @@
 package top.kiespro.stdu.ui.schedule
 
+import top.kiespro.stdu.ui.campusmap.ClassroomDirections
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -435,6 +437,7 @@ internal fun ScheduleSidePane(
     onEditCustomCourse: (CourseBlock) -> Unit,
     onDeleteCustomCourse: (CourseBlock) -> Unit,
     onHideCourse: (CourseBlock) -> Unit,
+    onEditCourseStyle: (CourseBlock) -> Unit,
     onSaveNote: (CourseNote) -> Unit,
     onDeleteNote: (String) -> Unit,
     onToggleNoteDone: (CourseNote) -> Unit,
@@ -527,6 +530,7 @@ internal fun ScheduleSidePane(
                     onEditCustomCourse = onEditCustomCourse,
                     onDeleteCustomCourse = onDeleteCustomCourse,
                     onHideCourse = onHideCourse,
+                    onEditCourseStyle = onEditCourseStyle,
                 )
 
                 ScheduleSideTab.NOTES -> NotesTabContent(
@@ -693,6 +697,7 @@ private fun DetailTabContent(
     onEditCustomCourse: (CourseBlock) -> Unit,
     onDeleteCustomCourse: (CourseBlock) -> Unit,
     onHideCourse: (CourseBlock) -> Unit,
+    onEditCourseStyle: (CourseBlock) -> Unit,
 ) {
     if (selectedCourse == null) {
         CourseOverviewEmptyState(
@@ -862,7 +867,31 @@ private fun DetailTabContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CourseMonogram(selectedCourse.name, size = 48.dp, corner = 14.dp, fontSize = 19.sp)
+                Box(
+                    modifier = Modifier
+                        .liquidPress(pressedScale = 0.94f, haptic = HapticType.TICK) {
+                            onEditCourseStyle(selectedCourse)
+                        },
+                ) {
+                    CourseMonogram(selectedCourse.name, size = 48.dp, corner = 14.dp, fontSize = 19.sp)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .offset(x = 3.dp, y = 3.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(CardWhite)
+                            .border(1.dp, Hairline, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Palette,
+                            contentDescription = "自定义配色与图标",
+                            tint = BrandIcon,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
@@ -917,6 +946,11 @@ private fun DetailTabContent(
                     label = "调停补",
                     onClick = { onStartReschedule(selectedCourse) },
                 )
+                QuickActionPill(
+                    icon = Icons.Outlined.Palette,
+                    label = "配色图标",
+                    onClick = { onEditCourseStyle(selectedCourse) },
+                )
                 if (selectedCourse.isCustom) {
                     QuickActionPill(
                         icon = Icons.Outlined.Edit,
@@ -954,6 +988,7 @@ private fun DetailTabContent(
                     selectedCourse.weeksText.ifBlank { formatWeeksSummary(selectedCourse.weeks) },
                 )
                 DetailInfoRow(Icons.Outlined.LocationOn, "地点", selectedCourse.place.ifBlank { "—" })
+                ClassroomDirections(selectedCourse.place, selectedCourse.campus)
                 DetailInfoRow(Icons.Outlined.Person, "教师", selectedCourse.teacher.ifBlank { "—" })
                 if (selectedCourse.campus.isNotBlank()) {
                     DetailInfoRow(Icons.Outlined.LocationCity, "校区", selectedCourse.campus)

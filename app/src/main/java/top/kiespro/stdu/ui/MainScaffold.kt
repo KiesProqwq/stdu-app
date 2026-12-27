@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +60,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -77,6 +79,7 @@ import top.kiespro.stdu.ui.campusnet.CampusNetViewModel
 import top.kiespro.stdu.ui.card.CampusCardViewModel
 import top.kiespro.stdu.ui.card.IdentityQrDialog
 import top.kiespro.stdu.ui.ekta.EktaViewModel
+import top.kiespro.stdu.ui.gym.GymViewModel
 import top.kiespro.stdu.ui.outing.OutingViewModel
 import top.kiespro.stdu.ui.glass.AppSprings
 import top.kiespro.stdu.ui.glass.DampedDragAnimation
@@ -152,10 +155,21 @@ fun MainScaffold(viewModel: MainViewModel) {
     val waterModel: WaterViewModel = viewModel()
     val laundryModel: LaundryViewModel = viewModel()
     val miscModel: MiscViewModel = viewModel()
+    val reminderChannels = state.settings.newsReminderChannels()
+    val newsEnabled = state.bootstrapped && state.settings.legalAccepted && reminderChannels.isNotEmpty()
+    val newsUnread = if (newsEnabled) {
+        val news by miscModel.news.collectAsStateWithLifecycle()
+        LifecycleStartEffect(miscModel) {
+            miscModel.refreshNews()
+            onStopOrDispose { }
+        }
+        news.feed.unreadCount(reminderChannels)
+    } else 0
     val cardModel: CampusCardViewModel = viewModel()
     val outingModel: OutingViewModel = viewModel()
     val ektaModel: EktaViewModel = viewModel()
     val campusNetModel: CampusNetViewModel = viewModel()
+    val gymModel: GymViewModel = viewModel()
     val xuexitongModel: top.kiespro.stdu.ui.xuexitong.XuexitongViewModel = viewModel()
     val communityModel: top.kiespro.stdu.ui.community.CommunityViewModel = viewModel()
     val campusNetState by campusNetModel.state.collectAsStateWithLifecycle()
@@ -217,6 +231,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                     ) {
                         GlassNavigationRail(
                             selected = state.selectedTab,
+                            newsUnread = newsUnread,
                             onTabSelected = viewModel::setTab,
                             compactHeight = adaptive.isCompactHeight,
                         )
@@ -250,7 +265,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                                 ) {
                                     when (tab) {
                                         1 -> ServiceScreen(waterModel, laundryModel)
-                                        2 -> MiscScreen(viewModel, miscModel, cardModel, outingModel, ektaModel, campusNetModel)
+                                        2 -> MiscScreen(viewModel, miscModel, cardModel, outingModel, ektaModel, campusNetModel, gymModel)
                                         3 -> ProfileScreen(viewModel, waterModel, laundryModel, xuexitongModel, communityModel)
                                         else -> ScheduleScreen(viewModel, xuexitongModel)
                                     }
@@ -287,6 +302,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                         ) {
                             GlassBottomBar(
                                 selected = state.selectedTab,
+                                newsUnread = newsUnread,
                                 onTabSelected = viewModel::setTab,
                                 backdrop = backdrop,
                                 modifier = Modifier
@@ -416,6 +432,7 @@ fun MainScaffold(viewModel: MainViewModel) {
 @Composable
 private fun GlassBottomBar(
     selected: Int,
+    newsUnread: Int,
     onTabSelected: (Int) -> Unit,
     backdrop: Backdrop,
     modifier: Modifier = Modifier,
@@ -543,7 +560,7 @@ private fun GlassBottomBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TabDefs.forEach { (i, icon, label) ->
-                        TabContent(i, icon, label, Modifier.weight(1f))
+                        TabContent(icon, label, if (i == 2) newsUnread else 0, Modifier.weight(1f))
                     }
                 }
 
@@ -607,6 +624,7 @@ private fun GlassBottomBar(
                             i,
                             icon,
                             label,
+                            if (i == 2) newsUnread else 0,
                             onSelected = { idx ->
                                 if (idx != selected) haptics.tick()
                                 onTabSelected(idx)
@@ -684,9 +702,9 @@ private fun GlassBottomBar(
 /** 底栏 tab 内容（隐藏层与可见层共用，保证折射对位） */
 @Composable
 private fun TabContent(
-    index: Int,
     icon: ImageVector,
     label: String,
+    unread: Int,
     modifier: Modifier = Modifier,
 ) {
     val pressScale = LocalTabPressScale.current
@@ -710,11 +728,37 @@ private fun TabContent(
                 modifier = Modifier.size(21.dp),
             )
             Spacer(Modifier.size(4.dp))
+            TabLabel(label, unread, TabInk, FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun TabLabel(
+    label: String,
+    unread: Int,
+    color: Color,
+    weight: FontWeight,
+    compact: Boolean = false,
+) {
+    Box {
+        Text(
+            text = label,
+            fontSize = if (compact) 11.sp else 12.sp,
+            lineHeight = if (compact) 14.sp else 16.sp,
+            color = color,
+            fontWeight = weight,
+            maxLines = 1,
+        )
+        if (unread > 0) {
             Text(
-                label,
-                fontSize = 12.sp,
-                color = TabInk,
-                fontWeight = FontWeight.Medium,
+                text = if (unread > 99) "99+" else unread.toString(),
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = BrandAccentText,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-10).dp)
+                    .clearAndSetSemantics { contentDescription = "$unread 条讯息待读" },
             )
         }
     }
@@ -725,14 +769,15 @@ private fun SelectableTab(
     index: Int,
     icon: ImageVector,
     label: String,
+    unread: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     TabContent(
-        index,
         icon,
         label,
+        unread,
         modifier.clickable(interactionSource = interaction, indication = null) { onSelected(index) },
     )
 }
@@ -744,6 +789,7 @@ private fun SelectableTab(
 @Composable
 private fun GlassNavigationRail(
     selected: Int,
+    newsUnread: Int,
     onTabSelected: (Int) -> Unit,
     compactHeight: Boolean,
     modifier: Modifier = Modifier,
@@ -780,6 +826,7 @@ private fun GlassNavigationRail(
                     RailTabItem(
                         icon = icon,
                         label = label,
+                        unread = if (index == 2) newsUnread else 0,
                         isSelected = index == selected,
                         compactHeight = compactHeight,
                         onClick = { onTabSelected(index) },
@@ -800,6 +847,7 @@ private fun GlassNavigationRail(
 private fun RailTabItem(
     icon: ImageVector,
     label: String,
+    unread: Int,
     isSelected: Boolean,
     compactHeight: Boolean,
     onClick: () -> Unit,
@@ -865,13 +913,6 @@ private fun RailTabItem(
             )
         }
         Spacer(Modifier.height(labelGap))
-        Text(
-            text = label,
-            fontSize = if (compactHeight) 11.sp else 12.sp,
-            lineHeight = if (compactHeight) 14.sp else 16.sp,
-            color = contentColor,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
+        TabLabel(label, unread, contentColor, if (isSelected) FontWeight.SemiBold else FontWeight.Medium, compactHeight)
     }
 }

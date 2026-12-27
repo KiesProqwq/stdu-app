@@ -1,6 +1,14 @@
 package top.kiespro.stdu.data.academic
 
 import kotlinx.serialization.Serializable
+import top.kiespro.stdu.data.model.CAMPUS_BENBU
+import top.kiespro.stdu.data.model.CAMPUS_LONGSHAN
+import top.kiespro.stdu.data.model.PeriodProfile
+import top.kiespro.stdu.data.model.PeriodTime
+import top.kiespro.stdu.data.model.benbuPeriodTimes
+import top.kiespro.stdu.data.model.defaultPeriodProfileIdForCampus
+import top.kiespro.stdu.data.model.defaultPeriodTimes
+import top.kiespro.stdu.data.model.longshanPeriodTimes
 
 /** 单门课程成绩条目（对应正方教务 cjcx_cxDgXscj 接口字段） */
 @Serializable
@@ -158,3 +166,141 @@ fun weekBitmask(week: Int): Long = 1L shl (week.coerceIn(1, 30) - 1)
 /** 正方教务节次位掩码：勾选的节次集合对应 sum(2^(p-1)) */
 fun periodsBitmask(periods: Collection<Int>): Long =
     periods.fold(0L) { acc, p -> if (p in 1..20) acc or (1L shl (p - 1)) else acc }
+
+/**
+ * 单间空教室从当前查询起始节次开始的连续空闲时段信息。
+ *
+ * @property startPeriod 连续空闲起始节次（所选节次的最小节）
+ * @property endPeriod 连续空闲结束节次（含）
+ * @property periodCount 连续空闲节数（endPeriod - startPeriod + 1）
+ * @property endTimeText 结束节次对应的下课时间，如 "17:25"（作息表缺失时为空）
+ * @property nextBusyPeriod 紧随其后的首节有课节次；空至当日最后一节或边界未知时为 null
+ * @property nextBusyStartText 紧随其后有课节次的上课时间，如 "19:00"
+ * @property untilDayEnd 是否一路连续空至当日最后一节（endPeriod == maxPeriod）
+ * @property exact 是否已确认精确边界（false 表示后一节探测失败，仅代表“至少空至 endPeriod”）
+ * @property freePeriodsInRest 从 startPeriod 到 maxPeriod 中已知空闲的节次集合
+ * @property unknownPeriodsInRest 从 startPeriod 到 maxPeriod 中未探测/失败的节次集合
+ */
+data class RoomFreeSpan(
+    val startPeriod: Int,
+    val endPeriod: Int,
+    val periodCount: Int,
+    val endTimeText: String,
+    val nextBusyPeriod: Int? = null,
+    val nextBusyStartText: String = "",
+    val untilDayEnd: Boolean = false,
+    val exact: Boolean = true,
+    val freePeriodsInRest: Set<Int> = emptySet(),
+    val unknownPeriodsInRest: Set<Int> = emptySet(),
+) {
+    /** 网格卡片主标注，如 "空至 17:25" / "至少至 17:25" / "空至第8节" */
+    fun compactUntilLabel(): String = when {
+        endTimeText.isNotBlank() -> if (exact) "空至 $endTimeText" else "至少至 $endTimeText"
+        else -> if (exact) "空至第${endPeriod}节" else "至少至第${endPeriod}节"
+    }
+
+    /** 网格卡片节数文本，如 "共6节" / "≥6节" */
+    fun compactCountLabel(): String = if (exact) "共${periodCount}节" else "≥${periodCount}节"
+
+    /** 详情页主标题，如 "连续空至 17:25（共 6 节）" */
+    fun fullSummaryLabel(): String {
+        val prefix = if (exact) "连续空至" else "至少连续空至"
+        val until = if (endTimeText.isNotBlank()) " $endTimeText" else "第${endPeriod}节"
+        val count = if (exact) "共 $periodCount 节" else "至少 $periodCount 节"
+        return "$prefix$until（$count）"
+    }
+
+    /** 详情页补充说明，如 "第 3-8 节 · 第 9 节 19:00 起有课" */
+    fun detailSubtitle(): String {
+        val range = if (startPeriod == endPeriod) "第 ${startPeriod} 节" else "第 ${startPeriod}-${endPeriod} 节"
+        val suffix = when {
+            !exact -> "后续部分节次未获取"
+            untilDayEnd -> "今日后续无课"
+            nextBusyPeriod != null && nextBusyStartText.isNotBlank() -> "第 ${nextBusyPeriod} 节 ${nextBusyStartText} 起有课"
+            nextBusyPeriod != null -> "第 ${nextBusyPeriod} 节起有课"
+            else -> ""
+        }
+        return if (suffix.isNotBlank()) "$range · $suffix" else range
+    }
+}
+
+/** 计算从所选最小节次到当日末节之间，尚需单独探测空闲教室的节次列表。 */
+fun periodsToProbeForContinuity(selectedPeriods: Set<Int>, maxPeriod: Int): List<Int> {
+    val start = selectedPeriods.minOrNull() ?: return emptyList()
+    if (start > maxPeriod) return emptyList()
+    return (start..maxPeriod).filter { it !in selectedPeriods }
+}
+
+/** 解析指定校区空教室对应的作息时间表：优先使用该校区绑定方案（含用户自定义编辑），避免跨校区查看时节次时间错位。 */
+fun resolveEmptyRoomPeriodTimes(
+    campusId: String,
+    profiles: List<PeriodProfile>,
+    maxPeriod: Int = defaultMaxPeriodForCampus(campusId),
+): List<PeriodTime> {
+    val boundId = defaultPeriodProfileIdForCampus(campusId)
+    val bound = boundId?.let { id -> profiles.firstOrNull { it.id == id } }
+    if (bound != null && bound.periods.size >= maxPeriod) {
+        return bound.periods
+    }
+    return when (campusId) {
+        CAMPUS_LONGSHAN -> longshanPeriodTimes()
+        CAMPUS_BENBU -> benbuPeriodTimes()
+        else -> defaultPeriodTimes()
+    }
+}
+
+/**
+ * 结合当前已确认空闲的 [selectedPeriods] 与各单节探测结果 [probedFreeRoomIds]，
+ * 为 [rooms] 中每间教室计算从所选最小节次开始的连续空闲时段。
+ *
+ * 未出现在 [probedFreeRoomIds] 键集合中的后续节次视为未知（而非误判为有课），
+ * 仅在紧邻下一节明确探测为空/非空时才标记 exact = true。
+ */
+fun computeContinuousFreeSpans(
+    rooms: List<EmptyClassroom>,
+    selectedPeriods: Set<Int>,
+    maxPeriod: Int,
+    probedFreeRoomIds: Map<Int, Set<String>>,
+    periodTimes: List<PeriodTime>,
+): Map<String, RoomFreeSpan> {
+    if (rooms.isEmpty() || selectedPeriods.isEmpty()) return emptyMap()
+    val start = selectedPeriods.minOrNull() ?: return emptyMap()
+    val effectiveMax = maxOf(maxPeriod, selectedPeriods.maxOrNull() ?: start)
+    val timeByPeriod = periodTimes.associateBy { it.period }
+    val out = LinkedHashMap<String, RoomFreeSpan>(rooms.size)
+
+    for (room in rooms) {
+        val freeRest = linkedSetOf<Int>()
+        val unknownRest = linkedSetOf<Int>()
+        for (p in start..effectiveMax) {
+            when {
+                p in selectedPeriods -> freeRest.add(p)
+                p !in probedFreeRoomIds -> unknownRest.add(p)
+                room.id in probedFreeRoomIds.getValue(p) -> freeRest.add(p)
+            }
+        }
+
+        var end = start
+        while (end + 1 <= effectiveMax && (end + 1) in freeRest) {
+            end++
+        }
+        val next = end + 1
+        val untilDayEnd = end >= effectiveMax
+        val exact = untilDayEnd || next !in unknownRest
+        val nextBusy = if (!untilDayEnd && exact) next else null
+
+        out[room.id] = RoomFreeSpan(
+            startPeriod = start,
+            endPeriod = end,
+            periodCount = end - start + 1,
+            endTimeText = timeByPeriod[end]?.endText().orEmpty(),
+            nextBusyPeriod = nextBusy,
+            nextBusyStartText = nextBusy?.let { timeByPeriod[it]?.startText() }.orEmpty(),
+            untilDayEnd = untilDayEnd,
+            exact = exact,
+            freePeriodsInRest = freeRest,
+            unknownPeriodsInRest = unknownRest,
+        )
+    }
+    return out
+}

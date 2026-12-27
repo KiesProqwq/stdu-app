@@ -170,6 +170,7 @@ dependencies {
 
     // 网络与序列化
     implementation(libs.okhttp)
+    implementation(libs.jsoup)
     implementation(libs.kotlinx.serialization.json)
 
     // 高灵敏度扫码（CameraX + ML Kit Bundled Barhopper，离线免 GMS，支持自动变焦与相册识图）
