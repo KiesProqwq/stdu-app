@@ -13,6 +13,7 @@ local.properties
 keystore.properties
 water.properties
 server/api/config.php
+server/map/
 .env
 .env.*
 !*.example
