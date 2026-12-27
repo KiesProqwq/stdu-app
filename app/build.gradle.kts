@@ -79,8 +79,8 @@ android {
         applicationId = "top.kiespro.stdu"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.1.5"
+        versionCode = 12
+        versionName = "1.2.0"
         buildConfigField("String", "WATER_API_GATEWAY", waterConfig("API_GATEWAY"))
         buildConfigField("String", "WATER_API_CID", waterConfig("API_CID"))
     }
