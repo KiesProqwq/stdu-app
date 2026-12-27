@@ -125,6 +125,8 @@ object GlassBarState {
     var scrimBoost by mutableStateOf(0f)
 }
 private val BarHeight = 64.dp
+private val BarBottomGap = 10.dp
+internal val GlassBottomBarInset = BarHeight + BarBottomGap
 private val PillHeight = 56.dp
 private val RailWidth = 76.dp
 private const val TabsCount = 4
@@ -308,7 +310,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                                 modifier = Modifier
                                     .padding(horizontal = 20.dp)
                                     .navigationBarsPadding()
-                                    .padding(bottom = 10.dp),
+                                    .padding(bottom = BarBottomGap),
                             )
                         }
                     }

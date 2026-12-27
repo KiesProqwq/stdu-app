@@ -54,6 +54,7 @@ internal fun NewsReminderControls(
     settings: AppSettings,
     onEnabled: (Boolean) -> Unit,
     onChannel: (JwcChannel, Boolean) -> Unit,
+    channelPadding: PaddingValues = PaddingValues(start = 52.dp, end = 16.dp),
 ) {
     val enabled = settings.newsRemindersEnabled
     val hidden = settings.miscVisibilityOverrides[MiscEntryId.JWC_INFO.id] == false
@@ -62,7 +63,7 @@ internal fun NewsReminderControls(
         icon = if (enabled) Icons.Outlined.Notifications else Icons.Outlined.NotificationsOff,
         subtitle = when {
             hidden -> "讯息入口已隐藏，恢复显示后提醒生效"
-            enabled -> "在杂项显示所选栏目的待读条数，同一篇只计一次"
+            enabled -> "按所选栏目统计，同一篇只计一次"
             else -> "关闭后仍可阅读，保留已读记录"
         },
         checked = enabled,
@@ -70,7 +71,7 @@ internal fun NewsReminderControls(
     )
     if (enabled) {
         FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(channelPadding).padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             JwcChannel.entries.forEach { channel ->
@@ -79,9 +80,10 @@ internal fun NewsReminderControls(
                     selected = selected,
                     onClick = { onChannel(channel, !selected) },
                     label = { Text(channel.title, fontSize = 12.sp) },
-                    leadingIcon = if (selected) {
-                        { Icon(Icons.Outlined.Check, null, Modifier.size(15.dp)) }
-                    } else null,
+                    leadingIcon = {
+                        if (selected) Icon(Icons.Outlined.Check, null, Modifier.size(15.dp))
+                        else Spacer(Modifier.size(15.dp))
+                    },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = BrandGreenSoft,
                         selectedLabelColor = BrandAccentText,
@@ -105,7 +107,7 @@ internal fun NewsReminderDialog(
         containerColor = SheetColor,
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                NewsReminderControls(settings, onEnabled, onChannel)
+                NewsReminderControls(settings, onEnabled, onChannel, channelPadding = PaddingValues(horizontal = 14.dp))
             }
         },
         confirmButton = {

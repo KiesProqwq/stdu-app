@@ -47,6 +47,7 @@ import top.kiespro.stdu.data.model.MiscEntryId
 import top.kiespro.stdu.data.model.MiscLayoutPolicy
 import top.kiespro.stdu.data.model.campusById
 import top.kiespro.stdu.data.update.ChangelogParser
+import top.kiespro.stdu.ui.GlassBottomBarInset
 import top.kiespro.stdu.ui.LocalOpenThemePicker
 import top.kiespro.stdu.ui.MainViewModel
 import top.kiespro.stdu.ui.adaptive.AdaptiveCenteredContainer
@@ -242,7 +243,7 @@ fun ProfileScreen(
                 ProfileMasterItem(
                     title = "所在校区",
                     icon = Icons.Outlined.LocationOn,
-                    subtitle = "切换时同步匹配作息方案，兼作默认校区",
+                    subtitle = "设为默认校区并匹配作息",
                     value = currentCampus.shortName,
                     selected = false,
                     divider = true,
@@ -584,7 +585,7 @@ fun ProfileScreen(
                                 SettingsItem(
                                     title = "外观与主题",
                                     icon = Icons.Outlined.Palette,
-                                    subtitle = "深浅模式 · 自定义主题调色板 · 动态取色",
+                                    subtitle = "配色与动态取色",
                                     value = ThemePreference.summaryLabel(s.themeMode, s.themeColorArgb, s.useDynamicColor),
                                     divider = true,
                                 ) { openThemePicker() }
@@ -614,7 +615,7 @@ fun ProfileScreen(
                                 SettingsSwitchItem(
                                     title = "精简紧凑布局",
                                     icon = Icons.Outlined.DensitySmall,
-                                    subtitle = "隐藏各项描述文字，收紧行高与分组间距",
+                                    subtitle = "隐藏说明，缩小行距和组间距",
                                     checked = s.compactMiscLayout,
                                     onChange = viewModel::setCompactMiscLayout,
                                     divider = true,
@@ -633,7 +634,7 @@ fun ProfileScreen(
                                 SettingsItem(
                                     title = "入口排序与隐藏",
                                     icon = Icons.Outlined.SwapVert,
-                                    subtitle = "拖拽调整大分类与子入口顺序，按需显示或隐藏",
+                                    subtitle = "拖动分类和入口排序",
                                     value = "${if (miscCustomized) "已自定义" else "默认"} · $miscVisibleCount/$miscEligibleCount",
                                 ) { go(ProfilePage.MISC_LAYOUT) }
                             }
@@ -892,26 +893,22 @@ private fun ProfileScrollPage(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val adaptive = LocalAdaptiveLayout.current
-    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val haptics = rememberAppHaptics()
     Column(
         Modifier
             .fillMaxSize()
             .background(appBackground())
             .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
             .padding(
                 top = if (adaptive.isCompactHeight) 4.dp else 8.dp,
-                bottom = adaptive.bottomBarInset + navBarBottom,
+                bottom = if (adaptive.useNavigationRail) 0.dp else GlassBottomBarInset,
             ),
     ) {
         val body: @Composable () -> Unit = {
-            Column(
-                Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
+            Column(Modifier.fillMaxSize()) {
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -935,7 +932,16 @@ private fun ProfileScrollPage(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                content()
+                // 标题和悬浮导航栏都在滚动区域之外，避免滚动时裁掉标题或遮住正文。
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    content = content,
+                )
             }
         }
         if (maxWidth != null) {

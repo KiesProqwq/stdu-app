@@ -25,6 +25,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -206,15 +207,18 @@ internal fun AboutPage(
         SettingsItem(
             title = "更新日志",
             icon = Icons.Outlined.History,
-            subtitle = "查看每次版本具体更新内容",
+            subtitle = "查看历次更新内容",
             value = "v${BuildConfig.VERSION_NAME}",
             divider = true,
             onClick = openChangelog,
         )
         SettingsItem("开源许可", Icons.Outlined.Description, onClick = openLicenses)
     }
-    SettingsHint("铁大通由 KiesPro 独立开发，非学校官方应用。联系邮箱 1511936608@qq.com")
-    SettingsHint("校园地图的整体设计与实现借鉴了 andylumax33-glitch 的项目，特此感谢！")
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SettingsHint("铁大通由 KiesPro 独立开发，非学校官方应用。")
+        SettingsHint("联系邮箱 1511936608@qq.com")
+    }
+    SettingsHint("校园地图的设计与实现参考了 andylumax33-glitch 的项目，感谢作者分享！")
     LegalLinks()
 }
 
@@ -287,14 +291,13 @@ internal fun UpdateLogPromptBanner(
             Text(
                 text = summary,
                 color = InkMid,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
+                style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp),
             )
             Text(
-                text = "查看每次更新具体内容 ›",
+                text = "查看完整更新日志 ›",
                 color = BrandAccentText,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,

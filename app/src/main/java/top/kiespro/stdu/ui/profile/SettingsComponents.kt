@@ -27,9 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -231,14 +234,24 @@ internal fun SettingsRowText(
     modifier: Modifier = Modifier,
     titleWeight: FontWeight = FontWeight.Medium,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        val heading: @Composable () -> Unit = {
-            Text(title, fontSize = 15.sp, fontWeight = titleWeight, color = titleColor)
-        }
-        if (value.isNullOrBlank()) {
-            heading()
-        } else {
-            AdaptivePair(leading = heading) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Text(
+                title,
+                style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
+                fontSize = 15.sp,
+                fontWeight = titleWeight,
+                color = titleColor,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
+                    color = subtitleColor,
+                )
+            }
+            if (!value.isNullOrBlank()) {
                 Text(
                     value,
                     style = MaterialTheme.typography.bodySmall,
@@ -247,9 +260,33 @@ internal fun SettingsRowText(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        if (!subtitle.isNullOrBlank()) {
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = subtitleColor)
+        },
+    ) { children, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val heading = children.first().measure(loose)
+        val detail = if (subtitle.isNullOrBlank()) null else children[1].measure(loose)
+        val status = if (value.isNullOrBlank()) null else children.last().measure(loose)
+        val gap = 3.dp.roundToPx()
+        val statusSpace = if (status == null) 0 else status.width + 12.dp.roundToPx()
+        val width = constraints.constrainWidth(maxOf(heading.width, detail?.width ?: 0) + statusSpace)
+
+        // 短说明旁的数值与箭头居中。长说明独占整行，只有标题也放不下时才另起一行显示数值。
+        val stacked = status != null && heading.width + statusSpace > width
+        val headerHeight = if (stacked) heading.height else maxOf(heading.height, status?.height ?: 0)
+        val labelsHeight = headerHeight + if (detail == null) 0 else gap + detail.height
+        val height = labelsHeight + if (status != null && stacked) gap + status.height else 0
+        layout(width, height) {
+            heading.placeRelative(0, (headerHeight - heading.height) / 2)
+            detail?.placeRelative(0, headerHeight + gap)
+            if (status != null) {
+                if (stacked) {
+                    status.placeRelative(0, labelsHeight + gap)
+                } else {
+                    val besideDetail = detail != null && detail.width + statusSpace <= width
+                    val availableHeight = if (besideDetail) labelsHeight else headerHeight
+                    status.placeRelative(width - status.width, (availableHeight - status.height) / 2)
+                }
+            }
         }
     }
 }
@@ -272,8 +309,13 @@ internal fun SettingsValue(label: String, value: String, valueColor: Color = Ink
 
 @Composable
 fun SettingsHint(text: String, error: Boolean = false) {
-    Text(text, color = if (error) MaterialTheme.colorScheme.error else InkGray, fontSize = 12.sp, lineHeight = 18.sp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
+    Text(
+        text,
+        color = if (error) MaterialTheme.colorScheme.error else InkGray,
+        style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
+        lineHeight = 18.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+    )
 }
 
 @Composable
@@ -301,7 +343,7 @@ internal fun GreetingSettingsSection(
             subtitle = if (showGreetingName) {
                 "首页显示「午安，$resolvedName」"
             } else {
-                "仅显示「午安」等时间问候，不显示名字"
+                "仅显示问候语，不显示称呼"
             },
             checked = showGreetingName,
             onChange = onToggleShow,
@@ -311,7 +353,7 @@ internal fun GreetingSettingsSection(
         SettingsItem(
             title = "自定义称呼",
             icon = Icons.Outlined.Edit,
-            subtitle = if (greetingName.isNotBlank()) "留空可恢复默认称呼" else "开启显示称呼时默认使用教务姓名",
+            subtitle = if (greetingName.isNotBlank()) "留空可恢复默认称呼" else "默认使用教务姓名",
             value = greetingName.ifBlank { "默认" },
             valueColor = valueColor,
             onClick = onEditName,
