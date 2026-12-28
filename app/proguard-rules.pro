@@ -18,3 +18,10 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# AGP 9+ 开启 R8 strictFullModeForKeepRules 后，firebase-components:16.1.0 自带的
+# `-keep class * implements ComponentRegistrar` 不再隐式保留无参构造，
+# 导致 ML Kit BarcodeRegistrar 注册失败，Release 包调用扫码/相册识图必抛 NPE。
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}

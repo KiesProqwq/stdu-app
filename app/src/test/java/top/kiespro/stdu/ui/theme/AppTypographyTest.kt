@@ -1,6 +1,8 @@
 package top.kiespro.stdu.ui.theme
 
+import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.lerp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -8,12 +10,32 @@ import org.junit.Test
 
 class AppTypographyTest {
     @Test
-    fun inheritedLineHeightScalesWithCaptionSize() {
-        for (size in listOf(11, 12, 13, 14, 16)) {
-            val style = AppTypography.bodyLarge.merge(TextStyle(fontSize = size.sp))
-            assertTrue(style.lineHeight.isEm)
-            assertTrue(style.lineHeight.value in 1.3f..1.5f)
-            assertEquals(0.sp, style.letterSpacing)
+    fun bodyLargeUsesSpLineHeightAndInterpolatesSafely() {
+        val defaultTypography = Typography()
+        val bodyLarge = AppTypography.bodyLarge
+        assertTrue(bodyLarge.lineHeight.isSp)
+        assertEquals(23.sp, bodyLarge.lineHeight)
+        assertEquals(0.sp, bodyLarge.letterSpacing)
+
+        val candidates = listOf(
+            AppTypography.titleLarge,
+            AppTypography.titleMedium,
+            AppTypography.titleSmall,
+            AppTypography.bodyMedium,
+            AppTypography.bodySmall,
+            AppTypography.labelMedium,
+            AppTypography.labelSmall,
+            defaultTypography.bodyLarge,
+            defaultTypography.bodyMedium,
+            defaultTypography.bodySmall,
+            defaultTypography.labelLarge,
+            defaultTypography.labelMedium,
+            defaultTypography.labelSmall,
+            defaultTypography.titleMedium,
+        )
+        for (other in candidates) {
+            val mid = lerp(bodyLarge, other, 0.5f)
+            assertTrue(mid.lineHeight.isSp)
         }
     }
 
